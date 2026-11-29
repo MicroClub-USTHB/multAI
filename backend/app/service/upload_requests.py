@@ -2,6 +2,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import asyncio
 import json
 from typing import Literal
 import uuid
@@ -54,6 +55,7 @@ class UploadRequestsService:
     _allowed_mime_types = {"image/jpeg", "image/png", "image/webp"}
     _max_photo_size_bytes = 20 * 1024 * 1024
     _max_request_batch_size = 20
+    _promote_concurrency = 8
     _import_finished_statuses = {"completed", "failed"}
 
     def __init__(
@@ -386,14 +388,12 @@ class UploadRequestsService:
         finalized_storage_keys: list[str] = []
         created_photos: list[Photo] = []
         try:
-            for staged_photo in staged_photos:
-                final_storage_key = await self.staged_upload_storage.promote_to_final(
-                    event_id=existing.event_id,
-                    photo_id=staged_photo.id,
-                    file_name=staged_photo.file_name,
-                    staging_storage_key=staged_photo.staging_storage_key,
-                )
-                finalized_storage_keys.append(final_storage_key)
+            final_keys = await self._promote_all_to_final(
+                event_id=existing.event_id,
+                staged_photos=staged_photos,
+                finalized_storage_keys=finalized_storage_keys,
+            )
+            for staged_photo, final_storage_key in zip(staged_photos, final_keys):
                 created_photo = await self.photo_querier.create_photo(
                     photo_queries.CreatePhotoParams(
                         event_id=existing.event_id,
@@ -428,6 +428,43 @@ class UploadRequestsService:
             raise
 
         return upload_request, staged_photos, finalized_storage_keys, created_photos
+
+    async def _promote_all_to_final(
+        self,
+        *,
+        event_id: uuid.UUID,
+        staged_photos: Sequence[UploadRequestPhoto],
+        finalized_storage_keys: list[str],
+    ) -> list[str]:
+        """Copy staged objects to their final keys, several at a time.
+
+        One-by-one copies made approving a few hundred photos take tens of
+        seconds inside a single request. S3 copies are independent, so they
+        run concurrently; DB writes stay sequential on the request's
+        connection. Every key that was copied is appended to
+        ``finalized_storage_keys``, in input order (even when another copy
+        fails), so the caller's cleanup still removes it.
+        """
+        semaphore = asyncio.Semaphore(self._promote_concurrency)
+
+        async def promote(staged_photo: UploadRequestPhoto) -> str:
+            async with semaphore:
+                return await self.staged_upload_storage.promote_to_final(
+                    event_id=event_id,
+                    photo_id=staged_photo.id,
+                    file_name=staged_photo.file_name,
+                    staging_storage_key=staged_photo.staging_storage_key,
+                )
+
+        results = await asyncio.gather(
+            *(promote(p) for p in staged_photos), return_exceptions=True
+        )
+        keys = [r for r in results if isinstance(r, str)]
+        finalized_storage_keys.extend(keys)
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+        return keys
 
     async def _reject_request_without_side_effects(
         self,

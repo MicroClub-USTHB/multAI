@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from io import BytesIO
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ from PIL import Image
 
 from app.deps import token_auth
 from app.service.face_embedding import FaceEmbeddingService
+from app.service.upload_requests import UploadRequestsService
 
 
 class FakeRedis:
@@ -64,3 +66,46 @@ def test_threaded_decode_is_pixel_identical_to_the_old_inline_decode() -> None:
     old = cv2.cvtColor(service._decode_image(payload), cv2.COLOR_BGR2RGB)  # type: ignore[arg-type]
     new = service._decode_rgb(payload)  # type: ignore[arg-type]
     assert np.array_equal(old, new)
+
+
+async def test_promote_runs_copies_concurrently_and_keeps_order() -> None:
+    in_flight = 0
+    peak = 0
+
+    async def promote(**kwargs: object) -> str:
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.001 * (hash(kwargs["file_name"]) % 7))
+        in_flight -= 1
+        if kwargs["file_name"] == "bad.jpg":
+            raise RuntimeError("copy failed")
+        return f"final/{kwargs['file_name']}"
+
+    service = UploadRequestsService.__new__(UploadRequestsService)
+    service.staged_upload_storage = MagicMock(promote_to_final=promote)
+    photos = [
+        SimpleNamespace(id=uuid.uuid4(), file_name=f"{i}.jpg", staging_storage_key="s")
+        for i in range(20)
+    ]
+
+    finalized: list[str] = []
+    keys = await service._promote_all_to_final(
+        event_id=uuid.uuid4(),
+        staged_photos=photos,  # type: ignore[arg-type]
+        finalized_storage_keys=finalized,
+    )
+    expected = [f"final/{i}.jpg" for i in range(20)]
+    assert keys == finalized == expected  # same order as the old sequential loop
+    assert 1 < peak <= UploadRequestsService._promote_concurrency
+
+    bad = SimpleNamespace(id=uuid.uuid4(), file_name="bad.jpg", staging_storage_key="s")
+    finalized = []
+    with pytest.raises(RuntimeError, match="copy failed"):
+        await service._promote_all_to_final(
+            event_id=uuid.uuid4(),
+            staged_photos=[*photos, bad],  # type: ignore[list-item]
+            finalized_storage_keys=finalized,
+        )
+    # Every successful copy is reported, so the caller's cleanup removes it.
+    assert finalized == expected
