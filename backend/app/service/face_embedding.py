@@ -151,8 +151,8 @@ class FaceEmbeddingService:
 
         async for payload in payloads:
             has_payload = True
-            image = self._decode_image(payload)
-            image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+            # Decoding a large image takes ~100 ms; keep it off the event loop.
+            image_rgb = await asyncio.to_thread(self._decode_rgb, payload)
 
             if self.face_embedding.model is None:
                 raise RuntimeError("Model is not initialized")
@@ -223,15 +223,16 @@ class FaceEmbeddingService:
         self,
         payload: FaceImagePayload,
     ) -> list[DetectedFace]:
-        image = self._decode_image(payload)
-        image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        # Decode and inference both run off the event loop (inference already
+        # did; decoding used to block it for ~100 ms per large photo).
+        return await asyncio.to_thread(self._detect_faces_sync, payload)
+
+    def _detect_faces_sync(self, payload: FaceImagePayload) -> list[DetectedFace]:
+        image_rgb = self._decode_rgb(payload)
 
         if self.face_embedding.model is None:
             raise RuntimeError("Model is not initialized")
-        faces: list[FaceStub] = await asyncio.to_thread(  # type: ignore
-            self.face_embedding.model.get,
-            image_rgb,  # type: ignore
-        )
+        faces: list[FaceStub] = self.face_embedding.model.get(image_rgb)  # type: ignore
 
         detected: list[DetectedFace] = []
         for face in faces:
@@ -241,6 +242,9 @@ class FaceEmbeddingService:
             detected.append(DetectedFace(embedding=embedding, bbox=face.bbox))
 
         return detected
+
+    def _decode_rgb(self, payload: FaceImagePayload) -> np.ndarray:
+        return cv2.cvtColor(self._decode_image(payload), cv2.COLOR_BGR2RGB)
 
     def _decode_image(self, payload: FaceImagePayload) -> np.ndarray:
 

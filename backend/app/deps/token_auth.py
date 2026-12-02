@@ -7,12 +7,15 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.container import Container, get_container
 from app.core.config import settings
+from app.core.constant import RedisKey
 from app.core.securite import decode_access_mobile_token
 from app.infra.redis import RedisClient
 from app.schema.response.mobile.auth import MobileUserSchema
 from app.service.session import MobileSessionCache, SessionService
 
 security = HTTPBearer()
+
+ONBOARDED_CACHE_TTL_SECONDS = 3600
 
 
 def _check_session_validity(
@@ -134,7 +137,20 @@ async def require_onboarded_mobile_user(
     current_user: Annotated[MobileUserSchema, Depends(get_current_mobile_user)],
     container: Annotated[Container, Depends(get_container)],
 ) -> MobileUserSchema:
-    """Gate for endpoints that require a completed face enrollment."""
+    """Gate for endpoints that require a completed face enrollment.
+
+    Enrollment is one-way (there is no un-enroll), so a positive answer is
+    cached in Redis. That keeps photo endpoints off Postgres on the hot path
+    instead of re-reading the full user row (and its embedding) every call.
+    """
+    redis = RedisClient.get_instance()
+    cache_key = RedisKey.UserOnboarded.value.format(user_id=current_user.user_id)
+    try:
+        if await redis.exists(cache_key):
+            return current_user
+    except Exception:
+        pass  # Redis down: fall through to the database check.
+
     user = await container.auth_service.user_querier.get_user_by_id(
         id=current_user.user_id
     )
@@ -145,4 +161,8 @@ async def require_onboarded_mobile_user(
             status_code=403,
             detail="Complete face enrollment before accessing this resource",
         )
+    try:
+        await redis.set(cache_key, "1", expire=ONBOARDED_CACHE_TTL_SECONDS)
+    except Exception:
+        pass
     return current_user

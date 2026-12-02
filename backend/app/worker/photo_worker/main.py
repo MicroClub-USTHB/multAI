@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from enum import Enum
 
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -39,6 +41,12 @@ class PhotoApprovalDecision(str, Enum):
     REJECTED = "rejected"
 
 
+@dataclass(frozen=True)
+class AnalyzedPhoto:
+    event: PhotoProcessEvent
+    faces: list[DetectedFace]
+
+
 class PhotoWorker:
     def __init__(
         self,
@@ -59,20 +67,37 @@ class PhotoWorker:
         self._pj_querier = processing_job_querier
 
     async def handle_message(self, data: bytes) -> None:
-        event = self._parse_event(data)
-        if event is None:
-            return
+        analyzed = await self.analyze(
+            data, face_service=self._face_service, load_image=self._load_image
+        )
+        if analyzed is not None:
+            await self.persist(analyzed)
 
+    @classmethod
+    async def analyze(
+        cls,
+        data: bytes,
+        *,
+        face_service: FaceEmbeddingService,
+        load_image: Callable[[str], Awaitable[FaceImagePayload]] | None = None,
+    ) -> AnalyzedPhoto | None:
+        """Download the photo and run face detection. Touches no database,
+        so run_worker calls it before opening a transaction: a pooled
+        connection is no longer held idle through seconds of inference."""
+        event = cls._parse_event(data)
+        if event is None:
+            return None
+        payload = await (load_image or cls._load_image)(event.image_ref)
+        faces = await face_service.detect_faces(payload)
+        return AnalyzedPhoto(event=event, faces=faces)
+
+    async def persist(self, analyzed: AnalyzedPhoto) -> None:
         # The transaction is owned by run_worker, which opens a fresh
         # engine.begin() per message. DB errors are allowed to propagate so that
         # transaction rolls back cleanly instead of being committed half-applied.
+        event, faces = analyzed.event, analyzed.faces
         job = await self._create_job(event)
-
-        payload = await self._load_image(event.image_ref)
-
         await self._update_job(job, "running")
-
-        faces = await self._face_service.detect_faces(payload)
 
         if not faces:
             logger.info(
@@ -239,8 +264,9 @@ class PhotoWorker:
             logger.warning("Failed to parse photo process event: %s", exc)
             return None
 
-    async def _load_image(self, image_ref: str) -> FaceImagePayload:
-        bucket_name, object_name = self._parse_minio_ref(image_ref)
+    @classmethod
+    async def _load_image(cls, image_ref: str) -> FaceImagePayload:
+        bucket_name, object_name = cls._parse_minio_ref(image_ref)
         bucket = Bucket(bucket_name, "")
 
         last_exc: Exception | None = None
@@ -292,7 +318,7 @@ async def run_worker() -> None:
     )
 
     # Load the embedding model once; it is a process-wide singleton.
-    get_face_embedding_service()
+    face_service = get_face_embedding_service()
 
     async def handle(data: bytes) -> None:
         # Fresh connection and transaction per message. engine.begin() commits on
@@ -301,6 +327,9 @@ async def run_worker() -> None:
         # pool_pre_ping the connection is also revalidated on checkout, so a
         # Postgres restart is recovered automatically. Errors are logged here so a
         # single bad message does not tear down the subscription.
+        analyzed = await PhotoWorker.analyze(data, face_service=face_service)
+        if analyzed is None:
+            return
         async with engine.begin() as conn:
             container = Container(conn)
             single_face_service = SingleFaceMatchService(
@@ -319,7 +348,7 @@ async def run_worker() -> None:
                 photo_querier=container.photo_querier,
                 processing_job_querier=container.processing_job_querier,
             )
-            await worker.handle_message(data)
+            await worker.persist(analyzed)
 
     await NatsClient.js_subscribe(
         subject=NatsSubjects.PHOTO_PROCESS,
