@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+const BASE = '/app/'
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   // Same contract as frontend/: the browser always calls relative /api/*, and in
@@ -11,6 +13,10 @@ export default defineConfig(({ mode }) => {
   const apiProxyTarget = env.VITE_API_PROXY_TARGET || 'http://localhost:8000'
 
   return {
+    // Served under /app/ on the app's own host, next to the staff web app
+    // (Caddy strips the prefix). Assets, the router, the manifest and the
+    // service worker scope all follow this.
+    base: BASE,
     plugins: [
       react(),
       tailwindcss(),
@@ -23,8 +29,9 @@ export default defineConfig(({ mode }) => {
           short_name: 'MultiAI',
           description: 'Your Micro Club event photos, found for you.',
           lang: 'en',
-          start_url: '/',
-          scope: '/',
+          start_url: BASE,
+          scope: BASE,
+          id: BASE,
           display: 'standalone',
           orientation: 'portrait',
           background_color: '#00012C',
@@ -45,7 +52,9 @@ export default defineConfig(({ mode }) => {
           // Only the app shell is cached. Member photos and API answers are
           // private: never let them land in a cache shared by the origin.
           globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-          navigateFallback: '/index.html',
+          navigateFallback: `${BASE}index.html`,
+          // Only the PWA's own pages: never answer for the staff app or the API.
+          navigateFallbackAllowlist: [new RegExp(`^${BASE}`)],
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
