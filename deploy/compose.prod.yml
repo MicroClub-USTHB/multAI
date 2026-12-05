@@ -333,6 +333,12 @@ services:
     <<: *worker
     networks: [backend, egress]
     command: ["python", "-m", "app.worker.upload_group_worker.main"]
+    # Container() builds the face-embedding service, so this worker loads
+    # buffalo_l like the photo worker (192m made it crash-loop).
+    cpus: 1.0
+    mem_limit: 1152m
+    volumes:
+      - insightface_models:/home/app/.insightface
     depends_on:
       postgres: {condition: service_healthy}
       nats: {condition: service_healthy}
