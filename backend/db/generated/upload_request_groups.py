@@ -167,7 +167,7 @@ UPDATE upload_request_groups
 SET processing_status = 'running',
     error_message = NULL
 WHERE id = :p1
-  AND processing_status = 'pending'
+  AND processing_status IN ('pending', 'running')
 RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
 """
 

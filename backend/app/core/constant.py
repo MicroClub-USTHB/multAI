@@ -5,6 +5,7 @@ class RedisKey(str, Enum):
     UserSession = "user_session"
     INVALID_TOKEN_SET_KEY = "notifications:invalid_tokens"
     MobileSessionCache = "session:{session_id}"
+    UserOnboarded = "user_onboarded:{user_id}"
 
 
 NOTIFICATION_EVENT_SUBJECT = "notification_event"

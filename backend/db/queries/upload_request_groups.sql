@@ -49,11 +49,14 @@ WHERE requested_by = $1
 ORDER BY created_at DESC;
 
 -- name: StartUploadRequestGroupProcessing :one
+-- 'running' too: the import commits batch by batch, so a group left running by
+-- a worker that stopped is picked up again and resumed. One import worker
+-- handles messages one at a time, so two runs never overlap.
 UPDATE upload_request_groups
 SET processing_status = 'running',
     error_message = NULL
 WHERE id = $1
-  AND processing_status = 'pending'
+  AND processing_status IN ('pending', 'running')
 RETURNING *;
 
 -- name: UpdateUploadRequestGroupImportProgress :one
