@@ -166,6 +166,57 @@ async def test_download_file_success():
         assert download.content == b"fake_image_content"
 
 
+def _metadata_response():
+    return create_mock_response(
+        {"id": "file_123", "name": "photo.jpg", "mimeType": "image/jpeg", "size": "500"}
+    )
+
+
+@pytest.mark.asyncio
+async def test_download_file_with_api_key_uses_usercontent(monkeypatch):
+    monkeypatch.setattr("app.infra.google_drive._USERCONTENT_PAUSE_SECONDS", 0)
+    with patch("urllib.request.urlopen") as mock_urlopen:
+        mock_urlopen.side_effect = [
+            _metadata_response(),
+            create_mock_response(
+                body_bytes=b"public_bytes", headers={"Content-Type": "image/jpeg"}
+            ),
+        ]
+        download = await GoogleDriveClient.download_file(
+            access_token=GoogleDriveClient.api_key_credential("key"),
+            file_id="file_123",
+        )
+    assert download.content == b"public_bytes"
+    url = mock_urlopen.call_args_list[1].args[0].full_url
+    assert url.startswith("https://drive.usercontent.google.com/download?id=file_123")
+    assert "key=" not in url  # the API key never leaves for usercontent
+
+
+@pytest.mark.asyncio
+async def test_download_file_falls_back_to_drive_api_on_html(monkeypatch):
+    monkeypatch.setattr("app.infra.google_drive._USERCONTENT_PAUSE_SECONDS", 0)
+    monkeypatch.setattr("app.infra.google_drive._API_KEY_DOWNLOAD_PAUSE_SECONDS", 0)
+    with patch("urllib.request.urlopen") as mock_urlopen:
+        mock_urlopen.side_effect = [
+            _metadata_response(),
+            # Not shared publicly: Google answers with a sign-in page.
+            create_mock_response(
+                body_bytes=b"<html>", headers={"Content-Type": "text/html"}
+            ),
+            create_mock_response(
+                body_bytes=b"api_bytes", headers={"Content-Type": "image/jpeg"}
+            ),
+        ]
+        download = await GoogleDriveClient.download_file(
+            access_token=GoogleDriveClient.api_key_credential("key"),
+            file_id="file_123",
+        )
+    assert download.content == b"api_bytes"
+    assert "googleapis.com/drive/v3/files/file_123" in (
+        mock_urlopen.call_args_list[2].args[0].full_url
+    )
+
+
 @pytest.mark.asyncio
 async def test_list_folder_files_pagination_and_filtering():
     with patch("urllib.request.urlopen") as mock_urlopen:
