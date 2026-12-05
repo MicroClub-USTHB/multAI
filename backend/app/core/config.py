@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     DIRECT_UPLOAD_STALE_PENDING_MINUTES: int = 45
     DIRECT_UPLOAD_RECONCILE_POLL_INTERVAL_SECONDS: int = 300
     DIRECT_UPLOAD_MAX_BATCH_SIZE: int = 200
+    # Drive photos downloaded and staged at the same time during an import.
+    # Lower it if Google starts throttling (429 / "automated queries").
+    DRIVE_IMPORT_CONCURRENCY: int = 4
     # Dev/testing convenience: when true, a direct-upload group auto-approves
     # itself the moment every photo in it has been confirmed uploaded, instead
     # of waiting for a team lead to approve manually.

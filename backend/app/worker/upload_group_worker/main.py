@@ -22,7 +22,10 @@ async def _handle_message(data: bytes) -> None:
         logger.warning("Invalid upload group import payload: %s", exc)
         return
 
-    async with engine.begin() as conn:
+    # The import commits batch by batch (checkpoint), so progress shows while it
+    # runs and a restart resumes it. Whatever is not committed when this block
+    # exits, on an error, is rolled back.
+    async with engine.connect() as conn:
         container = Container(conn)
         details = await container.upload_requests_service.process_group_import(
             group_id=event.group_id,
@@ -30,7 +33,9 @@ async def _handle_message(data: bytes) -> None:
             day_number=event.day_number,
             recursive=event.recursive,
             use_api_key=event.use_api_key,
+            checkpoint=conn.commit,
         )
+        await conn.commit()
         if not event.auto_approve or details is None:
             return
         if not details.requests:
@@ -45,6 +50,7 @@ async def _handle_message(data: bytes) -> None:
             group_id=event.group_id,
             approved_by=approver,
         )
+        await conn.commit()
 
 
 async def main() -> None:
