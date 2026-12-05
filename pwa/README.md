@@ -60,8 +60,8 @@ limit of active sessions per member.
 | 1 | Splash, onboarding, login, sign-up + e-mail code, face enrolment (live camera, 5 angles), install hint, update banner | done |
 | 2 | Tab bar; home: join an event by code or QR, active and archived events; events grid; event page | done |
 | 3 | Gallery (all / solo / group), event photos and covers, full-screen viewer with download and share | done |
-| 4 | Approvals, notifications, account | next |
-| 5 | Docker image, Caddy site, CD | |
+| 4 | Notifications (bell, list, mark read), photo approvals (accept / reject, recent decisions), account (name, photo, signed-in devices, photo cache, sign-out) | done |
+| 5 | Docker image, Caddy site, CD | next |
 
 ## Layout
 
@@ -76,8 +76,10 @@ src/
 ## Differences from the mobile app
 
 - No screenshot blocking (the web cannot do it).
-- Push notifications are not wired yet; on iOS they also need the app to be
-  installed on the home screen (iOS 16.4+).
+- Push notifications are not wired yet: the notification list is fetched every
+  minute while the app is open, and on focus. On iOS, web push will also need
+  the app to be installed on the home screen (iOS 16.4+).
+- No theme or language switch: the PWA uses the web app's dark theme, in English.
 - Face enrolment uses the live camera in the page, then resizes each shot to a
   1600 px JPEG before upload.
 - The API only serves full-size photos, so grids and covers fetch each photo
