@@ -11,7 +11,7 @@
 #             it (API: MCDI + Google OAuth; email/notification/drive/upload
 #             workers: email API, FCM, Google Drive). A host port can only be
 #             published from a non-internal network, so the API and web are here too.
-# Published ports, all on 127.0.0.1 only: 18000 (API), 13000 (web), 14000 (member PWA),
+# Published ports, all on 127.0.0.1 only: 18000 (API), 13000 (web), 13300 (member PWA),
 # 19000 (MinIO S3 API).
 # Host Caddy fronts them
 # (deploy/multai.caddy) and HR-Events reaches /internal/events through the
@@ -274,14 +274,14 @@ services:
       api: {condition: service_healthy}
 
   # The member PWA (pwa/): static files only, served by an unprivileged nginx on its own
-  # host (PWA_HOST in multai.caddy). It talks to no container: the browser calls
+  # host (multai-pwa.caddy). It talks to no container: the browser calls
   # https://<PWA_HOST>/api/*, which Caddy sends to the API. Remove this service and its
-  # Caddy site once the store apps replace it.
+  # Caddy site once the store apps replace it. 14000 is taken by hr-events on this server.
   pwa:
     image: ghcr.io/microclub-usthb/multai-pwa:${MULTAI_PWA_TAG:-latest}
     restart: unless-stopped
     ports:
-      - "127.0.0.1:14000:8080"
+      - "127.0.0.1:13300:8080"
     networks: [egress]
     labels:
       com.centurylinklabs.watchtower.enable: "true"
