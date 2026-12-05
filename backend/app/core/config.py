@@ -75,6 +75,12 @@ class Settings(BaseSettings):
     MOBILE_REFRESH_TOKEN_REUSE_GRACE_SECONDS: int = 30
     MOBILE_SESSION_ABSOLUTE_DAYS: int = 30
 
+    # Member PWA (pwa/): the refresh token lives in an httpOnly cookie instead of
+    # the JSON body. The path is the one the browser sees, so it keeps Caddy's /api
+    # prefix: the cookie is only ever sent to the /user/auth/web/* routes.
+    WEB_REFRESH_COOKIE_NAME: str = "multai_member_rt"
+    WEB_REFRESH_COOKIE_PATH: str = "/api/user/auth/web"
+
     # Mobile auth validation defaults
     MOBILE_AUTH_PASSWORD_MIN_LEN: int = 8
     MOBILE_AUTH_PASSWORD_MAX_LEN: int = 128
