@@ -57,7 +57,7 @@ export function CtaButton({
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   loading?: boolean
-  variant?: 'default' | 'ghost' | 'outline' | 'secondary'
+  variant?: 'default' | 'destructive' | 'ghost' | 'outline' | 'secondary'
 }
 
 /** shadcn Button of the web, size "lg" (h-10, rounded-md). */
@@ -79,6 +79,8 @@ export function Button({
         variant === 'secondary' && 'bg-secondary text-foreground active:bg-secondary/80',
         variant === 'outline' && 'border-border bg-background active:bg-muted',
         variant === 'ghost' && 'active:bg-muted',
+        variant === 'destructive' &&
+          'bg-destructive/15 text-destructive active:bg-destructive/25 focus-visible:ring-destructive/30',
         className,
       )}
       disabled={disabled || loading}

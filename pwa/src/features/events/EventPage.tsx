@@ -1,7 +1,8 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link, useParams } from '@tanstack/react-router'
-import { ArrowLeft, CalendarDays, Clock } from 'lucide-react'
+import { CalendarDays, Clock } from 'lucide-react'
 
+import { BackButton } from '../../components/BackButton'
 import { EmptyState } from '../../components/EmptyState'
 import { Button, QueryError, Skeleton } from '../../components/ui'
 import { PhotoBrowser } from '../photos/PhotoBrowser'
@@ -22,15 +23,7 @@ export function EventPage() {
 
   return (
     <div className="px-6 pb-6">
-      <div className="py-4">
-        <Link
-          className="text-muted-foreground -ml-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium"
-          to="/events"
-        >
-          <ArrowLeft className="size-4" />
-          Events
-        </Link>
-      </div>
+      <BackButton fallback="/events" label="Events" />
 
       {events.isPending ? (
         <div className="space-y-3">
