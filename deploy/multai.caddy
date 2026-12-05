@@ -47,6 +47,47 @@ multai.164-68-103-224.sslip.io {
 	}
 }
 
+# ---- Member PWA (pwa/), its own host ----------------------------------------
+# Same routing as the app site: /api/* goes to the same API, so the member session
+# cookie (path /api/user/auth/web) stays first-party. A host of its own keeps the
+# service worker scope and the installed app apart from the staff web app.
+# Keep PWA_HOST in sync with DNS (A record to the VPS), or edit the default below.
+# Temporary: remove this block and the `pwa` service once the store apps ship.
+{$PWA_HOST:app.multai.microclub.info} {
+	encode zstd gzip
+
+	# Face enrolment uploads one resized photo at a time; same cap as the app site.
+	request_body {
+		max_size 25MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		# Test build: keep it out of search engines.
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+
+	handle /api/internal/* {
+		respond "Not found" 404
+	}
+
+	handle_path /api/* {
+		reverse_proxy 127.0.0.1:18000 {
+			transport http {
+				response_header_timeout 120s
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:14000
+	}
+}
+
 # ---- S3 (MinIO) for direct browser uploads ---------------------------------
 # Presigned URLs are signed for THIS host (MINIO_PUBLIC_ENDPOINT = S3_HOST), and
 # SigV4 covers the Host header, so it must reach MinIO unchanged: reverse_proxy
