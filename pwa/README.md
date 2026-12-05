@@ -53,6 +53,22 @@ Each browser registers as a device (`device_type: "web"`, a random
 `physical_device_id` kept in `localStorage`), so it counts toward the backend's
 limit of active sessions per member.
 
+## Deploy
+
+`Dockerfile` builds `dist/` and serves it with an unprivileged nginx on port 8080
+(`deploy/nginx.conf`: SPA fallback, `no-cache` on `index.html`, `sw.js` and the
+manifest so updates reach installed apps, a year of cache on hashed `/assets/`,
+`/healthz`). CD pushes it as `ghcr.io/microclub-usthb/multai-pwa`; the server
+setup is in `../deploy/README.md` (Member PWA).
+
+```bash
+docker build -t multai-pwa:local .
+docker run --rm -p 127.0.0.1:14000:8080 --read-only --tmpfs /tmp multai-pwa:local
+```
+
+The container only serves files: put a proxy that sends `/api/*` to the backend
+in front of it (as Caddy does) to log in.
+
 ## What is in it
 
 | Part | Screens | Status |
@@ -61,7 +77,7 @@ limit of active sessions per member.
 | 2 | Tab bar; home: join an event by code or QR, active and archived events; events grid; event page | done |
 | 3 | Gallery (all / solo / group), event photos and covers, full-screen viewer with download and share | done |
 | 4 | Notifications (bell, list, mark read), photo approvals (accept / reject, recent decisions), account (name, photo, signed-in devices, photo cache, sign-out) | done |
-| 5 | Docker image, Caddy site, CD | next |
+| 5 | Docker image, Caddy site, CD | done |
 
 ## Layout
 

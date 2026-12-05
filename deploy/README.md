@@ -6,11 +6,11 @@ VPS (`/opt/watchtower`) pulls them and recreates the containers. Nothing deploys
 
 | File | Goes to | Purpose |
 |---|---|---|
-| `compose.prod.yml` | `/opt/multai/compose.yml` (copy it by hand when it changes) | the whole stack: api, web, 9 workers, postgres, redis, nats, minio |
+| `compose.prod.yml` | `/opt/multai/compose.yml` (copy it by hand when it changes) | the whole stack: api, web, pwa, 9 workers, postgres, redis, nats, minio |
 | `deploy.sh` | `/opt/multai/deploy.sh` (optional) | manual first start and manual pin or rollback: `deploy.sh <tag>` backend, `deploy.sh web <tag>` frontend |
 | `.env.production.example` | `/opt/multai/.env` (you fill it, `chmod 600`) | every variable, placeholders only |
 | `multai.caddy` | `/etc/caddy/sites/multai.caddy` (once) | TLS + routing |
-| `../.github/workflows/cd.yml` | repo | build and push both images (no deploy job) |
+| `../.github/workflows/cd.yml` | repo | build and push the three images (no deploy job) |
 
 ## Layout
 
@@ -19,6 +19,8 @@ https://<MULTAI_HOST>/            -> web   127.0.0.1:13000   (frontend/, built b
 https://<MULTAI_HOST>/api/*       -> api   127.0.0.1:18000   (prefix stripped by Caddy)
 https://<MULTAI_HOST>/api/internal/*  -> 404 (never public)
 https://<S3_HOST>/                -> minio 127.0.0.1:19000   (S3 API only, for direct browser uploads)
+https://<PWA_HOST>/               -> pwa   127.0.0.1:14000   (pwa/, member app for browsers, temporary)
+https://<PWA_HOST>/api/*          -> api   127.0.0.1:18000   (same API, same routing as above)
 HR-Events -> http://host.docker.internal:18000/internal/events   (host loopback)
 ```
 
@@ -75,15 +77,15 @@ No secrets and no SSH key: CD only builds and pushes images, using the run's `GI
 
 - Repository variables for the web build (all optional): `VITE_API_BASE_URL` (default `/api`),
   `VITE_APP_TITLE` (default `MultAI`), `MULTAI_PUBLIC_URL`.
-- Both GHCR packages, `multai-back` and `multai-front`, must allow this repository to write:
+- The GHCR packages, `multai-back`, `multai-front` and `multai-pwa`, must allow this repository to write:
   Package settings, Manage Actions access, add this repository with the Write role. A package keeps
   the repository it was first published from linked, so after a repository move or rename this
   needs doing once.
 
 ## What a deploy does
 
-1. A push to `main` or `develop` runs the CD workflow: it builds `backend/` and `frontend/` and
-   pushes `multai-back` and `multai-front` as `sha-<commit>` plus `latest` (main) or `develop`.
+1. A push to `main` or `develop` runs the CD workflow: it builds `backend/`, `frontend/` and `pwa/`
+   and pushes `multai-back`, `multai-front` and `multai-pwa` as `sha-<commit>` plus `latest` (main) or `develop`.
 2. Watchtower checks the registry every minute. For each labelled container whose tag has a new
    image it pulls, stops and recreates the container with the settings in `compose.yml`. The
    workers are labelled `depends-on: api`, so they are recreated after the API.
@@ -121,6 +123,7 @@ and estimated for the rest. Limits are hard caps, not reservations.
 | photo-worker | 1152 MB / 2.0 | ~830 MB once the model is loaded (measured); 1 face about 1.0 s, 2 faces about 1.1 s |
 | 7 light workers (email, upload-group, drive-sync, audit, storage-cleaner, event-lifecycle, upload-reconciler) | 192 MB / 0.5 each | 48 to 80 MB at import (measured), ~60 to 110 MB running |
 | web | 256 MB / 0.5 | ~100 MB |
+| pwa | 64 MB / 0.25 | ~10 MB (nginx, static files; measured) |
 | postgres | 512 MB / 1.0 | 150 to 250 MB (`shared_buffers=128MB`, `max_connections=50`) |
 | minio | 384 MB / 0.5 | ~120 MB |
 | redis | 128 MB / 0.25 | under 30 MB (`maxmemory 96mb`, TTL keys only evicted) |
@@ -178,6 +181,40 @@ Checklist when turning this on:
    (expect 200), then confirm it with the normal API flow.
 5. URLs already issued before the change point at `http://minio:9000` and are
    dead; they expire on their own (the request must be re-created to get new ones).
+
+## Member PWA (temporary)
+
+`pwa/` is the member app as a web app, for testing until the store apps ship. It is a
+static build served by an unprivileged nginx (`pwa/Dockerfile`, `pwa/deploy/nginx.conf`)
+on a host of its own, `PWA_HOST` (default `app.multai.microclub.info`). The browser only
+calls `https://<PWA_HOST>/api/*`, which Caddy sends to the same API as the app site, so the
+member session cookie stays first-party and no CORS is needed. The container talks to
+no other container.
+
+Turn it on, once (after the CD has pushed `multai-pwa` from `main`):
+
+1. DNS: an A record for `PWA_HOST` pointing at the VPS.
+2. GHCR: give the `multai-pwa` package the same access as the two others (this
+   repository with Write; the server's pull token must be able to read it).
+3. Copy `compose.prod.yml` to `/opt/multai/compose.yml` and `multai.caddy` to
+   `/etc/caddy/sites/multai.caddy`, then:
+
+   ```bash
+   caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
+   cd /opt/multai && docker compose --project-name multai -f compose.yml --env-file .env up -d pwa
+   ```
+
+4. Check: `curl -sI https://<PWA_HOST>/` (200, `X-Robots-Tag: noindex`) and
+   `curl -s https://<PWA_HOST>/api/health` (`{"status":"ok"}`).
+
+`MULTAI_PWA_TAG` in `.env` picks the tag (default `latest`, i.e. `main`); Watchtower keeps
+it current like the web. Each new version reaches installed apps on their next visit: the
+service worker, `index.html` and the manifest are served with `Cache-Control: no-cache`,
+hashed bundles in `/assets/` are cached for a year.
+
+Remove it when the store apps replace it: delete the `pwa` service from
+`compose.prod.yml`, the `PWA_HOST` site from `multai.caddy` and the `pwa` entry of the CD
+matrix; on the server, `docker compose ... rm -sf pwa`, reload Caddy, drop the DNS record.
 
 ## Known gaps to decide
 
