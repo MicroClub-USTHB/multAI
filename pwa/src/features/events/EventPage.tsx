@@ -1,17 +1,19 @@
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link, useParams } from '@tanstack/react-router'
 import { ArrowLeft, CalendarDays, Clock } from 'lucide-react'
 
 import { EmptyState } from '../../components/EmptyState'
 import { Button, QueryError, Skeleton } from '../../components/ui'
+import { PhotoBrowser } from '../photos/PhotoBrowser'
+import { eventPhotosQuery } from '../photos/queries'
 import { eventPhase, formatEventDate, myEventsQuery } from './api'
 import { PhaseBadge } from './EventCards'
 
 const JOINED = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
 
 /**
- * One event (opened from a card). The member API has no single-event route, so
- * it reads from the joined-events list. Its photos come with the photos part.
+ * One event (event_photos_screen.dart). The member API has no single-event
+ * route, so the event is read from the joined-events list.
  */
 export function EventPage() {
   const { eventId } = useParams({ strict: false })
@@ -69,14 +71,53 @@ export function EventPage() {
             </div>
           </dl>
 
-          <div className="bg-card border-border mt-6 rounded-2xl border">
-            <EmptyState title="Your photos will land here">
-              Once the team uploads this event&apos;s photos, the ones you&apos;re in will show up
-              here.
-            </EmptyState>
-          </div>
+          <EventPhotos eventId={event.id} eventName={event.name} />
         </div>
       )}
     </div>
+  )
+}
+
+/** The event's public photos plus the member's own. */
+function EventPhotos({ eventId, eventName }: { eventId: string; eventName: string }) {
+  const query = useInfiniteQuery(eventPhotosQuery(eventId))
+  const photos = query.data?.pages.flatMap((page) => page.items) ?? []
+  const total = query.data?.pages[0]?.total ?? 0
+
+  return (
+    <section aria-labelledby="event-photos" className="mt-7">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-semibold" id="event-photos">
+          Photos
+        </h2>
+        {query.isSuccess ? (
+          <span className="text-muted-foreground text-xs font-medium tabular-nums">{total}</span>
+        ) : null}
+      </div>
+      {query.isPending ? (
+        <div className="grid grid-cols-3 gap-1.5">
+          {Array.from({ length: 6 }, (_, i) => (
+            <Skeleton className="aspect-square rounded-lg" key={i} />
+          ))}
+        </div>
+      ) : query.isError ? (
+        <QueryError message={query.error.message} onRetry={() => void query.refetch()} />
+      ) : photos.length === 0 ? (
+        <div className="bg-card border-border rounded-2xl border">
+          <EmptyState title="No photos yet">
+            Once the team uploads this event&apos;s photos, the ones you&apos;re in will show up
+            here.
+          </EmptyState>
+        </div>
+      ) : (
+        <PhotoBrowser
+          eventName={() => eventName}
+          fetchNextPage={() => void query.fetchNextPage()}
+          hasNextPage={query.hasNextPage}
+          isFetchingNextPage={query.isFetchingNextPage}
+          photos={photos}
+        />
+      )}
+    </section>
   )
 }
