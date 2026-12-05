@@ -2,6 +2,7 @@ import { Camera, X } from 'lucide-react'
 import QrScannerLib from 'qr-scanner'
 import { useEffect, useRef, useState } from 'react'
 
+import { Portal } from '../../components/Portal'
 import { Button, Spinner } from '../../components/ui'
 
 type Status = 'error' | 'no-camera' | 'scanning' | 'starting'
@@ -80,79 +81,81 @@ export function QrScanner({
   const cameraBlocked = status === 'error' || status === 'no-camera'
 
   return (
-    <div
-      aria-label="Scan the event QR code"
-      aria-modal
-      className="bg-navy text-paper fixed inset-0 z-50 mx-auto flex max-w-[480px] flex-col"
-      role="dialog"
-    >
-      <header className="pt-safe flex items-center justify-between px-4">
-        <p className="px-2 py-4 font-semibold">Scan QR code</p>
-        <button aria-label="Close" className="rounded-lg p-2" onClick={onClose} type="button">
-          <X className="size-6" />
-        </button>
-      </header>
+    <Portal>
+      <div
+        aria-label="Scan the event QR code"
+        aria-modal
+        className="bg-navy text-paper fixed inset-0 z-50 mx-auto flex max-w-[480px] flex-col"
+        role="dialog"
+      >
+        <header className="pt-safe flex items-center justify-between px-4">
+          <p className="px-2 py-4 font-semibold">Scan QR code</p>
+          <button aria-label="Close" className="rounded-lg p-2" onClick={onClose} type="button">
+            <X className="size-6" />
+          </button>
+        </header>
 
-      <div className="relative flex-1 overflow-hidden">
-        {/* playsInline keeps iOS from opening its own full-screen player. */}
-        <video
-          className={cameraBlocked ? 'hidden' : 'h-full w-full object-cover'}
-          muted
-          playsInline
-          ref={videoRef}
-        />
-        {status === 'starting' ? (
-          <div className="text-lavender/70 absolute inset-0 flex items-center justify-center">
-            <Spinner className="size-6" />
-          </div>
-        ) : null}
-        {status === 'scanning' ? (
-          <div
-            aria-hidden
-            className="absolute top-1/2 left-1/2 size-60 -translate-x-1/2 -translate-y-1/2 rounded-2xl border-2 border-white/80 shadow-[0_0_0_100vmax_rgb(0_1_44/0.55)]"
+        <div className="relative flex-1 overflow-hidden">
+          {/* playsInline keeps iOS from opening its own full-screen player. */}
+          <video
+            className={cameraBlocked ? 'hidden' : 'h-full w-full object-cover'}
+            muted
+            playsInline
+            ref={videoRef}
           />
-        ) : null}
-        {cameraBlocked ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center px-8 text-center">
-            <span className="bg-lavender/10 text-lavender rounded-full p-4">
-              <Camera className="size-7" />
-            </span>
-            <p className="mt-5 text-lg font-semibold">
-              {status === 'error' ? 'Camera access is blocked' : 'Take a photo of the code'}
-            </p>
-            <p className="text-lavender/60 mt-2 text-sm leading-relaxed">
-              {status === 'error'
-                ? 'Allow the camera for this site, or take a photo of the QR code instead.'
-                : 'Your browser can’t open the camera here. Take a photo of the QR code and we’ll read it.'}
-            </p>
-            <Button
-              className="mt-6 px-5"
-              loading={decoding}
-              onClick={() => fileInput.current?.click()}
-            >
-              <Camera className="size-4" />
-              Take a photo
-            </Button>
-            {photoError ? <p className="text-destructive mt-4 text-sm">{photoError}</p> : null}
-            <input
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                e.target.value = ''
-                if (file) void decodePhoto(file)
-              }}
-              ref={fileInput}
-              type="file"
+          {status === 'starting' ? (
+            <div className="text-lavender/70 absolute inset-0 flex items-center justify-center">
+              <Spinner className="size-6" />
+            </div>
+          ) : null}
+          {status === 'scanning' ? (
+            <div
+              aria-hidden
+              className="absolute top-1/2 left-1/2 size-60 -translate-x-1/2 -translate-y-1/2 rounded-2xl border-2 border-white/80 shadow-[0_0_0_100vmax_rgb(0_1_44/0.55)]"
             />
-          </div>
-        ) : null}
-      </div>
+          ) : null}
+          {cameraBlocked ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center px-8 text-center">
+              <span className="bg-lavender/10 text-lavender rounded-full p-4">
+                <Camera className="size-7" />
+              </span>
+              <p className="mt-5 text-lg font-semibold">
+                {status === 'error' ? 'Camera access is blocked' : 'Take a photo of the code'}
+              </p>
+              <p className="text-lavender/60 mt-2 text-sm leading-relaxed">
+                {status === 'error'
+                  ? 'Allow the camera for this site, or take a photo of the QR code instead.'
+                  : 'Your browser can’t open the camera here. Take a photo of the QR code and we’ll read it.'}
+              </p>
+              <Button
+                className="mt-6 px-5"
+                loading={decoding}
+                onClick={() => fileInput.current?.click()}
+              >
+                <Camera className="size-4" />
+                Take a photo
+              </Button>
+              {photoError ? <p className="text-destructive mt-4 text-sm">{photoError}</p> : null}
+              <input
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) void decodePhoto(file)
+                }}
+                ref={fileInput}
+                type="file"
+              />
+            </div>
+          ) : null}
+        </div>
 
-      <p className="pb-safe text-lavender/60 px-6 py-5 text-center text-sm">
-        Point your camera at the QR code shown at the event.
-      </p>
-    </div>
+        <p className="pb-safe text-lavender/60 px-6 py-5 text-center text-sm">
+          Point your camera at the QR code shown at the event.
+        </p>
+      </div>
+    </Portal>
   )
 }
