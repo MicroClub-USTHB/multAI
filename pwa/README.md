@@ -15,7 +15,7 @@ sync).
 
 ```bash
 cd backend && docker compose -f docker-compose.yml up -d && make run-app   # API on :8000
-cd pwa && npm install && npm run dev                                       # http://localhost:5174
+cd pwa && npm install && npm run dev                                       # http://localhost:5174/app/
 ```
 
 The browser only ever calls relative `/api/*`. In dev, Vite forwards it to
@@ -24,7 +24,7 @@ stripped, exactly like Caddy does in production. Same origin, so no CORS and
 the session cookie just works.
 
 To try it on a phone on the same Wi-Fi: `npm run dev -- --host`, then open
-`http://<your-ip>:5174`. Over plain HTTP the service worker and install prompt
+`http://<your-ip>:5174/app/`. Over plain HTTP the service worker and install prompt
 are off (browsers require HTTPS outside localhost); the rest works.
 
 ```bash
@@ -66,8 +66,10 @@ docker build -t multai-pwa:local .
 docker run --rm -p 127.0.0.1:13300:8080 --read-only --tmpfs /tmp multai-pwa:local
 ```
 
-The container only serves files: put a proxy that sends `/api/*` to the backend
-in front of it (as Caddy does) to log in.
+The app is built for the `/app/` path (`base` in `vite.config.ts`): in production
+Caddy serves it at `https://<host>/app/`, strips the prefix before nginx, and sends
+`/api/*` to the backend. The container alone only serves files: put such a proxy in
+front of it to log in.
 
 ## What is in it
 
