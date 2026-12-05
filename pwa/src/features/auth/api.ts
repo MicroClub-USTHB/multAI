@@ -5,6 +5,7 @@ import {
   apiJson,
   CSRF_HEADER,
   errorMessage,
+  NETWORK_ERROR,
   setAccessToken,
   type WebAuthResponse,
 } from '../../lib/api'
@@ -37,7 +38,7 @@ async function authPost<T>(path: string, body: object): Promise<T> {
       method: 'POST',
     })
   } catch {
-    throw new ApiError(0, 'Pas de connexion internet.')
+    throw new ApiError(0, NETWORK_ERROR)
   }
   if (!res.ok) throw new ApiError(res.status, await errorMessage(res))
   return (await res.json()) as T

@@ -1,150 +1,286 @@
 import { useMutation } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { type FormEvent, useState } from 'react'
+import { clsx } from 'clsx'
+import { type FormEvent, useEffect, useState } from 'react'
 
-import { Button, ErrorNotice, TextField } from '../../components/ui'
-import { register, resendOtp, verifyRegistration } from './api'
-import { AuthLayout } from './AuthLayout'
-import { passwordProblems } from './password'
+import { useSnackbar } from '../../components/snackbar'
+import {
+  AccentBar,
+  ElevatedButton,
+  FieldLabel,
+  PasswordInput,
+  TextInput,
+} from '../../components/ui'
+import { randomOnboardingImage } from '../../lib/images'
+import { H_PAD, hc, vh } from '../../lib/layout'
+import { type Credentials, fetchMe, meKey, register, resendOtp, verifyRegistration } from './api'
+import { PhotoComposition, REGISTER_COMPOSITION } from './PhotoComposition'
 import { useSession } from './session'
+import {
+  passwordStrength,
+  validateConfirmPassword,
+  validateEmail,
+  validateNewPassword,
+} from './validators'
 
+const RESEND_COOLDOWN_S = 60
+
+/** Port of features/auth/presentation/screens/register/register_page.dart. */
 export function RegisterPage() {
   const navigate = useNavigate()
+  const snackbar = useSnackbar()
   const { signedIn } = useSession()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const [otp, setOtp] = useState('')
-  const [otpEmail, setOtpEmail] = useState<null | string>(null)
-  const [localError, setLocalError] = useState<null | string>(null)
+  const [image] = useState(randomOnboardingImage)
+  const [pending, setPending] = useState<Credentials | null>(null)
 
-  const finish = async () => {
-    await signedIn()
-    await navigate({ to: '/enroll' })
-  }
-
-  const registerMutation = useMutation({
-    mutationFn: register,
-    onSuccess: async (result) => {
-      if (result.kind === 'otp') setOtpEmail(result.email)
-      else await finish()
+  const finish = useMutation({
+    mutationFn: fetchMe,
+    onError: (error) => snackbar.showError(error.message),
+    onSuccess: async (me, _vars, _ctx, { client }) => {
+      client.setQueryData(meKey, me)
+      await signedIn()
+      await navigate({ replace: true, to: me.user.is_onboarded ? '/' : '/enroll' })
     },
   })
 
-  const verifyMutation = useMutation({
-    mutationFn: () => verifyRegistration({ email: email.trim(), password }, otp),
-    onSuccess: finish,
+  const isOtpStep = pending !== null
+
+  return (
+    <div className="bg-background pt-safe pb-safe flex min-h-dvh flex-col overflow-x-hidden">
+      <div className="flex-1">
+        <PhotoComposition
+          height={vh(isOtpStep ? 0.34 : 0.28)}
+          image={image}
+          {...REGISTER_COMPOSITION}
+        />
+        {pending ? (
+          <OtpStep credentials={pending} onVerified={() => finish.mutate()} />
+        ) : (
+          <RegisterForm onOtpSent={setPending} onSignedIn={() => finish.mutate()} />
+        )}
+      </div>
+
+      <p className="t-body-small text-secondary-text text-center" style={{ paddingBlock: hc(16) }}>
+        {isOtpStep ? 'Wrong email? ' : 'Already have an account? '}
+        {isOtpStep ? (
+          <button
+            className="text-primary-accent font-semibold"
+            onClick={() => setPending(null)}
+            type="button"
+          >
+            Go back
+          </button>
+        ) : (
+          <Link className="text-primary-accent font-semibold" to="/login">
+            Sign In
+          </Link>
+        )}
+      </p>
+    </div>
+  )
+}
+
+type FormErrors = { confirm?: null | string; email?: null | string; password?: null | string }
+
+function RegisterForm({
+  onOtpSent,
+  onSignedIn,
+}: {
+  onOtpSent: (credentials: Credentials) => void
+  onSignedIn: () => void
+}) {
+  const snackbar = useSnackbar()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [errors, setErrors] = useState<FormErrors>({})
+
+  const mutation = useMutation({
+    mutationFn: (credentials: Credentials) => register(credentials),
+    onError: (error) => snackbar.showError(error.message),
+    onSuccess: (result, credentials) => {
+      if (result.kind === 'otp') onOtpSent(credentials)
+      else onSignedIn()
+    },
   })
 
-  const resendMutation = useMutation({ mutationFn: () => resendOtp(email.trim()) })
-
-  const submitRegister = (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault()
-    const problems = passwordProblems(password)
-    if (problems.length > 0) {
-      setLocalError(`Le mot de passe doit contenir : ${problems.join(', ')}.`)
-      return
+    const next = {
+      confirm: validateConfirmPassword(confirm, password),
+      email: validateEmail(email.trim()),
+      password: validateNewPassword(password),
     }
-    if (password !== confirm) {
-      setLocalError('Les deux mots de passe ne correspondent pas.')
-      return
-    }
-    setLocalError(null)
-    registerMutation.mutate({ email: email.trim(), password })
-  }
-
-  const submitOtp = (event: FormEvent) => {
-    event.preventDefault()
-    verifyMutation.mutate()
-  }
-
-  if (otpEmail) {
-    return (
-      <AuthLayout
-        subtitle={`Saisis le code à 6 chiffres envoyé à ${otpEmail}.`}
-        title="Vérifie ton e-mail"
-      >
-        <form className="flex flex-col gap-4" onSubmit={submitOtp}>
-          <TextField
-            autoComplete="one-time-code"
-            inputMode="numeric"
-            label="Code"
-            maxLength={6}
-            minLength={6}
-            name="otp"
-            onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-            pattern="\d{6}"
-            required
-            value={otp}
-          />
-          <ErrorNotice message={verifyMutation.error?.message ?? resendMutation.error?.message} />
-          {resendMutation.isSuccess ? (
-            <p className="text-success text-sm">Un nouveau code a été envoyé.</p>
-          ) : null}
-          <Button className="mt-2" loading={verifyMutation.isPending} type="submit">
-            Valider
-          </Button>
-          <Button
-            loading={resendMutation.isPending}
-            onClick={() => resendMutation.mutate()}
-            variant="ghost"
-          >
-            Renvoyer le code
-          </Button>
-        </form>
-      </AuthLayout>
-    )
+    setErrors(next)
+    if (next.email || next.password || next.confirm) return
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    mutation.mutate({ email: email.trim(), password })
   }
 
   return (
-    <AuthLayout
-      subtitle="Un compte pour recevoir tes photos des événements."
-      title="Créer un compte"
-    >
-      <form className="flex flex-col gap-4" onSubmit={submitRegister}>
-        <TextField
-          autoComplete="email"
-          inputMode="email"
-          label="E-mail"
-          name="email"
-          onChange={(e) => setEmail(e.target.value)}
-          required
-          type="email"
-          value={email}
-        />
-        <TextField
-          autoComplete="new-password"
-          label="Mot de passe"
-          name="password"
-          onChange={(e) => setPassword(e.target.value)}
-          required
-          type="password"
-          value={password}
-        />
-        <TextField
-          autoComplete="new-password"
-          label="Confirme le mot de passe"
-          name="confirm"
-          onChange={(e) => setConfirm(e.target.value)}
-          required
-          type="password"
-          value={confirm}
-        />
-        <p className="text-muted text-xs">
-          8 caractères minimum, avec une majuscule, une minuscule, un chiffre et un caractère
-          spécial.
-        </p>
-        <ErrorNotice message={localError ?? registerMutation.error?.message} />
-        <Button className="mt-2" loading={registerMutation.isPending} type="submit">
-          Continuer
-        </Button>
-      </form>
-      <p className="text-muted mt-8 text-center text-sm">
-        Déjà inscrit ?{' '}
-        <Link className="text-brand font-semibold" to="/login">
-          Se connecter
-        </Link>
+    <form noValidate onSubmit={submit} style={{ padding: `${hc(24)} ${H_PAD} 0` }}>
+      <AccentBar />
+      <div className="h-4" />
+      <h1 className="t-display-small text-primary-text leading-[1.1]">Create account.</h1>
+      <p className="t-body-medium text-secondary-text mt-1.5 text-[15px]">
+        Join Micro Club. Your moments await.
       </p>
-    </AuthLayout>
+      <div className="h-8" />
+
+      <FieldLabel htmlFor="email">Email</FieldLabel>
+      <TextInput
+        autoCapitalize="none"
+        autoComplete="email"
+        autoCorrect="off"
+        enterKeyHint="next"
+        error={errors.email}
+        id="email"
+        inputMode="email"
+        onChange={(e) => setEmail(e.target.value)}
+        placeholder="name@example.com"
+        spellCheck={false}
+        type="email"
+        value={email}
+      />
+      <div className="h-[18px]" />
+
+      <FieldLabel htmlFor="password">Password</FieldLabel>
+      <PasswordInput
+        autoComplete="new-password"
+        enterKeyHint="next"
+        error={errors.password}
+        id="password"
+        onChange={(e) => setPassword(e.target.value)}
+        value={password}
+      />
+      <div className="h-2" />
+      <PasswordStrength value={password} />
+      <div className="h-2.5" />
+
+      <FieldLabel htmlFor="confirm">Confirm Password</FieldLabel>
+      <PasswordInput
+        autoComplete="new-password"
+        enterKeyHint="done"
+        error={errors.confirm}
+        id="confirm"
+        onChange={(e) => setConfirm(e.target.value)}
+        value={confirm}
+      />
+      <div className="h-8" />
+
+      <ElevatedButton
+        icon="arrowForwardRounded"
+        label="Continue"
+        loading={mutation.isPending}
+        type="submit"
+      />
+      <div className="h-6" />
+    </form>
+  )
+}
+
+const STRENGTH_COLORS = ['bg-error', 'bg-warning', 'bg-primary-accent', 'bg-success']
+
+/** _PasswordStrengthIndicator: 4 bars of 3px, coloured by the number of rules met. */
+function PasswordStrength({ value }: { value: string }) {
+  const strength = passwordStrength(value)
+  const segments = strength === 0 ? 1 : Math.min(strength, 4)
+  const active = strength === 0 ? 'bg-neutral-300/30' : STRENGTH_COLORS[Math.min(strength - 1, 3)]
+  return (
+    <div aria-hidden className="flex gap-1">
+      {[0, 1, 2, 3].map((i) => (
+        <div
+          className={clsx(
+            'h-[3px] flex-1 rounded-[1.5px] transition-colors',
+            i < segments ? active : 'bg-neutral-300/15',
+          )}
+          key={i}
+        />
+      ))}
+    </div>
+  )
+}
+
+function OtpStep({
+  credentials,
+  onVerified,
+}: {
+  credentials: Credentials
+  onVerified: () => void
+}) {
+  const snackbar = useSnackbar()
+  const [otp, setOtp] = useState('')
+  const [countdown, setCountdown] = useState(RESEND_COOLDOWN_S)
+
+  useEffect(() => {
+    if (countdown <= 0) return
+    const id = setTimeout(() => setCountdown((s) => s - 1), 1000)
+    return () => clearTimeout(id)
+  }, [countdown])
+
+  const verify = useMutation({
+    mutationFn: (code: string) => verifyRegistration(credentials, code),
+    onError: (error) => snackbar.showError(error.message),
+    onSuccess: onVerified,
+  })
+
+  const resend = useMutation({
+    mutationFn: () => resendOtp(credentials.email),
+    onError: () => snackbar.showError('Failed to resend OTP. Please try again.'),
+    onSuccess: () => setCountdown(RESEND_COOLDOWN_S),
+  })
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (otp.length !== 6) return
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    verify.mutate(otp)
+  }
+
+  const busy = verify.isPending || resend.isPending
+
+  return (
+    <form noValidate onSubmit={submit} style={{ padding: `${hc(28)} ${H_PAD} 0` }}>
+      <AccentBar />
+      <div className="h-4" />
+      <h1 className="t-display-small text-primary-text leading-[1.1]">Check your email.</h1>
+      <p className="t-body-medium text-secondary-text mt-1.5 text-[15px]">
+        We sent a 6-digit code to{' '}
+        <span className="text-primary-accent font-semibold">{credentials.email}</span>
+      </p>
+      <div className="h-10" />
+
+      <input
+        aria-label="Verification code"
+        autoComplete="one-time-code"
+        autoFocus
+        className={clsx(
+          't-display-medium bg-input-fill text-primary-text border-input-border focus:border-primary-accent h-[66px] w-full rounded-md border text-center tracking-[14px] outline-none focus:border-[1.5px]',
+          'pl-[14px] placeholder:text-neutral-300/30',
+        )}
+        inputMode="numeric"
+        maxLength={6}
+        onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+        pattern="[0-9]*"
+        placeholder="------"
+        value={otp}
+      />
+      <div className="h-8" />
+
+      <ElevatedButton icon="checkRounded" label="Verify" loading={verify.isPending} type="submit" />
+      <div className="h-4" />
+
+      <div className="flex justify-center">
+        <button
+          className="t-body-small text-primary-accent px-3 py-2 font-semibold"
+          disabled={busy || countdown > 0}
+          onClick={() => resend.mutate()}
+          type="button"
+        >
+          {countdown > 0 ? `Resend code (${countdown}s)` : 'Resend code'}
+        </button>
+      </div>
+      <div className="h-6" />
+    </form>
   )
 }

@@ -1,5 +1,7 @@
-import { Share, X } from 'lucide-react'
+import { Share } from 'lucide-react'
 import { useEffect, useState } from 'react'
+
+import { Icon } from './icons'
 
 const DISMISS_KEY = 'multai.install_hint_dismissed'
 
@@ -70,30 +72,35 @@ export function InstallHint() {
   }
 
   return (
-    <div className="border-line bg-surface fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-lg items-center gap-3 rounded-2xl border p-3 shadow-lg">
-      <img alt="" className="size-10 rounded-xl" src="/pwa-192x192.png" />
-      <div className="flex-1 text-sm">
-        <p className="font-semibold">Installe MultAI</p>
+    <div className="bg-surface-high fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-[448px] items-center gap-3 rounded-md p-3 text-left shadow-lg">
+      <img alt="" className="size-10 shrink-0 rounded-sm" src="/pwa-192x192.png" />
+      <div className="t-body-small min-w-0 flex-1">
+        <p className="text-primary-text font-semibold">Install MultAI</p>
         {promptEvent ? (
-          <p className="text-muted">Accès direct depuis ton écran d'accueil.</p>
+          <p className="text-secondary-text">Open it straight from your home screen.</p>
         ) : (
-          <p className="text-muted">
-            Touche <Share aria-label="Partager" className="inline size-4 align-text-bottom" /> puis
-            « Sur l'écran d'accueil ».
+          <p className="text-secondary-text">
+            Tap <Share aria-label="Share" className="inline size-4 align-text-bottom" /> then
+            &quot;Add to Home Screen&quot;.
           </p>
         )}
       </div>
       {promptEvent ? (
         <button
-          className="bg-brand rounded-xl px-3 py-2 text-sm font-semibold text-white"
+          className="text-primary-accent t-label-large shrink-0 px-2 py-2 font-semibold"
           onClick={install}
           type="button"
         >
-          Installer
+          Install
         </button>
       ) : null}
-      <button aria-label="Fermer" className="text-muted p-1" onClick={dismiss} type="button">
-        <X className="size-5" />
+      <button
+        aria-label="Close"
+        className="text-secondary-text shrink-0 p-1"
+        onClick={dismiss}
+        type="button"
+      >
+        <Icon name="close" size={20} />
       </button>
     </div>
   )

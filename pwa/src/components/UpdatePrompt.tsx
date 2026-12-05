@@ -21,22 +21,22 @@ export function UpdatePrompt() {
   if (!needRefresh) return null
 
   return (
-    <div className="pt-safe fixed inset-x-0 top-0 z-50 flex justify-center p-3">
-      <div className="bg-fg text-bg flex w-full max-w-lg items-center gap-3 rounded-2xl p-3 text-sm shadow-lg">
-        <p className="flex-1">Une nouvelle version est disponible.</p>
+    <div className="pt-safe fixed inset-x-0 top-0 z-50 mx-auto flex max-w-[480px] justify-center p-4">
+      <div className="bg-surface-high text-primary-text t-body-small flex w-full items-center gap-3 rounded-md p-3 shadow-lg">
+        <p className="flex-1">A new version is available.</p>
         <button
-          className="rounded-xl px-3 py-2 font-medium opacity-70"
+          className="text-secondary-text px-3 py-2 font-medium"
           onClick={() => setNeedRefresh(false)}
           type="button"
         >
-          Plus tard
+          Later
         </button>
         <button
-          className="bg-brand rounded-xl px-3 py-2 font-semibold text-white"
+          className="text-primary-accent px-3 py-2 font-semibold"
           onClick={() => void updateServiceWorker(true)}
           type="button"
         >
-          Mettre à jour
+          Update
         </button>
       </div>
     </div>

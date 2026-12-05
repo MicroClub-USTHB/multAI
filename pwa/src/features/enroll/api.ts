@@ -1,14 +1,67 @@
 import { apiJson } from '../../lib/api'
 import { resizeToJpeg } from '../../lib/image'
 
-/** Limits from backend/app/core/constant.py (MIN/MAX_ENROLL_IMAGES, MAX_IMAGE_SIZE). */
-export const MIN_PHOTOS = 3
-export const MAX_PHOTOS = 5
-const MAX_DIM = 1600
+/** FacePhotoType (face_enrollment/domain/entities/face_photo_entity.dart). */
+export const PHOTO_TYPES = [
+  {
+    instruction: 'Face the camera directly',
+    key: 'frontal',
+    label: 'Front View',
+    required: true,
+    tips: ['Look straight at the camera', 'Keep a neutral expression'],
+  },
+  {
+    instruction: 'Turn head slightly left',
+    key: 'leftProfile',
+    label: 'Turn Left',
+    required: true,
+    tips: ['Turn head ~30° to the left', 'Keep both eyes visible'],
+  },
+  {
+    instruction: 'Turn head slightly right',
+    key: 'rightProfile',
+    label: 'Turn Right',
+    required: true,
+    tips: ['Turn head ~30° to the right', 'Keep both eyes visible'],
+  },
+  {
+    instruction: 'Tilt head slightly up',
+    key: 'extra1',
+    label: 'Tilt Up',
+    required: false,
+    tips: ['Tilt chin slightly upward', 'Keep face relaxed'],
+  },
+  {
+    instruction: 'Tilt head slightly down',
+    key: 'extra2',
+    label: 'Tilt Down',
+    required: false,
+    tips: ['Tilt chin slightly downward', 'Keep face relaxed'],
+  },
+] as const
 
-/** Shrinks a camera shot so it uploads fast and stays far below the 5 MB cap. */
-export function prepareFacePhoto(file: File): Promise<Blob> {
-  return resizeToJpeg(file, MAX_DIM, 0.9)
+export type PhotoType = (typeof PHOTO_TYPES)[number]['key']
+
+export const REQUIRED_COUNT = PHOTO_TYPES.filter((t) => t.required).length
+
+const MAX_DIM = 1600
+/** MAX_IMAGE_SIZE in backend/app/core/constant.py (and PhotoProcessor's 5 MB cap). */
+const MAX_BYTES = 5 * 1024 * 1024
+const ALLOWED = ['image/jpeg', 'image/png', 'image/heic', 'image/heif', 'image/webp']
+
+/** PhotoProcessor.processAndValidate: type check, then shrink to a JPEG under 5 MB. */
+export async function preparePhoto(blob: Blob): Promise<Blob> {
+  if (blob.type && !ALLOWED.includes(blob.type)) {
+    throw new Error('Invalid format. Use JPG, PNG, HEIC, or WEBP.')
+  }
+  let out: Blob
+  try {
+    out = await resizeToJpeg(blob, MAX_DIM, 0.9)
+  } catch {
+    throw new Error('Failed to process photo')
+  }
+  if (out.size > MAX_BYTES) throw new Error('Photo exceeds 5MB limit after compression.')
+  return out
 }
 
 export function enrollFace(photos: Blob[]) {

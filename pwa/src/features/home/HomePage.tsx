@@ -1,29 +1,30 @@
-import { CircleCheck } from 'lucide-react'
-
+import { Icon } from '../../components/icons'
 import { InstallHint } from '../../components/InstallHint'
-import { Button } from '../../components/ui'
 import { useSession } from '../auth/session'
 
 /**
- * Landing page once the member is signed in and enrolled. It stands in for the
- * gallery and the tab bar, which come in the next parts of the PWA.
+ * Temporary landing page once the member is signed in and enrolled. In the
+ * Flutter app this is the events tab, which comes with part 2 of the PWA.
  */
 export function HomePage() {
   const { me, signOut } = useSession()
 
   return (
-    <div className="pt-safe pb-safe mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 px-6 text-center">
-      <div className="bg-success/10 text-success flex size-16 items-center justify-center rounded-3xl">
-        <CircleCheck className="size-8" />
+    <div className="bg-background pt-safe pb-safe flex min-h-dvh flex-col items-center justify-center px-[var(--hpad)] text-center">
+      <div className="bg-success/15 text-success flex size-20 items-center justify-center rounded-full">
+        <Icon name="checkCircle" size={48} />
       </div>
-      <h1 className="text-2xl font-bold">Tout est prêt{me?.name ? `, ${me.name}` : ''} !</h1>
-      <p className="text-muted text-sm">
-        Ton compte ({me?.email}) et ton visage sont enregistrés. Tes photos des événements
-        apparaîtront bientôt ici.
+      <h1 className="t-headline-medium text-primary-text mt-6 font-bold">You&apos;re all set.</h1>
+      <p className="t-body-small text-secondary-text mt-2">
+        {me?.email} — your events and photos will appear here.
       </p>
-      <Button className="mt-4" onClick={() => void signOut()} variant="secondary">
-        Se déconnecter
-      </Button>
+      <button
+        className="t-body-small text-primary-accent mt-8 font-semibold"
+        onClick={() => void signOut()}
+        type="button"
+      >
+        Sign Out
+      </button>
       <InstallHint />
     </div>
   )

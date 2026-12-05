@@ -5,8 +5,10 @@ import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
+import { SnackbarProvider } from './components/snackbar'
 import { SessionProvider } from './features/auth/session'
 import { ApiError } from './lib/api'
+import { applyTheme } from './lib/prefs'
 import { router } from './router'
 
 const queryClient = new QueryClient({
@@ -21,15 +23,19 @@ const queryClient = new QueryClient({
   },
 })
 
+applyTheme()
+
 const root = document.getElementById('root')
 if (!root) throw new Error('#root missing in index.html')
 
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <SessionProvider>
-        <RouterProvider router={router} />
-      </SessionProvider>
+      <SnackbarProvider>
+        <SessionProvider>
+          <RouterProvider router={router} />
+        </SessionProvider>
+      </SnackbarProvider>
     </QueryClientProvider>
   </StrictMode>,
 )

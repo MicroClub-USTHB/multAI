@@ -11,6 +11,7 @@
 
 export const API_BASE = '/api'
 export const CSRF_HEADER = { 'X-Requested-With': 'multai-pwa' } as const
+export const NETWORK_ERROR = 'Please check your internet connection and try again.'
 
 export class ApiError extends Error {
   readonly status: number
@@ -87,9 +88,13 @@ export async function errorMessage(res: Response): Promise<string> {
   } catch {
     // not JSON
   }
-  if (res.status === 429) return 'Trop de tentatives. Réessaie dans une minute.'
-  if (res.status >= 500) return 'Le serveur a un problème. Réessaie plus tard.'
-  return `Erreur ${res.status}`
+  // Fallbacks from the Flutter app's ErrorMapper (core/errors/error_mapper.dart).
+  if (res.status === 403) return "You don't have permission to access this resource."
+  if (res.status === 404) return 'The requested resource could not be found.'
+  if (res.status === 422) return 'Please check your input and try again.'
+  if (res.status === 429) return 'Please wait before trying again.'
+  if (res.status >= 500) return 'Something went wrong on our servers. Please try again.'
+  return 'Something went wrong. Please try again.'
 }
 
 type RequestOptions = Omit<RequestInit, 'body'> & {
@@ -123,14 +128,14 @@ export async function apiFetch(path: string, options: RequestOptions = {}): Prom
   try {
     res = await send()
   } catch {
-    throw new ApiError(0, 'Pas de connexion internet.')
+    throw new ApiError(0, NETWORK_ERROR)
   }
 
   if (res.status === 401) {
     const refreshed = await refreshSession()
     if (!refreshed) {
       sessionLostListeners.forEach((listener) => listener())
-      throw new ApiError(401, 'Session expirée. Reconnecte-toi.')
+      throw new ApiError(401, 'Please sign in to continue.')
     }
     res = await send()
   }
