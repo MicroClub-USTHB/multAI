@@ -11,14 +11,21 @@ import {
 } from '../../lib/api'
 import { deviceFields } from '../../lib/device'
 
+export type MeUser = {
+  avatar_url: null | string
+  email: string
+  id: string
+  is_onboarded: boolean
+  name: null | string
+}
+
+/** A browser or phone used with the account; `signed_in` while it holds a live session. */
+export type Device = { device_name: string; device_type: string; id: string; signed_in: boolean }
+
 export type Me = {
-  user: {
-    avatar_url: null | string
-    email: string
-    id: string
-    is_onboarded: boolean
-    name: null | string
-  }
+  devices: Device[]
+  sessions: { device_id: string; last_active: string } | null
+  user: MeUser
 }
 
 export type Credentials = { email: string; password: string }

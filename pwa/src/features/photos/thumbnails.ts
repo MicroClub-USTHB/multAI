@@ -57,6 +57,11 @@ export function loadThumbnail(photoId: string): Promise<string> {
   return job
 }
 
+/** How many thumbnails are kept in memory right now. */
+export function cachedThumbnailCount(): number {
+  return cache.size
+}
+
 /** Drops every thumbnail (on sign-out, so the next member can't see them). */
 export function clearThumbnails(): void {
   cache.forEach((url) => URL.revokeObjectURL(url))
