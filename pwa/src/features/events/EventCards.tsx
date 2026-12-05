@@ -1,8 +1,12 @@
+import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { clsx } from 'clsx'
-import { Archive, ChevronRight } from 'lucide-react'
+import { Archive, ChevronRight, Images } from 'lucide-react'
 
 import { BrandLogoMark } from '../../components/brand/BrandLogo'
+import { useOnScreen } from '../../lib/useOnScreen'
+import { eventCoverQuery } from '../photos/queries'
+import { useThumbnail } from '../photos/thumbnails'
 import { dateTile, type EventPhase, eventPhase, formatEventDate, type MemberEvent } from './api'
 
 const PHASE_BADGE: Record<EventPhase, { className: string; label: string }> = {
@@ -75,18 +79,46 @@ export function ArchivedEventRow({ event }: { event: MemberEvent }) {
   )
 }
 
-/** Grid tile of the Events tab. Real covers (first photo) come with the photos part. */
+/** Grid tile of the Events tab, with the event's newest photo as its cover. */
 export function EventTile({ event }: { event: MemberEvent }) {
   const phase = eventPhase(event)
+  const [ref, onScreen] = useOnScreen<HTMLAnchorElement>()
+  const cover = useQuery({ ...eventCoverQuery(event.id), enabled: onScreen })
+  const thumb = useThumbnail(cover.data?.photoId ?? null, onScreen)
+  const total = cover.data?.total
+
   return (
-    <Link className="group block" params={{ eventId: event.id }} to="/events/$eventId">
+    <Link className="group block" params={{ eventId: event.id }} ref={ref} to="/events/$eventId">
       <div className="from-secondary to-card border-border relative aspect-[4/5] overflow-hidden rounded-xl border bg-gradient-to-br">
-        <BrandLogoMark className="absolute -right-6 -bottom-8 h-32 w-auto opacity-[0.12]" />
-        <div className="absolute top-2.5 left-2.5">
+        {thumb.url ? (
+          <>
+            <img
+              alt=""
+              className="absolute inset-0 size-full animate-[fade-in_300ms_ease-out] object-cover"
+              decoding="async"
+              src={thumb.url}
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/30" />
+          </>
+        ) : (
+          <BrandLogoMark className="absolute -right-6 -bottom-8 h-32 w-auto opacity-[0.12]" />
+        )}
+        <div
+          className={clsx(
+            'absolute top-2.5 left-2.5 rounded-full',
+            thumb.url && 'bg-black/55 backdrop-blur-sm',
+          )}
+        >
           <PhaseBadge phase={phase} />
         </div>
         <div className="absolute inset-x-3 bottom-3">
-          <p className="line-clamp-2 leading-snug font-semibold">{event.name}</p>
+          <p className="line-clamp-2 leading-snug font-semibold text-white">{event.name}</p>
+          {total ? (
+            <p className="mt-0.5 flex items-center gap-1 text-xs text-white/75">
+              <Images className="size-3.5" />
+              {total} photo{total === 1 ? '' : 's'}
+            </p>
+          ) : null}
         </div>
       </div>
       <p className="text-muted-foreground mt-1.5 px-0.5 text-xs">{formatEventDate(event)}</p>
