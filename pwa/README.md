@@ -63,7 +63,7 @@ setup is in `../deploy/README.md` (Member PWA).
 
 ```bash
 docker build -t multai-pwa:local .
-docker run --rm -p 127.0.0.1:14000:8080 --read-only --tmpfs /tmp multai-pwa:local
+docker run --rm -p 127.0.0.1:13300:8080 --read-only --tmpfs /tmp multai-pwa:local
 ```
 
 The container only serves files: put a proxy that sends `/api/*` to the backend

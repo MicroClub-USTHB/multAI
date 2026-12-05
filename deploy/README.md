@@ -4,12 +4,16 @@ One compose project (`multai`) on the shared VPS, fronted by the host Caddy.
 CD builds the amd64 images on every push to `main`/`develop`; the host-wide Watchtower on the
 VPS (`/opt/watchtower`) pulls them and recreates the containers. Nothing deploys over SSH.
 
+The server follows **`develop`** (`IMAGE_TAG=develop`, `MULTAI_FRONT_TAG=develop` in its `.env`):
+merging into `develop` is a production deploy. `main` builds `latest`, which the server does not use.
+
 | File | Goes to | Purpose |
 |---|---|---|
 | `compose.prod.yml` | `/opt/multai/compose.yml` (copy it by hand when it changes) | the whole stack: api, web, pwa, 9 workers, postgres, redis, nats, minio |
 | `deploy.sh` | `/opt/multai/deploy.sh` (optional) | manual first start and manual pin or rollback: `deploy.sh <tag>` backend, `deploy.sh web <tag>` frontend |
 | `.env.production.example` | `/opt/multai/.env` (you fill it, `chmod 600`) | every variable, placeholders only |
 | `multai.caddy` | `/etc/caddy/sites/multai.caddy` (once) | TLS + routing |
+| `multai-pwa.caddy` | `/etc/caddy/sites/multai-pwa.caddy` (once, temporary) | the member PWA's own host |
 | `../.github/workflows/cd.yml` | repo | build and push the three images (no deploy job) |
 
 ## Layout
@@ -19,7 +23,7 @@ https://<MULTAI_HOST>/            -> web   127.0.0.1:13000   (frontend/, built b
 https://<MULTAI_HOST>/api/*       -> api   127.0.0.1:18000   (prefix stripped by Caddy)
 https://<MULTAI_HOST>/api/internal/*  -> 404 (never public)
 https://<S3_HOST>/                -> minio 127.0.0.1:19000   (S3 API only, for direct browser uploads)
-https://<PWA_HOST>/               -> pwa   127.0.0.1:14000   (pwa/, member app for browsers, temporary)
+https://<PWA_HOST>/               -> pwa   127.0.0.1:13300   (pwa/, member app for browsers, temporary)
 https://<PWA_HOST>/api/*          -> api   127.0.0.1:18000   (same API, same routing as above)
 HR-Events -> http://host.docker.internal:18000/internal/events   (host loopback)
 ```
@@ -186,35 +190,41 @@ Checklist when turning this on:
 
 `pwa/` is the member app as a web app, for testing until the store apps ship. It is a
 static build served by an unprivileged nginx (`pwa/Dockerfile`, `pwa/deploy/nginx.conf`)
-on a host of its own, `PWA_HOST` (default `app.multai.microclub.info`). The browser only
-calls `https://<PWA_HOST>/api/*`, which Caddy sends to the same API as the app site, so the
+on a host of its own, `PWA_HOST` (default `app.multai.164-68-103-224.sslip.io`, no DNS
+needed), with its own Caddy site (`multai-pwa.caddy`). The browser only calls
+`https://<PWA_HOST>/api/*`, which Caddy sends to the same API as the app site, so the
 member session cookie stays first-party and no CORS is needed. The container talks to
-no other container.
+no other container. Port 14000 is taken by hr-events on this server, hence 13300.
 
-Turn it on, once (after the CD has pushed `multai-pwa` from `main`):
+Turn it on, once, after `develop` has the PWA and the CD has pushed `multai-pwa:develop`:
 
-1. DNS: an A record for `PWA_HOST` pointing at the VPS.
-2. GHCR: give the `multai-pwa` package the same access as the two others (this
-   repository with Write; the server's pull token must be able to read it).
-3. Copy `compose.prod.yml` to `/opt/multai/compose.yml` and `multai.caddy` to
-   `/etc/caddy/sites/multai.caddy`, then:
+1. On the server, back up `/opt/multai/compose.yml`, check that `diff` against
+   `compose.prod.yml` shows only the `pwa` service, then copy it over.
+2. Add `MULTAI_PWA_TAG=develop` to `/opt/multai/.env` (the default, `latest`, is `main`).
+3. Start only the PWA:
 
    ```bash
-   caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
-   cd /opt/multai && docker compose --project-name multai -f compose.yml --env-file .env up -d pwa
+   cd /opt/multai
+   docker compose --project-name multai -f compose.yml --env-file .env pull pwa
+   docker compose --project-name multai -f compose.yml --env-file .env up -d --no-deps --wait pwa
    ```
 
-4. Check: `curl -sI https://<PWA_HOST>/` (200, `X-Robots-Tag: noindex`) and
+4. Copy `multai-pwa.caddy` to `/etc/caddy/sites/multai-pwa.caddy` (and add it to the
+   Ansible caddy role), then `caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`.
+5. Check: `curl -sI https://<PWA_HOST>/` (200, `X-Robots-Tag: noindex`) and
    `curl -s https://<PWA_HOST>/api/health` (`{"status":"ok"}`).
 
-`MULTAI_PWA_TAG` in `.env` picks the tag (default `latest`, i.e. `main`); Watchtower keeps
-it current like the web. Each new version reaches installed apps on their next visit: the
-service worker, `index.html` and the manifest are served with `Cache-Control: no-cache`,
-hashed bundles in `/assets/` are cached for a year.
+Watchtower keeps the tag current like the other images. Each new version reaches
+installed apps on their next visit: the service worker, `index.html` and the manifest
+are served with `Cache-Control: no-cache`, hashed bundles in `/assets/` are cached for a year.
 
-Remove it when the store apps replace it: delete the `pwa` service from
-`compose.prod.yml`, the `PWA_HOST` site from `multai.caddy` and the `pwa` entry of the CD
-matrix; on the server, `docker compose ... rm -sf pwa`, reload Caddy, drop the DNS record.
+For a real name (e.g. `app.multai.microclub.info`): an A record to the VPS, then add the
+name to the site line of `multai-pwa.caddy` and reload Caddy.
+
+Remove it when the store apps replace it: on the server, `docker compose ... rm -sf pwa`,
+delete `/etc/caddy/sites/multai-pwa.caddy` and reload Caddy; in the repo, delete the `pwa`
+service, `multai-pwa.caddy` and the `pwa` entry of the CD matrix. The backend web login
+routes can stay.
 
 ## Known gaps to decide
 
