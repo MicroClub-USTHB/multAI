@@ -220,12 +220,16 @@ async def get_me(
     user = await container.auth_service.get_user(user_id=current_user.user_id)
 
     devices, _ = await container.device_service.get_all_devices(current_user.user_id)
+    signed_in = await container.session_service.signed_in_device_ids(
+        current_user.user_id
+    )
     device_list = [
         DeviceSchema(
             id=d.id,
             device_name=d.device_name or "unknown",
             device_type=d.device_type or "unknown",
             totp_secret=d.totp_secret,
+            signed_in=d.id in signed_in,
         )
         for d in devices
     ]

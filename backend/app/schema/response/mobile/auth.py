@@ -9,6 +9,9 @@ class DeviceSchema(BaseModel):
     device_name: str
     device_type: str
     totp_secret: str | None
+    # True while the device holds a live session. The member has at most
+    # MOBILE_SESSION_LIMIT of them; older devices stay listed but signed out.
+    signed_in: bool = False
 
 
 class SessionSchema(BaseModel):
