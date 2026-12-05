@@ -208,22 +208,36 @@ class AuthService:
         # Save in Redis for 10 minutes (600 seconds)
         await redis.set(pending_key, json.dumps(pending_data), expire=600)
 
-        if settings.environment == "dev":
-            otp = settings.DEV_OTP_BYPASS_CODE
-            await redis.set(f"otp:{req.email}", otp, expire=600)
-            logger.info("dev OTP bypass active, otp=%s email=%s", otp, req.email)
-        else:
-            otp = "".join(secrets.choice("0123456789") for _ in range(6))
-            await redis.set(f"otp:{req.email}", otp, expire=600)
-            # Send to NATS
-            await NatsClient.js_publish(
-                "email.send_otp",
-                json.dumps({"email": req.email, "otp": otp}).encode("utf-8"),
-            )
+        await self._issue_register_otp(redis, req.email)
 
         logger.info("register success, OTP sent")
         return RegisterPendingResponse(
             message="OTP sent to email", status="pending_verification", email=req.email
+        )
+
+    @staticmethod
+    def _fixed_register_otp() -> str | None:
+        """The code every registration gets instead of a random one, if any:
+        OTP_FIXED_CODE (any environment), else DEV_OTP_BYPASS_CODE in dev."""
+        if settings.OTP_FIXED_CODE:
+            return settings.OTP_FIXED_CODE
+        if settings.environment == "dev":
+            return settings.DEV_OTP_BYPASS_CODE
+        return None
+
+    async def _issue_register_otp(self, redis: RedisClient, email: str) -> None:
+        """Store a registration OTP for 10 minutes and email it, unless a fixed
+        code is configured (then nothing is sent)."""
+        fixed = self._fixed_register_otp()
+        if fixed is not None:
+            await redis.set(f"otp:{email}", fixed, expire=600)
+            logger.warning("fixed registration OTP in use, no email sent to %s", email)
+            return
+        otp = "".join(secrets.choice("0123456789") for _ in range(6))
+        await redis.set(f"otp:{email}", otp, expire=600)
+        await NatsClient.js_publish(
+            "email.send_otp",
+            json.dumps({"email": email, "otp": otp}).encode("utf-8"),
         )
 
     async def mobile_register_resend_otp(
@@ -255,19 +269,8 @@ class AuthService:
         if not raw_data:
             raise AppException.not_found("No pending registration found for this email")
 
-        if settings.environment == "dev":
-            otp = settings.DEV_OTP_BYPASS_CODE
-            await redis.set(f"otp:{email}", otp, expire=600)
-            logger.info("dev OTP bypass active, otp=%s email=%s", otp, email)
-        else:
-            otp = "".join(secrets.choice("0123456789") for _ in range(6))
-            # Regenerate OTP with 10 mins TTL, without touching the pending_user TTL
-            await redis.set(f"otp:{email}", otp, expire=600)
-            # Send to NATS
-            await NatsClient.js_publish(
-                "email.send_otp",
-                json.dumps({"email": email, "otp": otp}).encode("utf-8"),
-            )
+        # New OTP with a 10 min TTL, without touching the pending_user TTL.
+        await self._issue_register_otp(redis, email)
 
         logger.info("resend_otp success, new OTP sent to %s", email)
         return RegisterPendingResponse(

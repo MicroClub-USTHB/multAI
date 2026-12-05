@@ -95,6 +95,10 @@ class Settings(BaseSettings):
     # In dev env, registration OTPs are fixed to this value and the email/NATS
     # send is skipped, so mobile devs can verify without a real inbox.
     DEV_OTP_BYPASS_CODE: str = "000000"
+    # Temporary, any environment: when set (6 digits), every registration OTP is
+    # this code and no email is sent. For testing while OTP emails are not
+    # reliable; leave empty in normal operation.
+    OTP_FIXED_CODE: str = ""
     # When false, mobile registration skips the OTP verification step entirely
     # and creates the user + session directly (pre-OTP-feature behavior).
     OTP_ACTIVATED: bool = True
@@ -189,6 +193,14 @@ class Settings(BaseSettings):
                 'python -c "import secrets, base64; '
                 'print(base64.b64encode(secrets.token_bytes(32)).decode())"'
             )
+        return value
+
+    @field_validator("OTP_FIXED_CODE")
+    @classmethod
+    def _validate_otp_fixed_code(cls, value: str) -> str:
+        value = value.strip()
+        if value and not (len(value) == 6 and value.isdigit()):
+            raise ValueError("OTP_FIXED_CODE must be empty or 6 digits")
         return value
 
     @field_validator("debug", mode="before")

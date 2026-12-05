@@ -190,3 +190,61 @@ async def test_mobile_register_resend_otp_not_found(
 
     assert exc_info.value.status_code == 404
     assert "No pending registration found" in exc_info.value.detail
+
+
+@pytest.mark.asyncio
+@patch("app.service.users.settings.environment", "production")
+@patch("app.service.users.settings.OTP_FIXED_CODE", "000000")
+@patch("app.service.users.NatsClient.js_publish", new_callable=AsyncMock)
+async def test_mobile_register_uses_the_fixed_otp_without_email(
+    mock_publish: AsyncMock,
+    auth_service: AuthService,
+    mock_redis: AsyncMock,
+    mock_user_querier: AsyncMock,
+) -> None:
+    req = MobileRegisterRequest(
+        email="test@example.com",
+        password="Password1!",
+        device_name="iPhone",
+        device_type="iOS",
+        physical_device_id=uuid.uuid4(),
+    )
+    mock_user_querier.get_user_by_email.return_value = None
+    mock_redis.incr.return_value = 1
+
+    res = await auth_service.mobile_register(redis=mock_redis, req=req)
+
+    assert res.status == "pending_verification"
+    mock_redis.set.assert_any_call("otp:test@example.com", "000000", expire=600)
+    mock_publish.assert_not_called()
+
+
+@pytest.mark.asyncio
+@patch("app.service.users.settings.environment", "production")
+@patch("app.service.users.settings.OTP_FIXED_CODE", "000000")
+@patch("app.service.users.NatsClient.js_publish", new_callable=AsyncMock)
+async def test_resend_otp_uses_the_fixed_otp_without_email(
+    mock_publish: AsyncMock,
+    auth_service: AuthService,
+    mock_redis: AsyncMock,
+) -> None:
+    mock_redis.get.return_value = json.dumps({"hashed_password": "h"})
+    mock_redis.incr.return_value = 1
+
+    await auth_service.mobile_register_resend_otp(
+        redis=mock_redis, email="test@example.com"
+    )
+
+    mock_redis.set.assert_any_call("otp:test@example.com", "000000", expire=600)
+    mock_publish.assert_not_called()
+
+
+def test_otp_fixed_code_must_be_six_digits() -> None:
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    assert Settings(OTP_FIXED_CODE=" 000000 ").OTP_FIXED_CODE == "000000"
+    assert Settings(OTP_FIXED_CODE="").OTP_FIXED_CODE == ""
+    with pytest.raises(ValidationError):
+        Settings(OTP_FIXED_CODE="1234")
