@@ -19,6 +19,7 @@ import { EnrollPage } from './features/enroll/EnrollPage'
 import { EventPage } from './features/events/EventPage'
 import { EventsPage } from './features/events/EventsPage'
 import { HomePage } from './features/events/HomePage'
+import { NotificationsPage } from './features/notifications/NotificationsPage'
 import { OnboardingPage } from './features/onboarding/OnboardingPage'
 import { GalleryPage } from './features/photos/GalleryPage'
 import { OfflineScreen, SplashScreen } from './features/splash/SplashScreen'
@@ -146,6 +147,11 @@ const accountRoute = createRoute({
   path: '/account',
 })
 
+const notificationsRoute = createRoute({
+  component: NotificationsPage,
+  getParentRoute: () => shellRoute,
+  path: '/notifications',
+})
 const approvalsRoute = createRoute({
   component: ApprovalsPage,
   getParentRoute: () => shellRoute,
@@ -165,6 +171,7 @@ const routeTree = rootRoute.addChildren([
       eventsRoute,
       eventRoute,
       accountRoute,
+      notificationsRoute,
       approvalsRoute,
     ]),
   ]),
