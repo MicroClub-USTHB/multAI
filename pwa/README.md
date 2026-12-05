@@ -59,8 +59,8 @@ limit of active sessions per member.
 |---|---|---|
 | 1 | Splash, onboarding, login, sign-up + e-mail code, face enrolment (live camera, 5 angles), install hint, update banner | done |
 | 2 | Tab bar; home: join an event by code or QR, active and archived events; events grid; event page | done |
-| 3 | Photos: gallery, event photos and covers, viewer, download/share | next |
-| 4 | Approvals, notifications, account | |
+| 3 | Gallery (all / solo / group), event photos and covers, full-screen viewer with download and share | done |
+| 4 | Approvals, notifications, account | next |
 | 5 | Docker image, Caddy site, CD | |
 
 ## Layout
@@ -78,5 +78,9 @@ src/
 - No screenshot blocking (the web cannot do it).
 - Push notifications are not wired yet; on iOS they also need the app to be
   installed on the home screen (iOS 16.4+).
-- The face photos come from the camera through `<input capture="user">`, then
-  get resized to 1600 px JPEG before upload.
+- Face enrolment uses the live camera in the page, then resizes each shot to a
+  1600 px JPEG before upload.
+- The API only serves full-size photos, so grids and covers fetch each photo
+  once and keep a 480 px thumbnail in memory (`src/features/photos/thumbnails.ts`).
+- Saving a photo: **Download** saves the file; on phones **Share** opens the
+  system sheet, which is how an iPhone saves to Photos.
