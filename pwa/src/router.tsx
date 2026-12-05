@@ -178,6 +178,7 @@ const routeTree = rootRoute.addChildren([
 ])
 
 export const router = createRouter({
+  basepath: import.meta.env.BASE_URL,
   defaultNotFoundComponent: () => <Navigate replace to="/" />,
   routeTree,
   scrollRestoration: true,

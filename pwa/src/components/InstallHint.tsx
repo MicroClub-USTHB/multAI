@@ -71,7 +71,11 @@ export function InstallHint() {
 
   return (
     <div className="bg-card border-border fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-[448px] items-center gap-3 rounded-xl border p-3 text-left shadow-lg">
-      <img alt="" className="size-10 shrink-0 rounded-lg" src="/pwa-192x192.png" />
+      <img
+        alt=""
+        className="size-10 shrink-0 rounded-lg"
+        src={`${import.meta.env.BASE_URL}pwa-192x192.png`}
+      />
       <div className="min-w-0 flex-1 text-sm">
         <p className="font-semibold">Install MultiAI</p>
         {promptEvent ? (
