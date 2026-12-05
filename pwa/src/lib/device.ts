@@ -44,7 +44,7 @@ export function getDeviceName(userAgent: string = navigator.userAgent): string {
           : /Linux/.test(userAgent)
             ? 'Linux'
             : null
-  return os ? `${browser} sur ${os}` : browser
+  return os ? `${browser} on ${os}` : browser
 }
 
 export function deviceFields() {
