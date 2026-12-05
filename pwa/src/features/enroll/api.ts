@@ -1,40 +1,40 @@
 import { apiJson } from '../../lib/api'
 import { resizeToJpeg } from '../../lib/image'
 
-/** FacePhotoType (face_enrollment/domain/entities/face_photo_entity.dart). */
+/** The angles asked for, in order (same set as the mobile app). */
 export const PHOTO_TYPES = [
   {
     instruction: 'Face the camera directly',
     key: 'frontal',
-    label: 'Front View',
+    label: 'Front view',
     required: true,
     tips: ['Look straight at the camera', 'Keep a neutral expression'],
   },
   {
     instruction: 'Turn head slightly left',
     key: 'leftProfile',
-    label: 'Turn Left',
+    label: 'Turn left',
     required: true,
     tips: ['Turn head ~30° to the left', 'Keep both eyes visible'],
   },
   {
     instruction: 'Turn head slightly right',
     key: 'rightProfile',
-    label: 'Turn Right',
+    label: 'Turn right',
     required: true,
     tips: ['Turn head ~30° to the right', 'Keep both eyes visible'],
   },
   {
     instruction: 'Tilt head slightly up',
     key: 'extra1',
-    label: 'Tilt Up',
+    label: 'Tilt up',
     required: false,
     tips: ['Tilt chin slightly upward', 'Keep face relaxed'],
   },
   {
     instruction: 'Tilt head slightly down',
     key: 'extra2',
-    label: 'Tilt Down',
+    label: 'Tilt down',
     required: false,
     tips: ['Tilt chin slightly downward', 'Keep face relaxed'],
   },

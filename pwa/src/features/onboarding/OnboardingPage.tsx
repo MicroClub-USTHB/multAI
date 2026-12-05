@@ -1,45 +1,36 @@
 import { useNavigate } from '@tanstack/react-router'
 import { clsx } from 'clsx'
-import { type CSSProperties, useRef, useState } from 'react'
+import { ArrowRight, Check } from 'lucide-react'
+import { useRef, useState } from 'react'
 
-import { Icon } from '../../components/icons'
-import { AccentBar } from '../../components/ui'
-import { shuffledOnboardingImages } from '../../lib/images'
-import { H_PAD, hc, ICON_SIZE, wc } from '../../lib/layout'
+import { BrandLogoFull, BrandLogoMark } from '../../components/brand/BrandLogo'
+import { CtaButton } from '../../components/ui'
 import { markOnboardingSeen } from '../../lib/prefs'
 
-type Slide = { description: string; image: string; secondImage?: string; title: string }
+const SLIDES = [
+  {
+    text: "Micro Club's team covers every event. MultiAI finds you in every shot.",
+    title: 'Photos find\ntheir people.',
+  },
+  {
+    text: 'Enroll your face once. We match it across every event you join.',
+    title: 'One selfie,\nevery photo.',
+  },
+  {
+    text: 'Approve, download and share your photos whenever you want.',
+    title: 'Yours to\nkeep.',
+  },
+]
 
-/** OnboardingItem.createSlides (core/constants/onboarding_content.dart). */
-function createSlides(): Slide[] {
-  const [a, b, c, d] = shuffledOnboardingImages()
-  return [
-    {
-      description: 'Join Micro Club events — our team captures every moment for you.',
-      image: a,
-      title: 'Your events,\ncaptured.',
-    },
-    {
-      description: 'Our AI finds your face across every photo from every event.',
-      image: b,
-      secondImage: d,
-      title: 'Found\nautomatically.',
-    },
-    {
-      description: 'View, approve and download your photos whenever you want.',
-      image: c,
-      title: 'Keep your\nmoments.',
-    },
-  ]
-}
-
-/** Port of features/onboarding/presentation/screens/onboarding_screen.dart. */
+/**
+ * First-launch introduction, in the style of the brand side of the web login:
+ * navy page, full logo, giant faded mark, big tight headline.
+ */
 export function OnboardingPage() {
   const navigate = useNavigate()
-  const [slides] = useState(createSlides)
   const [page, setPage] = useState(0)
   const pager = useRef<HTMLDivElement>(null)
-  const isLast = page === slides.length - 1
+  const isLast = page === SLIDES.length - 1
 
   const complete = () => {
     markOnboardingSeen()
@@ -53,181 +44,71 @@ export function OnboardingPage() {
   }
 
   return (
-    <div className="bg-background relative h-dvh overflow-hidden">
-      {/* PageView: native horizontal swipe with snapping. */}
+    <div className="bg-navy text-paper relative flex h-dvh flex-col overflow-hidden">
+      <BrandLogoMark className="pointer-events-none absolute -bottom-28 -left-24 h-[520px] w-auto opacity-[0.14]" />
+
+      <header className="pt-safe relative flex items-center justify-between px-6">
+        <div className="py-6">
+          <BrandLogoFull className="h-8 w-auto" />
+        </div>
+        <button
+          aria-hidden={isLast}
+          className={clsx(
+            'border-lavender/15 text-lavender/60 rounded-full border px-3 py-1 text-xs font-medium transition-opacity',
+            isLast && 'pointer-events-none opacity-0',
+          )}
+          onClick={complete}
+          tabIndex={isLast ? -1 : 0}
+          type="button"
+        >
+          Skip
+        </button>
+      </header>
+
       <div
-        className="pt-safe flex h-full snap-x snap-mandatory [scrollbar-width:none] overflow-x-auto overscroll-x-contain [&::-webkit-scrollbar]:hidden"
+        className="relative flex flex-1 snap-x snap-mandatory [scrollbar-width:none] overflow-x-auto overscroll-x-contain [&::-webkit-scrollbar]:hidden"
         onScroll={(e) => {
           const el = e.currentTarget
           setPage(Math.round(el.scrollLeft / el.clientWidth))
         }}
         ref={pager}
       >
-        {slides.map((slide, i) => (
-          <OnboardingCard index={i} key={slide.title} slide={slide} />
+        {SLIDES.map((slide) => (
+          <section
+            className="flex w-full shrink-0 snap-start snap-always flex-col justify-end px-6 pb-10"
+            key={slide.title}
+          >
+            <h1 className="text-[clamp(2.5rem,12vw,3.25rem)] leading-[1.02] font-semibold tracking-[-0.035em] whitespace-pre-line">
+              {slide.title}
+            </h1>
+            <p className="text-lavender/60 mt-5 max-w-sm text-base leading-relaxed">{slide.text}</p>
+          </section>
         ))}
       </div>
 
-      <div className="pt-safe absolute top-0 right-0">
-        <button
-          aria-hidden={isLast}
-          className={clsx(
-            't-label-large text-primary-accent font-semibold transition-opacity duration-200',
-            isLast && 'pointer-events-none opacity-0',
-          )}
-          onClick={complete}
-          style={{ padding: `${hc(14)} ${H_PAD}` }}
-          tabIndex={isLast ? -1 : 0}
-          type="button"
+      <footer className="pb-safe relative px-6">
+        <div
+          className="flex items-center gap-1.5 pb-6"
+          role="img"
+          aria-label={`Slide ${page + 1} of ${SLIDES.length}`}
         >
-          Skip
-        </button>
-      </div>
-
-      <div
-        className="pb-safe absolute inset-x-0 bottom-0 flex items-center justify-between"
-        style={{ padding: `0 ${H_PAD} ${hc(36)}` }}
-      >
-        <div aria-label={`Slide ${page + 1} of ${slides.length}`} className="flex" role="img">
-          {slides.map((slide, i) => (
-            <div
+          {SLIDES.map((slide, i) => (
+            <span
               className={clsx(
-                'h-[2px] rounded-[1px] transition-[width,background-color] duration-300 ease-out',
-                i === page ? 'bg-primary-accent' : 'bg-subtitle-text/30',
+                'h-1 rounded-full transition-all duration-300',
+                i === page ? 'bg-lavender w-6' : 'bg-lavender/25 w-1.5',
               )}
               key={slide.title}
-              style={{ marginRight: wc(6), width: wc(i === page ? 28 : 12) }}
             />
           ))}
         </div>
-        <button
-          aria-label={isLast ? 'Get started' : 'Next'}
-          className={clsx(
-            'border-primary-accent flex items-center justify-center rounded-full border-[1.5px] transition-colors duration-250',
-            isLast ? 'bg-primary-accent text-white' : 'text-primary-accent bg-transparent',
-          )}
+        <CtaButton
+          className="mb-6"
+          icon={isLast ? Check : ArrowRight}
+          label={isLast ? 'Get started' : 'Next'}
           onClick={next}
-          style={{ height: wc(60), width: wc(60) }}
-          type="button"
-        >
-          <Icon
-            name={isLast ? 'checkRounded' : 'arrowForwardRounded'}
-            style={{ height: ICON_SIZE, width: ICON_SIZE }}
-          />
-        </button>
-      </div>
+        />
+      </footer>
     </div>
-  )
-}
-
-/** widgets/onboarding_card.dart: composition (54 % of the height), then the text. */
-function OnboardingCard({ index, slide }: { index: number; slide: Slide }) {
-  const H = 'calc(var(--h) * 0.54)'
-  const h = (f: number) => `calc(${H} * ${f})`
-
-  return (
-    <section className="flex h-full w-full shrink-0 snap-start snap-always flex-col">
-      <div aria-hidden className="relative shrink-0 overflow-hidden" style={{ height: H }}>
-        {index === 0 ? (
-          <>
-            <Circle
-              className="bg-primary-accent"
-              style={{ height: h(0.76), right: h(-0.08), top: h(-0.14), width: h(0.76) }}
-            />
-            <Photo
-              src={slide.image}
-              style={{ borderRadius: 20, height: h(0.7), left: H_PAD, top: h(0.06), width: h(0.6) }}
-            />
-            <Circle
-              className="bg-primary-accent/28"
-              style={{ bottom: h(0.06), height: 26, right: wc(56), width: 26 }}
-            />
-          </>
-        ) : index === 1 ? (
-          <>
-            <Circle
-              className="bg-primary-accent/10"
-              style={{ height: h(0.66), left: wc(-36), top: h(-0.1), width: h(0.66) }}
-            />
-            <Photo
-              className="rounded-full"
-              src={slide.image}
-              style={{ height: h(0.52), left: H_PAD, top: h(0.1), width: h(0.52) }}
-            />
-            {slide.secondImage ? (
-              <Photo
-                className="rounded-full"
-                src={slide.secondImage}
-                style={{ height: h(0.34), right: wc(28), top: 0, width: h(0.34) }}
-              />
-            ) : null}
-            <Circle
-              className="bg-surface border-primary-accent/30 border"
-              style={{ bottom: h(0.1), height: 16, right: h(0.27), width: 16 }}
-            />
-          </>
-        ) : (
-          <>
-            <Circle
-              className="bg-primary-accent/12"
-              style={{ height: h(0.7), right: h(-0.1), top: h(-0.18), width: h(0.7) }}
-            />
-            <Photo
-              className="rounded-full"
-              src={slide.image}
-              style={{
-                height: h(0.6),
-                left: `calc(50% - ${h(0.3)})`,
-                top: h(0.07),
-                width: h(0.6),
-              }}
-            />
-            <Circle
-              className="bg-primary-accent"
-              style={{ bottom: h(0.08), height: 20, left: wc(44), width: 20 }}
-            />
-          </>
-        )}
-      </div>
-
-      <div
-        className="flex flex-1 flex-col justify-center"
-        style={{ padding: `${hc(28)} ${H_PAD} 0` }}
-      >
-        <AccentBar />
-        <h2 className="t-display-small text-primary-text mt-[18px] leading-[1.1] whitespace-pre-line">
-          {slide.title}
-        </h2>
-        <p className="t-body-medium text-secondary-text mt-3 text-[15px] leading-[1.55]">
-          {slide.description}
-        </p>
-      </div>
-      <div className="pb-safe box-content h-[100px] shrink-0" />
-    </section>
-  )
-}
-
-function Circle({ className, style }: { className: string; style: CSSProperties }) {
-  return <div className={clsx('absolute rounded-full', className)} style={style} />
-}
-
-function Photo({
-  className,
-  src,
-  style,
-}: {
-  className?: string
-  src: string
-  style: CSSProperties
-}) {
-  const [loaded, setLoaded] = useState(false)
-  return (
-    <img
-      alt=""
-      className={clsx('absolute object-cover transition-opacity duration-200 ease-out', className)}
-      onLoad={() => setLoaded(true)}
-      src={src}
-      style={{ ...style, opacity: loaded ? 1 : 0 }}
-    />
   )
 }

@@ -8,24 +8,28 @@ import {
   validateNewPassword,
 } from './validators'
 
-describe('validators (same messages as the Flutter app)', () => {
+describe('validators', () => {
   it('checks the email', () => {
     expect(validateEmail('')).toBe('Email is required')
     expect(validateEmail('nope')).toBe('Please enter a valid email')
-    expect(validateEmail('member@example.com')).toBeNull()
+    expect(validateEmail('member+tag@example.com')).toBeNull()
   })
 
-  it('checks the login password rule by rule', () => {
+  it('only requires a password to sign in', () => {
     expect(validateLoginPassword('')).toBe('Password is required')
-    expect(validateLoginPassword('short')).toBe('Password must be at least 8 characters')
-    expect(validateLoginPassword('validpass@1')).toBe('Password must include an uppercase letter')
-    expect(validateLoginPassword('ValidPass@123')).toBeNull()
+    expect(validateLoginPassword('x')).toBeNull()
   })
 
-  it('checks the new password and its confirmation', () => {
-    expect(validateNewPassword('ValidPass123')).toBe('Au moins un caractère spécial')
+  it('applies the backend password rules one at a time', () => {
+    expect(validateNewPassword('short')).toBe('Use at least 8 characters')
+    expect(validateNewPassword('validpass@1')).toBe('Add an uppercase letter')
+    expect(validateNewPassword('ValidPass123')).toBe('Add a special character')
     expect(validateNewPassword('ValidPass@123')).toBeNull()
-    expect(validateConfirmPassword('a', 'b')).toBe('Les mots de passe ne correspondent pas')
+  })
+
+  it('checks the confirmation', () => {
+    expect(validateConfirmPassword('', 'a')).toBe('Please confirm your password')
+    expect(validateConfirmPassword('a', 'b')).toBe("Passwords don't match")
     expect(validateConfirmPassword('a', 'a')).toBeNull()
   })
 

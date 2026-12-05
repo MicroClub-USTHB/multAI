@@ -1,7 +1,5 @@
-import { Share } from 'lucide-react'
+import { Share, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-
-import { Icon } from './icons'
 
 const DISMISS_KEY = 'multai.install_hint_dismissed'
 
@@ -72,14 +70,14 @@ export function InstallHint() {
   }
 
   return (
-    <div className="bg-surface-high fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-[448px] items-center gap-3 rounded-md p-3 text-left shadow-lg">
-      <img alt="" className="size-10 shrink-0 rounded-sm" src="/pwa-192x192.png" />
-      <div className="t-body-small min-w-0 flex-1">
-        <p className="text-primary-text font-semibold">Install MultAI</p>
+    <div className="bg-card border-border fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-[448px] items-center gap-3 rounded-xl border p-3 text-left shadow-lg">
+      <img alt="" className="size-10 shrink-0 rounded-lg" src="/pwa-192x192.png" />
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="font-semibold">Install MultiAI</p>
         {promptEvent ? (
-          <p className="text-secondary-text">Open it straight from your home screen.</p>
+          <p className="text-muted-foreground">Open it straight from your home screen.</p>
         ) : (
-          <p className="text-secondary-text">
+          <p className="text-muted-foreground">
             Tap <Share aria-label="Share" className="inline size-4 align-text-bottom" /> then
             &quot;Add to Home Screen&quot;.
           </p>
@@ -87,7 +85,7 @@ export function InstallHint() {
       </div>
       {promptEvent ? (
         <button
-          className="text-primary-accent t-label-large shrink-0 px-2 py-2 font-semibold"
+          className="bg-primary text-primary-foreground shrink-0 rounded-md px-3 py-2 text-sm font-medium"
           onClick={install}
           type="button"
         >
@@ -96,11 +94,11 @@ export function InstallHint() {
       ) : null}
       <button
         aria-label="Close"
-        className="text-secondary-text shrink-0 p-1"
+        className="text-muted-foreground shrink-0 p-1"
         onClick={dismiss}
         type="button"
       >
-        <Icon name="close" size={20} />
+        <X className="size-5" />
       </button>
     </div>
   )

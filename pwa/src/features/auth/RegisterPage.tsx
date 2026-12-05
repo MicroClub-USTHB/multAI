@@ -1,20 +1,12 @@
 import { useMutation } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { clsx } from 'clsx'
+import { ArrowRight, Check } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
 
-import { useSnackbar } from '../../components/snackbar'
-import {
-  AccentBar,
-  ElevatedButton,
-  FieldLabel,
-  PasswordInput,
-  TextInput,
-} from '../../components/ui'
-import { randomOnboardingImage } from '../../lib/images'
-import { H_PAD, hc, vh } from '../../lib/layout'
+import { CtaButton, ErrorAlert, FieldLabel, PasswordInput, TextInput } from '../../components/ui'
 import { type Credentials, fetchMe, meKey, register, resendOtp, verifyRegistration } from './api'
-import { PhotoComposition, REGISTER_COMPOSITION } from './PhotoComposition'
+import { AuthFootnote, AuthHeading, AuthShell } from './AuthShell'
 import { useSession } from './session'
 import {
   passwordStrength,
@@ -25,17 +17,14 @@ import {
 
 const RESEND_COOLDOWN_S = 60
 
-/** Port of features/auth/presentation/screens/register/register_page.dart. */
+/** Sign-up in two steps: the account form, then the 6-digit code sent by email. */
 export function RegisterPage() {
   const navigate = useNavigate()
-  const snackbar = useSnackbar()
   const { signedIn } = useSession()
-  const [image] = useState(randomOnboardingImage)
   const [pending, setPending] = useState<Credentials | null>(null)
 
   const finish = useMutation({
     mutationFn: fetchMe,
-    onError: (error) => snackbar.showError(error.message),
     onSuccess: async (me, _vars, _ctx, { client }) => {
       client.setQueryData(meKey, me)
       await signedIn()
@@ -43,40 +32,19 @@ export function RegisterPage() {
     },
   })
 
-  const isOtpStep = pending !== null
-
   return (
-    <div className="bg-background pt-safe pb-safe flex min-h-dvh flex-col overflow-x-hidden">
-      <div className="flex-1">
-        <PhotoComposition
-          height={vh(isOtpStep ? 0.34 : 0.28)}
-          image={image}
-          {...REGISTER_COMPOSITION}
+    <AuthShell>
+      {pending ? (
+        <OtpStep
+          credentials={pending}
+          onBack={() => setPending(null)}
+          onVerified={() => finish.mutate()}
         />
-        {pending ? (
-          <OtpStep credentials={pending} onVerified={() => finish.mutate()} />
-        ) : (
-          <RegisterForm onOtpSent={setPending} onSignedIn={() => finish.mutate()} />
-        )}
-      </div>
-
-      <p className="t-body-small text-secondary-text text-center" style={{ paddingBlock: hc(16) }}>
-        {isOtpStep ? 'Wrong email? ' : 'Already have an account? '}
-        {isOtpStep ? (
-          <button
-            className="text-primary-accent font-semibold"
-            onClick={() => setPending(null)}
-            type="button"
-          >
-            Go back
-          </button>
-        ) : (
-          <Link className="text-primary-accent font-semibold" to="/login">
-            Sign In
-          </Link>
-        )}
-      </p>
-    </div>
+      ) : (
+        <RegisterForm onOtpSent={setPending} onSignedIn={() => finish.mutate()} />
+      )}
+      {finish.isError ? <ErrorAlert className="mt-4">{finish.error.message}</ErrorAlert> : null}
+    </AuthShell>
   )
 }
 
@@ -89,7 +57,6 @@ function RegisterForm({
   onOtpSent: (credentials: Credentials) => void
   onSignedIn: () => void
 }) {
-  const snackbar = useSnackbar()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -97,7 +64,6 @@ function RegisterForm({
 
   const mutation = useMutation({
     mutationFn: (credentials: Credentials) => register(credentials),
-    onError: (error) => snackbar.showError(error.message),
     onSuccess: (result, credentials) => {
       if (result.kind === 'otp') onOtpSent(credentials)
       else onSignedIn()
@@ -113,102 +79,121 @@ function RegisterForm({
     }
     setErrors(next)
     if (next.email || next.password || next.confirm) return
-    ;(document.activeElement as HTMLElement | null)?.blur()
     mutation.mutate({ email: email.trim(), password })
   }
 
   return (
-    <form noValidate onSubmit={submit} style={{ padding: `${hc(24)} ${H_PAD} 0` }}>
-      <AccentBar />
-      <div className="h-4" />
-      <h1 className="t-display-small text-primary-text leading-[1.1]">Create account.</h1>
-      <p className="t-body-medium text-secondary-text mt-1.5 text-[15px]">
-        Join Micro Club. Your moments await.
-      </p>
-      <div className="h-8" />
-
-      <FieldLabel htmlFor="email">Email</FieldLabel>
-      <TextInput
-        autoCapitalize="none"
-        autoComplete="email"
-        autoCorrect="off"
-        enterKeyHint="next"
-        error={errors.email}
-        id="email"
-        inputMode="email"
-        onChange={(e) => setEmail(e.target.value)}
-        placeholder="name@example.com"
-        spellCheck={false}
-        type="email"
-        value={email}
+    <>
+      <AuthHeading
+        subtitle="Join Micro Club and get every photo you're in."
+        title="Create account"
       />
-      <div className="h-[18px]" />
 
-      <FieldLabel htmlFor="password">Password</FieldLabel>
-      <PasswordInput
-        autoComplete="new-password"
-        enterKeyHint="next"
-        error={errors.password}
-        id="password"
-        onChange={(e) => setPassword(e.target.value)}
-        value={password}
-      />
-      <div className="h-2" />
-      <PasswordStrength value={password} />
-      <div className="h-2.5" />
+      <form className="mt-7 space-y-4" noValidate onSubmit={submit}>
+        <div>
+          <FieldLabel htmlFor="email">Email</FieldLabel>
+          <TextInput
+            autoCapitalize="none"
+            autoComplete="email"
+            autoCorrect="off"
+            enterKeyHint="next"
+            error={errors.email}
+            id="email"
+            inputMode="email"
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+            spellCheck={false}
+            type="email"
+            value={email}
+          />
+        </div>
+        <div>
+          <FieldLabel htmlFor="password">Password</FieldLabel>
+          <PasswordInput
+            autoComplete="new-password"
+            enterKeyHint="next"
+            error={errors.password}
+            id="password"
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="At least 8 characters"
+            value={password}
+          />
+          <PasswordStrength value={password} />
+        </div>
+        <div>
+          <FieldLabel htmlFor="confirm">Confirm password</FieldLabel>
+          <PasswordInput
+            autoComplete="new-password"
+            enterKeyHint="go"
+            error={errors.confirm}
+            id="confirm"
+            onChange={(e) => setConfirm(e.target.value)}
+            placeholder="Type it again"
+            value={confirm}
+          />
+        </div>
 
-      <FieldLabel htmlFor="confirm">Confirm Password</FieldLabel>
-      <PasswordInput
-        autoComplete="new-password"
-        enterKeyHint="done"
-        error={errors.confirm}
-        id="confirm"
-        onChange={(e) => setConfirm(e.target.value)}
-        value={confirm}
-      />
-      <div className="h-8" />
+        {mutation.isError ? <ErrorAlert>{mutation.error.message}</ErrorAlert> : null}
 
-      <ElevatedButton
-        icon="arrowForwardRounded"
-        label="Continue"
-        loading={mutation.isPending}
-        type="submit"
-      />
-      <div className="h-6" />
-    </form>
+        <CtaButton
+          className="mt-2"
+          icon={ArrowRight}
+          label="Continue"
+          loading={mutation.isPending}
+          type="submit"
+        />
+      </form>
+
+      <AuthFootnote>
+        Already have an account?{' '}
+        <Link className="font-semibold text-[#00012C] underline-offset-4" to="/login">
+          Sign in
+        </Link>
+      </AuthFootnote>
+    </>
   )
 }
 
-const STRENGTH_COLORS = ['bg-error', 'bg-warning', 'bg-primary-accent', 'bg-success']
+const STRENGTH = [
+  { bar: 'bg-destructive', label: 'Weak' },
+  { bar: 'bg-warning', label: 'Fair' },
+  { bar: 'bg-indigo', label: 'Good' },
+  { bar: 'bg-success', label: 'Strong' },
+]
 
-/** _PasswordStrengthIndicator: 4 bars of 3px, coloured by the number of rules met. */
+/** 4 bars filled by the number of password rules met, with a one-word label. */
 function PasswordStrength({ value }: { value: string }) {
-  const strength = passwordStrength(value)
-  const segments = strength === 0 ? 1 : Math.min(strength, 4)
-  const active = strength === 0 ? 'bg-neutral-300/30' : STRENGTH_COLORS[Math.min(strength - 1, 3)]
+  if (!value) return null
+  const score = passwordStrength(value)
+  const level = STRENGTH[Math.min(Math.max(score - 1, 0), 3)]
+  const filled = Math.max(1, Math.min(score, 4))
   return (
-    <div aria-hidden className="flex gap-1">
-      {[0, 1, 2, 3].map((i) => (
-        <div
-          className={clsx(
-            'h-[3px] flex-1 rounded-[1.5px] transition-colors',
-            i < segments ? active : 'bg-neutral-300/15',
-          )}
-          key={i}
-        />
-      ))}
+    <div aria-live="polite" className="mt-2 flex items-center gap-3">
+      <div aria-hidden className="flex flex-1 gap-1">
+        {[0, 1, 2, 3].map((i) => (
+          <div
+            className={clsx(
+              'h-1 flex-1 rounded-full transition-colors',
+              i < filled ? level.bar : 'bg-[#00012C]/10',
+            )}
+            key={i}
+          />
+        ))}
+      </div>
+      <span className="w-12 text-right text-xs font-medium text-[#00012C]/60">{level.label}</span>
     </div>
   )
 }
 
 function OtpStep({
   credentials,
+  onBack,
   onVerified,
 }: {
   credentials: Credentials
+  onBack: () => void
   onVerified: () => void
 }) {
-  const snackbar = useSnackbar()
   const [otp, setOtp] = useState('')
   const [countdown, setCountdown] = useState(RESEND_COOLDOWN_S)
 
@@ -220,67 +205,80 @@ function OtpStep({
 
   const verify = useMutation({
     mutationFn: (code: string) => verifyRegistration(credentials, code),
-    onError: (error) => snackbar.showError(error.message),
     onSuccess: onVerified,
   })
 
   const resend = useMutation({
     mutationFn: () => resendOtp(credentials.email),
-    onError: () => snackbar.showError('Failed to resend OTP. Please try again.'),
-    onSuccess: () => setCountdown(RESEND_COOLDOWN_S),
+    onSuccess: () => {
+      verify.reset()
+      setCountdown(RESEND_COOLDOWN_S)
+    },
   })
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (otp.length !== 6) return
-    ;(document.activeElement as HTMLElement | null)?.blur()
-    verify.mutate(otp)
+    if (otp.length === 6) verify.mutate(otp)
   }
 
-  const busy = verify.isPending || resend.isPending
+  const error = verify.error ?? resend.error
 
   return (
-    <form noValidate onSubmit={submit} style={{ padding: `${hc(28)} ${H_PAD} 0` }}>
-      <AccentBar />
-      <div className="h-4" />
-      <h1 className="t-display-small text-primary-text leading-[1.1]">Check your email.</h1>
-      <p className="t-body-medium text-secondary-text mt-1.5 text-[15px]">
-        We sent a 6-digit code to{' '}
-        <span className="text-primary-accent font-semibold">{credentials.email}</span>
-      </p>
-      <div className="h-10" />
-
-      <input
-        aria-label="Verification code"
-        autoComplete="one-time-code"
-        autoFocus
-        className={clsx(
-          't-display-medium bg-input-fill text-primary-text border-input-border focus:border-primary-accent h-[66px] w-full rounded-md border text-center tracking-[14px] outline-none focus:border-[1.5px]',
-          'pl-[14px] placeholder:text-neutral-300/30',
-        )}
-        inputMode="numeric"
-        maxLength={6}
-        onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-        pattern="[0-9]*"
-        placeholder="------"
-        value={otp}
+    <>
+      <AuthHeading
+        subtitle={
+          <>
+            We sent a 6-digit code to{' '}
+            <span className="font-semibold break-all text-[#00012C]">{credentials.email}</span>.
+          </>
+        }
+        title="Check your email"
       />
-      <div className="h-8" />
 
-      <ElevatedButton icon="checkRounded" label="Verify" loading={verify.isPending} type="submit" />
-      <div className="h-4" />
+      <form className="mt-7 space-y-4" noValidate onSubmit={submit}>
+        <div>
+          <FieldLabel htmlFor="otp">Verification code</FieldLabel>
+          <input
+            autoComplete="one-time-code"
+            autoFocus
+            className="bg-card border-input focus-visible:border-ring focus-visible:ring-ring/50 h-14 w-full rounded-xl border pl-[0.5em] text-center text-2xl font-semibold tracking-[0.5em] shadow-xs outline-none placeholder:text-[#00012C]/20 focus-visible:ring-3"
+            id="otp"
+            inputMode="numeric"
+            maxLength={6}
+            onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            pattern="[0-9]*"
+            placeholder="000000"
+            value={otp}
+          />
+        </div>
 
-      <div className="flex justify-center">
+        {error ? <ErrorAlert>{error.message}</ErrorAlert> : null}
+
+        <CtaButton
+          className="mt-2"
+          disabled={otp.length !== 6}
+          icon={Check}
+          label="Verify"
+          loading={verify.isPending}
+          type="submit"
+        />
+
         <button
-          className="t-body-small text-primary-accent px-3 py-2 font-semibold"
-          disabled={busy || countdown > 0}
+          className="w-full py-1 text-sm font-medium text-[#00012C]/70 disabled:text-[#00012C]/40"
+          disabled={countdown > 0 || resend.isPending}
           onClick={() => resend.mutate()}
           type="button"
         >
-          {countdown > 0 ? `Resend code (${countdown}s)` : 'Resend code'}
+          {countdown > 0 ? `Resend code in ${countdown}s` : 'Resend code'}
         </button>
-      </div>
-      <div className="h-6" />
-    </form>
+      </form>
+
+      <AuthFootnote>
+        Wrong email?{' '}
+        <button className="font-semibold text-[#00012C]" onClick={onBack} type="button">
+          Go back
+        </button>
+      </AuthFootnote>
+    </>
   )
 }

@@ -1,4 +1,5 @@
 import { clsx } from 'clsx'
+import { CircleAlert, Eye, EyeOff, Loader2, type LucideIcon } from 'lucide-react'
 import {
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
@@ -6,80 +7,86 @@ import {
   useState,
 } from 'react'
 
-import { Icon, type IconName } from './icons'
+/*
+ * Building blocks styled like the web app (frontend/src/shared/ui and the
+ * login page), so both front ends share one look. Colours come from the
+ * semantic tokens, so they follow the dark app theme or a `.light` scope.
+ */
 
-/** Material CircularProgressIndicator (indeterminate). */
-export function CircularProgress({
-  className,
-  size = 20,
-  strokeWidth = 2,
-}: {
-  className?: string
-  size?: number
-  strokeWidth?: number
-}) {
-  const r = 12 - strokeWidth / 2
-  return (
-    <svg
-      aria-label="Chargement"
-      className={clsx('animate-spin', className)}
-      height={size}
-      role="progressbar"
-      viewBox="0 0 24 24"
-      width={size}
-    >
-      <circle
-        cx="12"
-        cy="12"
-        fill="none"
-        r={r}
-        stroke="currentColor"
-        strokeDasharray={`${Math.PI * r * 1.4} ${Math.PI * r * 2}`}
-        strokeLinecap="butt"
-        strokeWidth={strokeWidth}
-      />
-    </svg>
-  )
+export function Spinner({ className }: { className?: string }) {
+  return <Loader2 aria-label="Loading" className={clsx('size-4 animate-spin', className)} />
 }
 
-type ElevatedButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  icon?: IconName
+type CtaButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  icon: LucideIcon
   label: string
   loading?: boolean
 }
 
 /**
- * The auth-screen primary button: ElevatedButton, 52 high, pill shape, label in
- * titleMedium bold + trailing 18px icon, spinner (20px, stroke 2) while loading.
+ * The main call to action, like "Continue with MCDI" on the web login: a 48px
+ * rounded-xl bar, label on the left and an icon chip on the right.
  */
-export function ElevatedButton({
+export function CtaButton({
   className,
   disabled,
-  icon,
+  icon: IconCmp,
   label,
   loading = false,
   type = 'button',
   ...props
-}: ElevatedButtonProps) {
+}: CtaButtonProps) {
   return (
     <button
       className={clsx(
-        'bg-primary-accent flex h-[52px] w-full items-center justify-center gap-2 rounded-full text-white transition-[opacity,filter] active:brightness-110',
-        'disabled:bg-primary-accent/40 disabled:text-white/70',
+        'group bg-primary text-primary-foreground flex h-12 w-full items-center justify-between rounded-xl px-5 text-[15px] font-semibold shadow-[0_8px_20px_-8px_rgba(0,1,44,0.6)] transition-all active:scale-[0.99]',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4f46e5] disabled:opacity-60',
         className,
       )}
       disabled={disabled || loading}
       type={type}
       {...props}
     >
-      {loading ? (
-        <CircularProgress />
-      ) : (
-        <>
-          <span className="t-title-medium font-bold tracking-[0.3px]">{label}</span>
-          {icon ? <Icon name={icon} size={18} /> : null}
-        </>
+      <span>{label}</span>
+      <span className="bg-primary-foreground/10 ring-primary-foreground/20 flex size-8 items-center justify-center rounded-lg ring-1 transition-transform duration-200 group-active:scale-105">
+        {loading ? <Spinner /> : <IconCmp className="size-4" />}
+      </span>
+    </button>
+  )
+}
+
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  loading?: boolean
+  variant?: 'default' | 'ghost' | 'outline' | 'secondary'
+}
+
+/** shadcn Button of the web, size "lg" (h-10, rounded-md). */
+export function Button({
+  children,
+  className,
+  disabled,
+  loading = false,
+  type = 'button',
+  variant = 'default',
+  ...props
+}: ButtonProps) {
+  return (
+    <button
+      className={clsx(
+        'inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md border border-transparent px-3 text-sm font-medium whitespace-nowrap transition-all outline-none select-none',
+        'focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-3 disabled:pointer-events-none disabled:opacity-50',
+        variant === 'default' && 'bg-primary text-primary-foreground active:bg-primary/80',
+        variant === 'secondary' && 'bg-secondary text-foreground active:bg-secondary/80',
+        variant === 'outline' && 'border-border bg-background active:bg-muted',
+        variant === 'ghost' && 'active:bg-muted',
+        className,
       )}
+      disabled={disabled || loading}
+      type={type}
+      {...props}
+    >
+      {loading ? <Spinner /> : null}
+      {children}
     </button>
   )
 }
@@ -89,72 +96,84 @@ type TextInputProps = InputHTMLAttributes<HTMLInputElement> & {
   suffix?: ReactNode
 }
 
-/** TextFormField with the app's InputDecorationTheme (filled, radius 12, 16px padding). */
-export function TextInput({ className, error, suffix, ...props }: TextInputProps) {
+export function TextInput({ className, error, id, suffix, ...props }: TextInputProps) {
   return (
     <div className={className}>
       <div className="relative">
         <input
+          aria-describedby={error ? `${id}-error` : undefined}
           aria-invalid={Boolean(error)}
           className={clsx(
-            't-body-medium bg-input-fill text-primary-text placeholder:text-hint-text h-[56px] w-full rounded-md border px-4 outline-none placeholder:text-[14px]',
-            error
-              ? 'border-error focus:border-2 focus:px-[15px]'
-              : 'border-input-border focus:border-primary-accent focus:border-2 focus:px-[15px]',
-            suffix ? 'pr-12 focus:pr-[47px]' : undefined,
+            'bg-card text-foreground placeholder:text-muted-foreground/70 h-12 w-full rounded-xl border px-4 text-[15px] shadow-xs transition-[color,box-shadow] outline-none',
+            'focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-3',
+            error ? 'border-destructive ring-destructive/20 ring-3' : 'border-input',
+            suffix ? 'pr-12' : undefined,
           )}
+          id={id}
           {...props}
         />
         {suffix ? (
           <div className="absolute inset-y-0 right-1 flex items-center">{suffix}</div>
         ) : null}
       </div>
-      {error ? <p className="text-error mt-2 px-3 text-[12px] leading-4">{error}</p> : null}
+      {error ? (
+        <p className="text-destructive mt-1.5 text-[13px]" id={`${id}-error`}>
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }
 
-/** PasswordField (login/widgets/password_field.dart): eye toggle in neutral300, 20px. */
 export function PasswordInput(props: Omit<TextInputProps, 'suffix' | 'type'>) {
-  const [obscure, setObscure] = useState(true)
+  const [visible, setVisible] = useState(false)
+  const EyeIcon = visible ? EyeOff : Eye
   return (
     <TextInput
-      placeholder="••••••••"
       {...props}
       suffix={
         <button
-          aria-label={obscure ? 'Show password' : 'Hide password'}
-          className="flex size-12 items-center justify-center text-neutral-300"
-          onClick={() => setObscure((v) => !v)}
+          aria-label={visible ? 'Hide password' : 'Show password'}
+          className="text-muted-foreground flex size-10 items-center justify-center rounded-lg"
+          onClick={() => setVisible((v) => !v)}
           type="button"
         >
-          <Icon name={obscure ? 'visibilityOutlined' : 'visibilityOffOutlined'} size={20} />
+          <EyeIcon className="size-[18px]" />
         </button>
       }
-      type={obscure ? 'password' : 'text'}
+      type={visible ? 'text' : 'password'}
     />
   )
 }
 
-/** The 28x2 accent bar above every auth/onboarding title. */
-export function AccentBar() {
-  return <div className="bg-primary-accent h-[2px] w-7 rounded-[1px]" />
-}
-
-/** Field label: labelMedium in neutral200, 8px above the field. */
 export function FieldLabel({ children, htmlFor }: { children: ReactNode; htmlFor: string }) {
   return (
-    <label className="t-label-medium mb-2 block text-neutral-200" htmlFor={htmlFor}>
+    <label className="text-foreground mb-1.5 block text-sm font-medium" htmlFor={htmlFor}>
       {children}
     </label>
   )
 }
 
-/** Full-screen centered spinner on the app background. */
+/** Alert variant="destructive" of the web. */
+export function ErrorAlert({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div
+      className={clsx(
+        'bg-card text-destructive grid grid-cols-[auto_1fr] gap-x-2.5 rounded-lg border px-4 py-3 text-left text-sm',
+        className,
+      )}
+      role="alert"
+    >
+      <CircleAlert className="size-4 translate-y-0.5" />
+      <p>{children}</p>
+    </div>
+  )
+}
+
 export function FullScreenSpinner() {
   return (
-    <div className="bg-background text-primary-accent flex min-h-dvh items-center justify-center">
-      <CircularProgress size={32} strokeWidth={3} />
+    <div className="bg-background text-muted-foreground flex min-h-dvh items-center justify-center">
+      <Spinner className="size-6" />
     </div>
   )
 }

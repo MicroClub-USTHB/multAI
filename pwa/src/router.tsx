@@ -18,7 +18,7 @@ import { OnboardingPage } from './features/onboarding/OnboardingPage'
 import { OfflineScreen, SplashScreen } from './features/splash/SplashScreen'
 import { hasSeenOnboarding } from './lib/prefs'
 
-/** SplashBloc waits 1.5 s before routing; the PWA also waits for the session check. */
+/** The splash stays at least this long (one hop of the mascot), and until the session is known. */
 const SPLASH_MIN_MS = 1500
 
 function AppStart() {
@@ -41,7 +41,7 @@ function AppStart() {
 }
 
 /**
- * Where a member may be, from their session (same routing as SplashBloc):
+ * Where a member may be, from their session:
  *   first launch       -> /onboarding
  *   anonymous          -> /login, /register
  *   signed in, no face -> /enroll (the API refuses everything else until then)

@@ -1,11 +1,11 @@
 /**
- * Form validators, with the same rules and messages as the Flutter app:
- * - login: AppValidators (core/validators/validators.dart);
- * - register: Validators (core/utils/validators.dart) for the password fields.
+ * Form validators. The password rules are the backend's
+ * (backend/app/schemas: 8+ chars, upper, lower, digit, special character).
  * Each returns the error text, or null when the value is valid.
  */
 
-const EMAIL = /^[\w.-]+@([\w-]+\.)+[\w-]{2,}$/
+const EMAIL = /^[\w.+-]+@([\w-]+\.)+[\w-]{2,}$/
+const SPECIAL = /[!@#$%^&*(),.?":{}|<>_]/
 
 export function validateEmail(value: string): null | string {
   if (!value) return 'Email is required'
@@ -13,40 +13,33 @@ export function validateEmail(value: string): null | string {
   return null
 }
 
-/** AppValidators.validatePassword (login). */
+/** Sign-in only checks presence: the server is the judge of a wrong password. */
 export function validateLoginPassword(value: string): null | string {
-  if (!value) return 'Password is required'
-  if (value.length < 8) return 'Password must be at least 8 characters'
-  if (!/[A-Z]/.test(value)) return 'Password must include an uppercase letter'
-  if (!/[a-z]/.test(value)) return 'Password must include a lowercase letter'
-  if (!/[0-9]/.test(value)) return 'Password must include a number'
-  if (!/[!@#$%^&*(),.?":{}|<>_]/.test(value)) return 'Password must include a special character'
-  return null
+  return value ? null : 'Password is required'
 }
 
-/** Validators.password (register). */
 export function validateNewPassword(value: string): null | string {
-  if (!value) return 'Ce champ est requis'
-  if (value.length < 8) return 'Minimum 8 caractères'
-  if (!/[A-Z]/.test(value)) return 'Au moins une majuscule'
-  if (!/[a-z]/.test(value)) return 'Au moins une minuscule'
-  if (!/[0-9]/.test(value)) return 'Au moins un chiffre'
-  if (!/[!@#$%^&*(),.?":{}|<>]/.test(value)) return 'Au moins un caractère spécial'
+  if (!value) return 'Password is required'
+  if (value.length < 8) return 'Use at least 8 characters'
+  if (!/[A-Z]/.test(value)) return 'Add an uppercase letter'
+  if (!/[a-z]/.test(value)) return 'Add a lowercase letter'
+  if (!/[0-9]/.test(value)) return 'Add a number'
+  if (!SPECIAL.test(value)) return 'Add a special character'
   return null
 }
 
-/** Validators.confirmPassword (register). */
 export function validateConfirmPassword(value: string, password: string): null | string {
-  return value !== password ? 'Les mots de passe ne correspondent pas' : null
+  if (!value) return 'Please confirm your password'
+  return value !== password ? "Passwords don't match" : null
 }
 
-/** _PasswordStrengthIndicator in register_page.dart: 0..5 rules met. */
+/** Number of password rules met, 0..5 (drives the strength bar). */
 export function passwordStrength(value: string): number {
-  let count = 0
-  if (value.length >= 8) count++
-  if (/[A-Z]/.test(value)) count++
-  if (/[a-z]/.test(value)) count++
-  if (/[0-9]/.test(value)) count++
-  if (/[!@#$%^&*(),.?":{}|<>]/.test(value)) count++
-  return count
+  return [
+    value.length >= 8,
+    /[A-Z]/.test(value),
+    /[a-z]/.test(value),
+    /[0-9]/.test(value),
+    SPECIAL.test(value),
+  ].filter(Boolean).length
 }

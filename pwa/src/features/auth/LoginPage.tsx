@@ -1,28 +1,17 @@
 import { useMutation } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { ArrowRight } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 
-import { useSnackbar } from '../../components/snackbar'
-import {
-  AccentBar,
-  ElevatedButton,
-  FieldLabel,
-  PasswordInput,
-  TextInput,
-} from '../../components/ui'
-import { randomOnboardingImage } from '../../lib/images'
-import { H_PAD, hc, SECTION_SPACING, vh } from '../../lib/layout'
+import { CtaButton, ErrorAlert, FieldLabel, PasswordInput, TextInput } from '../../components/ui'
 import { fetchMe, login, meKey } from './api'
-import { LOGIN_COMPOSITION, PhotoComposition } from './PhotoComposition'
+import { AuthFootnote, AuthHeading, AuthShell } from './AuthShell'
 import { useSession } from './session'
 import { validateEmail, validateLoginPassword } from './validators'
 
-/** Port of features/auth/presentation/screens/login/login_page.dart. */
 export function LoginPage() {
   const navigate = useNavigate()
-  const snackbar = useSnackbar()
   const { signedIn } = useSession()
-  const [image] = useState(randomOnboardingImage)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<{ email?: null | string; password?: null | string }>({})
@@ -32,7 +21,6 @@ export function LoginPage() {
       await login({ email: email.trim(), password })
       return fetchMe()
     },
-    onError: (error) => snackbar.showError(error.message),
     onSuccess: async (me, _vars, _ctx, { client }) => {
       client.setQueryData(meKey, me)
       await signedIn()
@@ -42,26 +30,18 @@ export function LoginPage() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    const next = { email: validateEmail(email), password: validateLoginPassword(password) }
+    const next = { email: validateEmail(email.trim()), password: validateLoginPassword(password) }
     setErrors(next)
     if (next.email || next.password) return
-    ;(document.activeElement as HTMLElement | null)?.blur()
     mutation.mutate()
   }
 
   return (
-    <div className="bg-background pt-safe pb-safe flex min-h-dvh flex-col overflow-x-hidden">
-      <form className="flex-1" noValidate onSubmit={submit}>
-        <PhotoComposition height={vh(0.35)} image={image} {...LOGIN_COMPOSITION} />
-        <div style={{ padding: `${hc(28)} ${H_PAD} 0` }}>
-          <AccentBar />
-          <div style={{ height: SECTION_SPACING }} />
-          <h1 className="t-display-small text-primary-text leading-[1.1]">Welcome back.</h1>
-          <p className="t-body-medium text-secondary-text text-[15px]" style={{ marginTop: hc(6) }}>
-            Sign in to your account.
-          </p>
-          <div style={{ height: hc(36) }} />
+    <AuthShell>
+      <AuthHeading subtitle="Use your MultiAI account to find your event photos." title="Sign in" />
 
+      <form className="mt-7 space-y-4" noValidate onSubmit={submit}>
+        <div>
           <FieldLabel htmlFor="email">Email</FieldLabel>
           <TextInput
             autoCapitalize="none"
@@ -72,40 +52,42 @@ export function LoginPage() {
             id="email"
             inputMode="email"
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="name@example.com"
+            placeholder="you@example.com"
             spellCheck={false}
             type="email"
             value={email}
           />
-          <div style={{ height: SECTION_SPACING }} />
-
+        </div>
+        <div>
           <FieldLabel htmlFor="password">Password</FieldLabel>
           <PasswordInput
             autoComplete="current-password"
-            enterKeyHint="done"
+            enterKeyHint="go"
             error={errors.password}
             id="password"
             onChange={(e) => setPassword(e.target.value)}
+            placeholder="Your password"
             value={password}
           />
-          <div style={{ height: hc(32) }} />
-
-          <ElevatedButton
-            icon="arrowForwardRounded"
-            label="Sign In"
-            loading={mutation.isPending}
-            type="submit"
-          />
-          <div style={{ height: SECTION_SPACING }} />
         </div>
+
+        {mutation.isError ? <ErrorAlert>{mutation.error.message}</ErrorAlert> : null}
+
+        <CtaButton
+          className="mt-2"
+          icon={ArrowRight}
+          label="Sign in"
+          loading={mutation.isPending}
+          type="submit"
+        />
       </form>
 
-      <p className="t-body-small text-secondary-text text-center" style={{ paddingBlock: hc(16) }}>
-        Don&apos;t have an account?{' '}
-        <Link className="text-primary-accent font-semibold" to="/register">
-          Sign Up
+      <AuthFootnote>
+        New to MultiAI?{' '}
+        <Link className="font-semibold text-[#00012C] underline-offset-4" to="/register">
+          Create an account
         </Link>
-      </p>
-    </div>
+      </AuthFootnote>
+    </AuthShell>
   )
 }
