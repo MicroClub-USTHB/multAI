@@ -6,6 +6,11 @@ browser, installable on the home screen. Staff keep using `frontend/`.
 Stack: Vite, React 19, TanStack Router + Query, Tailwind v4, `vite-plugin-pwa`
 (Workbox). It is a static SPA: no server code.
 
+It follows the flows of the Flutter app but the look of the web app: design
+tokens come from `frontend/src/styles.css`, and the logo, mascot and splash are
+copied from `frontend/src/components` into `src/components/brand/` (keep them in
+sync).
+
 ## Run it
 
 ```bash
@@ -52,9 +57,9 @@ limit of active sessions per member.
 
 | Part | Screens | Status |
 |---|---|---|
-| 1 | Login, sign-up + e-mail code, face enrolment (3–5 selfies), install hint, update banner | done |
-| 2 | Events: list, join by code or QR | next |
-| 3 | Photos: gallery, event photos, viewer, download/share | |
+| 1 | Splash, onboarding, login, sign-up + e-mail code, face enrolment (live camera, 5 angles), install hint, update banner | done |
+| 2 | Tab bar; home: join an event by code or QR, active and archived events; events grid; event page | done |
+| 3 | Photos: gallery, event photos and covers, viewer, download/share | next |
 | 4 | Approvals, notifications, account | |
 | 5 | Docker image, Caddy site, CD | |
 
