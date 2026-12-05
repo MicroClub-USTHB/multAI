@@ -60,3 +60,28 @@ export async function resizeToJpeg(blob: Blob, maxDim: number, quality = 0.85): 
     image.release()
   }
 }
+
+/** Runs at most `limit` jobs at once; the others wait their turn, in order. */
+export function createLimiter(limit: number) {
+  let active = 0
+  const queue: Array<() => void> = []
+  const next = () => {
+    if (active >= limit) return
+    const run = queue.shift()
+    if (run) run()
+  }
+  return function schedule<T>(job: () => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      queue.push(() => {
+        active++
+        job()
+          .then(resolve, reject)
+          .finally(() => {
+            active--
+            next()
+          })
+      })
+      next()
+    })
+  }
+}
