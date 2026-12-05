@@ -7,13 +7,18 @@ import {
 } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 
+import { AppShell } from './components/AppShell'
 import { FullScreenSpinner } from './components/ui'
 import { UpdatePrompt } from './components/UpdatePrompt'
+import { AccountPage } from './features/account/AccountPage'
 import { LoginPage } from './features/auth/LoginPage'
 import { RegisterPage } from './features/auth/RegisterPage'
 import { useSession } from './features/auth/session'
 import { EnrollPage } from './features/enroll/EnrollPage'
-import { HomePage } from './features/home/HomePage'
+import { EventPage } from './features/events/EventPage'
+import { EventsPage } from './features/events/EventsPage'
+import { HomePage } from './features/events/HomePage'
+import { GalleryPage } from './features/gallery/GalleryPage'
 import { OnboardingPage } from './features/onboarding/OnboardingPage'
 import { OfflineScreen, SplashScreen } from './features/splash/SplashScreen'
 import { hasSeenOnboarding } from './lib/prefs'
@@ -108,17 +113,45 @@ const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'app',
 })
+// Signed-in area: the tab bar layout and its pages.
+const shellRoute = createRoute({
+  component: AppShell,
+  getParentRoute: () => appRoute,
+  id: 'shell',
+})
 const homeRoute = createRoute({
   component: HomePage,
-  getParentRoute: () => appRoute,
+  getParentRoute: () => shellRoute,
   path: '/',
+})
+const galleryRoute = createRoute({
+  component: GalleryPage,
+  getParentRoute: () => shellRoute,
+  path: '/gallery',
+})
+const eventsRoute = createRoute({
+  component: EventsPage,
+  getParentRoute: () => shellRoute,
+  path: '/events',
+})
+const eventRoute = createRoute({
+  component: EventPage,
+  getParentRoute: () => shellRoute,
+  path: '/events/$eventId',
+})
+const accountRoute = createRoute({
+  component: AccountPage,
+  getParentRoute: () => shellRoute,
+  path: '/account',
 })
 
 const routeTree = rootRoute.addChildren([
   onboardingRoute,
   publicRoute.addChildren([loginRoute, registerRoute]),
   enrollGateRoute.addChildren([enrollRoute]),
-  appRoute.addChildren([homeRoute]),
+  appRoute.addChildren([
+    shellRoute.addChildren([homeRoute, galleryRoute, eventsRoute, eventRoute, accountRoute]),
+  ]),
 ])
 
 export const router = createRouter({

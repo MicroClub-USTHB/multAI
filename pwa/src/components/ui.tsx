@@ -177,3 +177,20 @@ export function FullScreenSpinner() {
     </div>
   )
 }
+
+/** Loading placeholder block (shadcn Skeleton). */
+export function Skeleton({ className }: { className?: string }) {
+  return <div aria-hidden className={clsx('bg-muted animate-pulse rounded-lg', className)} />
+}
+
+/** Error state for a failed query, with a retry. */
+export function QueryError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="space-y-3">
+      <ErrorAlert>{message}</ErrorAlert>
+      <Button onClick={onRetry} variant="outline">
+        Try again
+      </Button>
+    </div>
+  )
+}
