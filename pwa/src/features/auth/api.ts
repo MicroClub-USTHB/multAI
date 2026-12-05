@@ -1,0 +1,86 @@
+import {
+  API_BASE,
+  ApiError,
+  apiFetch,
+  apiJson,
+  CSRF_HEADER,
+  errorMessage,
+  setAccessToken,
+  type WebAuthResponse,
+} from '../../lib/api'
+import { deviceFields } from '../../lib/device'
+
+export type Me = {
+  user: {
+    avatar_url: null | string
+    email: string
+    id: string
+    is_onboarded: boolean
+    name: null | string
+  }
+}
+
+export type Credentials = { email: string; password: string }
+
+export type RegisterResult = { email: string; kind: 'otp' } | { kind: 'signed-in' }
+
+export const meKey = ['me'] as const
+
+/** Anonymous POST to /user/auth/web/*: the answer may set the refresh cookie. */
+async function authPost<T>(path: string, body: object): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(`${API_BASE}/user/auth/web${path}`, {
+      body: JSON.stringify(body),
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', ...CSRF_HEADER },
+      method: 'POST',
+    })
+  } catch {
+    throw new ApiError(0, 'Pas de connexion internet.')
+  }
+  if (!res.ok) throw new ApiError(res.status, await errorMessage(res))
+  return (await res.json()) as T
+}
+
+export async function login(credentials: Credentials): Promise<void> {
+  const res = await authPost<WebAuthResponse>('/login', { ...credentials, ...deviceFields() })
+  setAccessToken(res.access_token)
+}
+
+export async function register(credentials: Credentials): Promise<RegisterResult> {
+  const res = await authPost<WebAuthResponse | { email: string; status: string }>('/register', {
+    ...credentials,
+    ...deviceFields(),
+  })
+  if ('access_token' in res) {
+    setAccessToken(res.access_token)
+    return { kind: 'signed-in' }
+  }
+  return { email: res.email, kind: 'otp' }
+}
+
+export async function verifyRegistration(credentials: Credentials, otp: string): Promise<void> {
+  const res = await authPost<WebAuthResponse>('/register/verify', {
+    ...credentials,
+    ...deviceFields(),
+    otp,
+  })
+  setAccessToken(res.access_token)
+}
+
+export function resendOtp(email: string): Promise<unknown> {
+  return apiJson('/user/auth/register/resend-otp', { body: { email }, method: 'POST' })
+}
+
+export async function logout(): Promise<void> {
+  try {
+    await apiFetch('/user/auth/web/logout', { headers: CSRF_HEADER, method: 'POST' })
+  } finally {
+    setAccessToken(null)
+  }
+}
+
+export function fetchMe(): Promise<Me> {
+  return apiJson<Me>('/user/auth/me')
+}

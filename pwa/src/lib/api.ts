@@ -1,0 +1,152 @@
+/**
+ * HTTP client for the member API (/api/user/*).
+ *
+ * Session model (see backend/app/router/mobile/web_auth.py):
+ * - the refresh token lives in an httpOnly cookie that only /api/user/auth/web/*
+ *   receives; JavaScript never sees it;
+ * - the access token (15 min) lives in this module's memory only, and goes out as
+ *   a Bearer header;
+ * - a 401 triggers one refresh (shared by all requests in flight), then one retry.
+ */
+
+export const API_BASE = '/api'
+export const CSRF_HEADER = { 'X-Requested-With': 'multai-pwa' } as const
+
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+export type WebAuthResponse = {
+  access_token: string
+  expires_in: number
+  is_new_user: boolean
+  session_id: string
+  user_id: string
+}
+
+let accessToken: null | string = null
+let refreshInFlight: null | Promise<boolean> = null
+const sessionLostListeners = new Set<() => void>()
+
+export function setAccessToken(token: null | string): void {
+  accessToken = token
+}
+
+export function hasAccessToken(): boolean {
+  return accessToken !== null
+}
+
+/** Called when the session is gone for good (refresh refused). */
+export function onSessionLost(listener: () => void): () => void {
+  sessionLostListeners.add(listener)
+  return () => sessionLostListeners.delete(listener)
+}
+
+/** Exchanges the refresh cookie for a new access token. Never throws. */
+export function refreshSession(): Promise<boolean> {
+  refreshInFlight ??= (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/user/auth/web/refresh`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: CSRF_HEADER,
+      })
+      if (!res.ok) {
+        setAccessToken(null)
+        return false
+      }
+      const body = (await res.json()) as WebAuthResponse
+      setAccessToken(body.access_token)
+      return true
+    } catch {
+      // Offline: keep whatever token we have, the caller will surface the error.
+      return false
+    } finally {
+      refreshInFlight = null
+    }
+  })()
+  return refreshInFlight
+}
+
+/** Turns a FastAPI error body ({detail: string | ValidationError[]}) into text. */
+export async function errorMessage(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { detail?: unknown }
+    const detail = body.detail
+    if (typeof detail === 'string') return detail
+    if (Array.isArray(detail) && detail.length > 0) {
+      const first = detail[0] as { msg?: string }
+      if (first.msg) return first.msg.replace(/^Value error, /, '')
+    }
+  } catch {
+    // not JSON
+  }
+  if (res.status === 429) return 'Trop de tentatives. Réessaie dans une minute.'
+  if (res.status >= 500) return 'Le serveur a un problème. Réessaie plus tard.'
+  return `Erreur ${res.status}`
+}
+
+type RequestOptions = Omit<RequestInit, 'body'> & {
+  body?: BodyInit | object
+}
+
+/** Authenticated fetch that refreshes once on 401. Returns the raw Response. */
+export async function apiFetch(path: string, options: RequestOptions = {}): Promise<Response> {
+  const send = () => {
+    const headers = new Headers(options.headers)
+    let body = options.body as BodyInit | undefined
+    if (
+      options.body !== undefined &&
+      !(options.body instanceof FormData) &&
+      !(options.body instanceof Blob) &&
+      typeof options.body === 'object'
+    ) {
+      headers.set('Content-Type', 'application/json')
+      body = JSON.stringify(options.body)
+    }
+    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+    return fetch(`${API_BASE}${path}`, {
+      ...options,
+      body,
+      credentials: 'same-origin',
+      headers,
+    })
+  }
+
+  let res: Response
+  try {
+    res = await send()
+  } catch {
+    throw new ApiError(0, 'Pas de connexion internet.')
+  }
+
+  if (res.status === 401) {
+    const refreshed = await refreshSession()
+    if (!refreshed) {
+      sessionLostListeners.forEach((listener) => listener())
+      throw new ApiError(401, 'Session expirée. Reconnecte-toi.')
+    }
+    res = await send()
+  }
+  return res
+}
+
+/** Authenticated JSON request; throws ApiError on any non-2xx answer. */
+export async function apiJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const res = await apiFetch(path, options)
+  if (!res.ok) throw new ApiError(res.status, await errorMessage(res))
+  return (await res.json()) as T
+}
+
+/** Authenticated binary request (photo bytes, avatar). */
+export async function apiBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  const res = await apiFetch(path, { signal })
+  if (!res.ok) throw new ApiError(res.status, await errorMessage(res))
+  return res.blob()
+}

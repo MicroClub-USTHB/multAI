@@ -1,0 +1,77 @@
+# multai-pwa
+
+The member app as a Progressive Web App: what `mobile/` (Flutter) does, in the
+browser, installable on the home screen. Staff keep using `frontend/`.
+
+Stack: Vite, React 19, TanStack Router + Query, Tailwind v4, `vite-plugin-pwa`
+(Workbox). It is a static SPA: no server code.
+
+## Run it
+
+```bash
+cd backend && docker compose -f docker-compose.yml up -d && make run-app   # API on :8000
+cd pwa && npm install && npm run dev                                       # http://localhost:5174
+```
+
+The browser only ever calls relative `/api/*`. In dev, Vite forwards it to
+`VITE_API_PROXY_TARGET` (default `http://localhost:8000`) with the prefix
+stripped, exactly like Caddy does in production. Same origin, so no CORS and
+the session cookie just works.
+
+To try it on a phone on the same Wi-Fi: `npm run dev -- --host`, then open
+`http://<your-ip>:5174`. Over plain HTTP the service worker and install prompt
+are off (browsers require HTTPS outside localhost); the rest works.
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build      # typecheck + production build in dist/ (with sw.js)
+npm run preview    # serve dist/ locally, service worker included
+npm run icons      # regenerate public/*.png from public/icon.svg
+```
+
+## Session
+
+The member API was built for the mobile app, which keeps tokens in secure
+storage. Browsers have no such place, so the PWA uses its own login routes,
+`/user/auth/web/*` (`backend/app/router/mobile/web_auth.py`):
+
+- the **refresh token** is an `httpOnly`, `SameSite=Strict` cookie, scoped to
+  `/api/user/auth/web`. JavaScript never sees it;
+- the **access token** (15 min) is kept in memory only (`src/lib/api.ts`) and sent
+  as `Authorization: Bearer`, so every other `/user/*` route is unchanged;
+- on a 401 the client refreshes once (one refresh shared by all requests in
+  flight) and retries; on start-up, the refresh is how a session is restored.
+
+Each browser registers as a device (`device_type: "web"`, a random
+`physical_device_id` kept in `localStorage`), so it counts toward the backend's
+limit of active sessions per member.
+
+## What is in it
+
+| Part | Screens | Status |
+|---|---|---|
+| 1 | Login, sign-up + e-mail code, face enrolment (3–5 selfies), install hint, update banner | done |
+| 2 | Events: list, join by code or QR | next |
+| 3 | Photos: gallery, event photos, viewer, download/share | |
+| 4 | Approvals, notifications, account | |
+| 5 | Docker image, Caddy site, CD | |
+
+## Layout
+
+```
+src/
+  lib/            api client (tokens, refresh), device id, image resize
+  components/     ui primitives, install hint, update banner
+  features/<x>/   api.ts (calls + types) and the screens of one feature
+  router.tsx      routes and the session gate (anonymous / enrol / app)
+```
+
+## Differences from the mobile app
+
+- No screenshot blocking (the web cannot do it).
+- Push notifications are not wired yet; on iOS they also need the app to be
+  installed on the home screen (iOS 16.4+).
+- The face photos come from the camera through `<input capture="user">`, then
+  get resized to 1600 px JPEG before upload.
