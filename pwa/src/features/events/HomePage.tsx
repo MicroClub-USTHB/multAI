@@ -5,7 +5,10 @@ import { useState } from 'react'
 import { BrandLogoFull } from '../../components/brand/BrandLogo'
 import { EmptyState } from '../../components/EmptyState'
 import { QueryError, Skeleton } from '../../components/ui'
+import { Avatar } from '../account/Avatar'
+import { PendingApprovalsBanner } from '../approvals/PendingApprovalsBanner'
 import { useSession } from '../auth/session'
+import { NotificationBell } from '../notifications/NotificationBell'
 import { myEventsQuery, splitEvents } from './api'
 import { ArchivedEventRow, EventCard } from './EventCards'
 import { JoinEventCard } from './JoinEventCard'
@@ -16,22 +19,21 @@ export function HomePage() {
   const events = useQuery(myEventsQuery())
   const [justJoined, setJustJoined] = useState<null | string>(null)
   const { active, archived } = splitEvents(events.data ?? [])
-  const initial = (me?.name ?? me?.email ?? '?').charAt(0).toUpperCase()
 
   return (
     <div className="px-6">
       <header className="flex items-center justify-between py-5">
         <BrandLogoFull className="h-7 w-auto" />
-        <Link
-          aria-label="Account"
-          className="bg-secondary text-lavender flex size-9 items-center justify-center rounded-full text-sm font-semibold"
-          to="/account"
-        >
-          {initial}
-        </Link>
+        <div className="flex items-center gap-2">
+          <NotificationBell />
+          <Link aria-label="Account" className="rounded-full" to="/account">
+            <Avatar className="size-9 text-sm" user={me} />
+          </Link>
+        </div>
       </header>
 
       <div className="rise-in space-y-8 pb-6">
+        <PendingApprovalsBanner />
         <JoinEventCard onJoined={setJustJoined} />
 
         {events.isPending ? (
