@@ -1,0 +1,14 @@
+# Build context: only what `npm ci` + `vite build` need.
+.git
+node_modules
+dist
+dev-dist
+*.tsbuildinfo
+
+# Env files can hold secrets.
+.env
+.env.*
+
+*.md
+Dockerfile
+.dockerignore

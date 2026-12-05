@@ -11,7 +11,7 @@
 #
 # A second site below serves the S3 API so browsers can PUT photos straight to
 # MinIO with the presigned URLs the API hands out.
-multai.164-68-103-224.sslip.io {
+multai.microclub.info, multai.164-68-103-224.sslip.io {
 	encode zstd gzip
 
 	# Largest legitimate request is an image upload (the app caps one image at 5 MB).
@@ -54,7 +54,7 @@ multai.164-68-103-224.sslip.io {
 # CORS is set by MinIO (MINIO_API_CORS_ALLOW_ORIGIN in compose.prod.yml); add no
 # Access-Control-* headers here or browsers see duplicates.
 # Keep S3_HOST in sync with /opt/multai/.env (or edit the default below).
-{$S3_HOST:s3.multai.164-68-103-224.sslip.io} {
+s3.multai.microclub.info, {$S3_HOST:s3.multai.164-68-103-224.sslip.io} {
 	# No `encode`: photos are already compressed, and re-encoding a signed
 	# response is pointless work.
 
