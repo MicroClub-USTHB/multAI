@@ -1,6 +1,7 @@
 import asyncio
 import uuid
-from unittest.mock import AsyncMock, patch
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -8,6 +9,7 @@ from app.infra.google_drive import GoogleDriveFileDownload, GoogleDriveFileMetad
 from app.schema.internal.uploads import UploadPhotoInput
 from app.service.staged_upload_storage import StoredObject
 from app.service.upload_requests import UploadRequestsService
+from db.generated.models import UploadRequestGroup, UploadRequestPhoto
 
 
 def _service(storage: AsyncMock) -> UploadRequestsService:
@@ -120,3 +122,112 @@ async def test_a_failed_download_removes_what_was_already_stored(monkeypatch):
         "staging/f3.jpg",
         "staging/f4.jpg",
     ]
+
+
+def _group(group_id: uuid.UUID, status: str) -> UploadRequestGroup:
+    return UploadRequestGroup(
+        id=group_id,
+        event_id=uuid.uuid4(),
+        folder_id="folder",
+        requested_by=uuid.uuid4(),
+        total_photo_count=0,
+        batch_count=0,
+        processed_photo_count=0,
+        failed_photo_count=0,
+        processing_status=status,
+        error_message=None,
+        created_at=datetime.now(timezone.utc),
+        status="pending",
+        approved_by=None,
+        approved_at=None,
+        rejection_reason=None,
+        source="drive",
+    )
+
+
+def _saved_photo(request_id: uuid.UUID, file_id: str) -> UploadRequestPhoto:
+    return UploadRequestPhoto(
+        id=uuid.uuid4(),
+        upload_request_id=request_id,
+        drive_file_id=file_id,
+        file_name=f"{file_id}.jpg",
+        mime_type="image/jpeg",
+        size_bytes=10,
+        staging_storage_key=f"staging/{file_id}.jpg",
+        final_storage_key=None,
+        taken_at=None,
+        day_number=None,
+        visibility="public",
+        status="staged",
+        created_at=datetime.now(timezone.utc),
+        source="drive",
+        transfer_status="uploaded",
+    )
+
+
+@pytest.mark.asyncio
+async def test_import_resumes_after_the_saved_batches_and_commits_each_batch():
+    group_id = uuid.uuid4()
+    saved_request = MagicMock(id=uuid.uuid4())
+    service = _service(_storage())
+    groups = service.upload_request_group_querier
+    groups.start_upload_request_group_processing.return_value = _group(
+        group_id, "running"
+    )
+    groups.complete_upload_request_group_processing.return_value = _group(
+        group_id, "completed"
+    )
+    service.staff_drive_service.staff_user_querier.get_staff_user_by_id.return_value = (
+        MagicMock(id=uuid.uuid4())
+    )
+    service.staff_drive_service.get_access_token_for_staff_user.return_value = "tok"
+
+    async def saved_requests(**kwargs):
+        yield saved_request
+
+    async def saved_photos(**kwargs):
+        for i in range(20):  # the first batch made it before the restart
+            yield _saved_photo(saved_request.id, f"f{i}")
+
+    service.upload_request_querier.list_upload_requests_by_group_id = saved_requests
+    service.upload_request_photo_querier.list_upload_request_photos_by_upload_request_ids = saved_photos
+    service.upload_request_querier.create_upload_request.return_value = MagicMock(
+        id=uuid.uuid4(), event_id=uuid.uuid4(), photo_count=20
+    )
+    service.upload_request_photo_querier.create_upload_request_photo.return_value = (
+        _saved_photo(uuid.uuid4(), "new")
+    )
+
+    downloaded: list[str] = []
+
+    async def fake_download(*, access_token, file_id, metadata=None):
+        downloaded.append(file_id)
+        return GoogleDriveFileDownload(metadata=_metadata(file_id), content=b"x")
+
+    checkpoint = AsyncMock()
+    with (
+        patch(
+            "app.service.upload_requests.GoogleDriveClient.list_folder_files",
+            return_value=[_metadata(f"f{i}") for i in range(45)],
+        ),
+        patch(
+            "app.service.upload_requests.GoogleDriveClient.download_file",
+            side_effect=fake_download,
+        ),
+        patch("app.service.upload_requests.NatsClient.js_publish", new=AsyncMock()),
+    ):
+        details = await service.process_group_import(
+            group_id=group_id,
+            visibility="public",
+            day_number=None,
+            checkpoint=checkpoint,
+        )
+
+    assert details is not None
+    assert sorted(downloaded) == sorted(f"f{i}" for i in range(20, 45))
+    assert len(details.requests) == 3  # the saved one plus two new batches
+    # started, progress set, then once per new batch
+    assert checkpoint.await_count == 4
+    progress = groups.update_upload_request_group_import_progress.call_args_list
+    assert [c.args[0].processed_photo_count for c in progress] == [20, 40, 45]
+    assert all(c.args[0].batch_count == 3 for c in progress)

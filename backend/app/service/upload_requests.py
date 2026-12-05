@@ -1,5 +1,5 @@
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import asyncio
@@ -222,6 +222,25 @@ class UploadRequestsService:
                     staged_photo.staging_storage_key,
                     exc,
                 )
+
+    async def _list_group_requests(
+        self, group_id: uuid.UUID
+    ) -> list[UploadRequestDetails]:
+        requests = [
+            request
+            async for request in self.upload_request_querier.list_upload_requests_by_group_id(
+                group_id=group_id
+            )
+        ]
+        photos_by_request_id = await self._list_request_photos_by_request_ids(
+            [request.id for request in requests]
+        )
+        return [
+            UploadRequestDetails(
+                request=request, photos=photos_by_request_id.get(request.id, [])
+            )
+            for request in requests
+        ]
 
     async def _list_request_photos_by_request_ids(
         self,
@@ -1072,7 +1091,22 @@ class UploadRequestsService:
         day_number: int | None,
         recursive: bool = False,
         use_api_key: bool = False,
+        checkpoint: Callable[[], Awaitable[None]] | None = None,
     ) -> UploadRequestGroupDetails | None:
+        """Import a Drive folder into the group, one request per batch of photos.
+
+        ``checkpoint`` commits the work so far. The worker passes one, so each
+        batch is saved as soon as it is staged: progress shows while the import
+        runs, and a restart resumes after the last saved batch instead of
+        starting over (a group left "running" is picked up again, skipping the
+        files it already has). Without it everything stays in the caller's
+        transaction.
+        """
+
+        async def save() -> None:
+            if checkpoint is not None:
+                await checkpoint()
+
         upload_group = await self.upload_request_group_querier.start_upload_request_group_processing(
             id=group_id
         )
@@ -1109,6 +1143,8 @@ class UploadRequestsService:
                 error_message="Staff user not found for upload group import",
             )
             return None
+
+        await save()  # the group shows as "running" right away
 
         created_requests: list[UploadRequestDetails] = []
         photo_inputs: list[UploadPhotoInput] = []
@@ -1157,23 +1193,46 @@ class UploadRequestsService:
                     current_staff_user=requested_by,
                 )
 
+            # Batches saved by an earlier, interrupted run of this import.
+            created_requests = await self._list_group_requests(group_id)
+            already_imported = {
+                photo.drive_file_id
+                for details in created_requests
+                for photo in details.photos
+                if photo.drive_file_id is not None
+            }
+            if created_requests:
+                logger.info(
+                    "Resuming import of upload group %s: %d photo(s) already saved",
+                    group_id,
+                    len(already_imported),
+                )
             # The listing already carries name, type and size: no need to ask
             # Drive again for each file.
             metadata_by_file_id = {file.id: file for file in folder_files}
+            remaining_inputs = [
+                photo
+                for photo in photo_inputs
+                if photo.drive_file_id not in already_imported
+            ]
             photo_batches = self._chunk_photo_inputs(
-                photo_inputs, self._max_request_batch_size
+                remaining_inputs, self._max_request_batch_size
+            )
+            batch_count = len(created_requests) + len(photo_batches)
+            processed_photo_count = sum(
+                len(details.photos) for details in created_requests
             )
             await self.upload_request_group_querier.update_upload_request_group_import_progress(
                 upload_request_group_queries.UpdateUploadRequestGroupImportProgressParams(
                     id=group_id,
                     total_photo_count=len(photo_inputs),
-                    batch_count=len(photo_batches),
-                    processed_photo_count=0,
+                    batch_count=batch_count,
+                    processed_photo_count=processed_photo_count,
                     failed_photo_count=0,
                 )
             )
+            await save()
 
-            processed_photo_count = 0
             for batch in photo_batches:
                 request_details = await self._create_request_with_access_token(
                     event_id=upload_group.event_id,
@@ -1190,17 +1249,18 @@ class UploadRequestsService:
                     upload_request_group_queries.UpdateUploadRequestGroupImportProgressParams(
                         id=group_id,
                         total_photo_count=len(photo_inputs),
-                        batch_count=len(photo_batches),
+                        batch_count=batch_count,
                         processed_photo_count=processed_photo_count,
                         failed_photo_count=0,
                     )
                 )
+                await save()
 
             completed_group = await self.upload_request_group_querier.complete_upload_request_group_processing(
                 upload_request_group_queries.CompleteUploadRequestGroupProcessingParams(
                     id=group_id,
                     total_photo_count=len(photo_inputs),
-                    batch_count=len(photo_batches),
+                    batch_count=batch_count,
                     processed_photo_count=processed_photo_count,
                     failed_photo_count=0,
                 )
