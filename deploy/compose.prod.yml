@@ -273,10 +273,10 @@ services:
     depends_on:
       api: {condition: service_healthy}
 
-  # The member PWA (pwa/): static files only, served by an unprivileged nginx on its own
-  # host (multai-pwa.caddy). It talks to no container: the browser calls
-  # https://<PWA_HOST>/api/*, which Caddy sends to the API. Remove this service and its
-  # Caddy site once the store apps replace it. 14000 is taken by hr-events on this server.
+  # The member PWA (pwa/): static files only, served by an unprivileged nginx. Caddy
+  # serves it under https://<MULTAI_HOST>/app/ (multai.caddy), next to the staff app and
+  # the API; it talks to no container. Remove this service and the /app routes in
+  # multai.caddy once the store apps replace it. 14000 is taken by hr-events on this server.
   pwa:
     image: ghcr.io/microclub-usthb/multai-pwa:${MULTAI_PWA_TAG:-latest}
     restart: unless-stopped
