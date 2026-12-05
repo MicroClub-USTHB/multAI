@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createContext, type ReactNode, use, useCallback, useEffect, useState } from 'react'
 
 import { hasAccessToken, onSessionLost, refreshSession } from '../../lib/api'
+import { clearThumbnails } from '../photos/thumbnails'
 import { fetchMe, logout as apiLogout, type Me, meKey } from './api'
 
 type SessionStatus = 'anonymous' | 'authenticated' | 'error' | 'loading'
@@ -34,6 +35,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const reset = useCallback(() => {
     setHasToken(false)
     queryClient.clear()
+    clearThumbnails()
   }, [queryClient])
 
   useEffect(() => onSessionLost(reset), [reset])
