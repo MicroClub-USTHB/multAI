@@ -1,5 +1,5 @@
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import asyncio
@@ -237,10 +237,12 @@ class UploadRequestsService:
         upload_request_id: uuid.UUID,
         photo: UploadPhotoInput,
         access_token: str,
+        metadata: GoogleDriveFileMetadata | None = None,
     ) -> UploadRequestPhoto:
         downloaded_photo = await GoogleDriveClient.download_file(
             access_token=access_token,
             file_id=photo.drive_file_id,
+            metadata=metadata,
         )
         self._validate_downloaded_photo(downloaded_photo)
 
@@ -304,8 +306,10 @@ class UploadRequestsService:
         access_token: str,
         group_id: uuid.UUID | None = None,
         publish_event: bool = True,
+        metadata_by_file_id: Mapping[str, GoogleDriveFileMetadata] | None = None,
     ) -> UploadRequestDetails:
         self._validate_create_request_inputs(photos)
+        known_metadata = metadata_by_file_id or {}
         upload_request = None
         try:
             upload_request = await self.upload_request_querier.create_upload_request(
@@ -331,6 +335,7 @@ class UploadRequestsService:
                         upload_request_id=upload_request.id,
                         photo=photo,
                         access_token=access_token,
+                        metadata=known_metadata.get(photo.drive_file_id),
                     )
                 )
         except IntegrityError as exc:
@@ -1094,6 +1099,9 @@ class UploadRequestsService:
                     current_staff_user=requested_by,
                 )
 
+            # The listing already carries name, type and size: no need to ask
+            # Drive again for each file.
+            metadata_by_file_id = {file.id: file for file in folder_files}
             photo_batches = self._chunk_photo_inputs(
                 photo_inputs, self._max_request_batch_size
             )
@@ -1116,6 +1124,7 @@ class UploadRequestsService:
                     access_token=access_token,
                     group_id=upload_group.id,
                     publish_event=False,
+                    metadata_by_file_id=metadata_by_file_id,
                 )
                 created_requests.append(request_details)
                 processed_photo_count += len(batch)

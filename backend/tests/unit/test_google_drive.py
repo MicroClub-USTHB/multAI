@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 from app.infra.google_drive import (
     GoogleDriveClient,
+    GoogleDriveFileMetadata,
 )
 
 
@@ -164,6 +165,26 @@ async def test_download_file_success():
         )
         assert download.metadata.id == "file_123"
         assert download.content == b"fake_image_content"
+
+
+@pytest.mark.asyncio
+async def test_download_file_with_known_metadata_skips_the_metadata_call():
+    metadata = GoogleDriveFileMetadata(
+        id="file_123", name="photo.jpg", mime_type="image/jpeg", size_bytes=500
+    )
+    with patch("urllib.request.urlopen") as mock_urlopen:
+        mock_urlopen.side_effect = [
+            create_mock_response(
+                body_bytes=b"bytes", headers={"Content-Type": "image/jpeg"}
+            )
+        ]
+        download = await GoogleDriveClient.download_file(
+            access_token="tok", file_id="file_123", metadata=metadata
+        )
+    assert download.metadata is metadata
+    assert download.content == b"bytes"
+    assert mock_urlopen.call_count == 1
+    assert "alt=media" in mock_urlopen.call_args.args[0].full_url
 
 
 def _metadata_response():

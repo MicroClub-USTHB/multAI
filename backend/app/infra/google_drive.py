@@ -390,11 +390,15 @@ class GoogleDriveClient:
         *,
         access_token: str,
         file_id: str,
+        metadata: GoogleDriveFileMetadata | None = None,
     ) -> GoogleDriveFileDownload:
-        metadata = await GoogleDriveClient.get_file_metadata(
-            access_token=access_token,
-            file_id=file_id,
-        )
+        """Download a file. Pass its ``metadata`` when the caller already has it
+        (from a folder listing) to save one Drive API call per file."""
+        if metadata is None:
+            metadata = await GoogleDriveClient.get_file_metadata(
+                access_token=access_token,
+                file_id=file_id,
+            )
         if access_token.startswith(API_KEY_CREDENTIAL_PREFIX):
             content = await GoogleDriveClient._download_public_file(file_id)
             if content is not None:
