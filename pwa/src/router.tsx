@@ -11,6 +11,7 @@ import { AppShell } from './components/AppShell'
 import { FullScreenSpinner } from './components/ui'
 import { UpdatePrompt } from './components/UpdatePrompt'
 import { AccountPage } from './features/account/AccountPage'
+import { ApprovalsPage } from './features/approvals/ApprovalsPage'
 import { LoginPage } from './features/auth/LoginPage'
 import { RegisterPage } from './features/auth/RegisterPage'
 import { useSession } from './features/auth/session'
@@ -145,12 +146,27 @@ const accountRoute = createRoute({
   path: '/account',
 })
 
+const approvalsRoute = createRoute({
+  component: ApprovalsPage,
+  getParentRoute: () => shellRoute,
+  path: '/approvals',
+  validateSearch: (search: Record<string, unknown>): { photoId?: string } =>
+    typeof search.photoId === 'string' ? { photoId: search.photoId } : {},
+})
+
 const routeTree = rootRoute.addChildren([
   onboardingRoute,
   publicRoute.addChildren([loginRoute, registerRoute]),
   enrollGateRoute.addChildren([enrollRoute]),
   appRoute.addChildren([
-    shellRoute.addChildren([homeRoute, galleryRoute, eventsRoute, eventRoute, accountRoute]),
+    shellRoute.addChildren([
+      homeRoute,
+      galleryRoute,
+      eventsRoute,
+      eventRoute,
+      accountRoute,
+      approvalsRoute,
+    ]),
   ]),
 ])
 
