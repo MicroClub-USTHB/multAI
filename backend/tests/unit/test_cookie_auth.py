@@ -125,3 +125,30 @@ async def test_get_current_staff_user_success() -> None:
 
     result = await get_current_staff_user(container=container, token="valid_token")
     assert result == user
+
+
+@pytest.mark.asyncio
+async def test_staff_without_mcid_email_is_stored_under_their_mcid_id() -> None:
+    """MCID's email is optional: a team lead whose Discord shares none still gets in."""
+    container = MagicMock(spec=Container)
+    container.redis = MagicMock()
+    user = _create_staff_user(StaffRole.MULTI_TEAM_LEAD)
+    container.mcdi_service = MagicMock()
+    container.mcdi_service.validate_token_cached = AsyncMock(
+        return_value={
+            "member": {"id": "123456789012345678", "email": None},
+            "roles": [{"roleName": "Multimedia Leads"}],
+        }
+    )
+    container.staff_user_querier = MagicMock()
+    container.staff_user_querier.get_staff_user_by_email = AsyncMock(return_value=None)
+    container.staff_user_querier.upsert_staff_user_from_sso = AsyncMock(
+        return_value=user
+    )
+
+    result = await get_current_staff_user(container=container, token="valid_token")
+
+    assert result == user
+    container.staff_user_querier.upsert_staff_user_from_sso.assert_awaited_once_with(
+        email="mcid-123456789012345678@mcid.invalid", role="multi_team_lead"
+    )
