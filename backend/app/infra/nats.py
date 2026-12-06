@@ -21,6 +21,18 @@ from app.core.constant import (
 from app.core.logger import logger
 
 
+# A message that keeps failing is retried this many times in all, with a
+# growing delay (5 s, 10 s, 20 s ... capped at 5 min: about 20 min end to
+# end), then dropped. Long enough to ride out a database or storage restart.
+MAX_DELIVERIES = 10
+RETRY_BASE_SECONDS = 5
+RETRY_MAX_SECONDS = 300
+
+
+def retry_delay_seconds(delivered: int) -> int:
+    return min(RETRY_BASE_SECONDS * 2 ** max(delivered - 1, 0), RETRY_MAX_SECONDS)
+
+
 class Message(BaseModel):
     data: dict[str, Any]
 
@@ -189,13 +201,10 @@ class NatsClient:
         async def _wrapper(msg: Msg) -> None:
             try:
                 await callback(msg.data)
-                await msg.ack()
             except Exception as exc:
-                logger.error(
-                    f"Error processing message from {subject_name}, NACKing: {exc}"
-                )
-                await msg.nak()
-                raise
+                await NatsClient._settle_failed_message(msg, subject_name, exc)
+                return
+            await msg.ack()
 
         js = NatsClient._js
         assert js is not None
@@ -208,6 +217,42 @@ class NatsClient:
             config=create_config,
             # ack_policy=ack_policy
         )
+
+    @staticmethod
+    async def _settle_failed_message(
+        msg: Msg, subject_name: str, exc: Exception
+    ) -> None:
+        """Retry a failed message later, then give up on it.
+
+        A bare nak redelivers at once and forever, so one message that can
+        never succeed (a missing enum value, a deleted row) kept a worker and
+        the database busy without end. Retries now wait longer each time, and
+        after MAX_DELIVERIES the message is terminated and logged.
+        """
+        try:
+            delivered = msg.metadata.num_delivered
+        except Exception:
+            delivered = 1
+        if delivered >= MAX_DELIVERIES:
+            logger.error(
+                "Giving up on a message from %s after %d deliveries: %s",
+                subject_name,
+                delivered,
+                exc,
+                exc_info=exc,
+            )
+            await msg.term()
+            return
+        delay = retry_delay_seconds(delivered)
+        logger.warning(
+            "Message from %s failed (delivery %d of %d), retrying in %ds: %s",
+            subject_name,
+            delivered,
+            MAX_DELIVERIES,
+            delay,
+            exc,
+        )
+        await msg.nak(delay=delay)
 
     @staticmethod
     async def _apply_consumer_limits(
