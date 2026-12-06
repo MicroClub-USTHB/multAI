@@ -1,3 +1,4 @@
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -6,13 +7,11 @@ from pydantic import BaseModel
 
 from app.container import Container, get_container
 from app.core.exceptions import AppException
-from app.core.http_cache import (
-    STAFF_PHOTO_CACHE_CONTROL,
-    etag_matches,
-    photo_etag,
-)
+from app.core.http_cache import STAFF_PHOTO_CACHE_CONTROL
 from app.deps.cookie_auth import get_current_staff_user
 from app.infra.minio import IMAGES_BUCKET_NAME, Bucket
+from app.router.photo_image import photo_image_response
+from app.service.photo_variants import PhotoSize
 from db.generated.models import StaffUser
 
 router = APIRouter(prefix="/events")
@@ -67,26 +66,22 @@ async def get_event_photo_image(
     event_id: UUID,
     photo_id: UUID,
     request: Request,
+    size: Annotated[
+        PhotoSize,
+        Query(description="thumb (grids), medium (one photo) or original (download)."),
+    ] = PhotoSize.ORIGINAL,
     _staff: StaffUser = Depends(get_current_staff_user),
     container: Container = Depends(get_container),
 ) -> Response:
     photo = await container.photo_querier.get_photo_by_id(id=photo_id)
     if photo is None or photo.event_id != event_id:
         raise AppException.not_found("Photo not found")
-    cache_headers = {
-        "Cache-Control": STAFF_PHOTO_CACHE_CONTROL,
-        "ETag": photo_etag(photo.id, photo.storage_key),
-    }
-    if etag_matches(request.headers.get("if-none-match"), cache_headers["ETag"]):
-        return Response(status_code=304, headers=cache_headers)
-    data, filename, content_type = await Bucket(IMAGES_BUCKET_NAME, "").get(
-        photo.storage_key
-    )
-    return Response(
-        content=data,
-        media_type=content_type,
-        headers={
-            "Content-Disposition": f'inline; filename="{filename}"',
-            **cache_headers,
-        },
+    return await photo_image_response(
+        request=request,
+        photo_id=photo.id,
+        storage_key=photo.storage_key,
+        size=size,
+        cache_control=STAFF_PHOTO_CACHE_CONTROL,
+        read_variant=lambda s: container.photo_variant_service.read(photo.id, s),
+        read_original=lambda: Bucket(IMAGES_BUCKET_NAME, "").get(photo.storage_key),
     )

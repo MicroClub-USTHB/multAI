@@ -18,8 +18,12 @@ MEMBER_PHOTO_CACHE_CONTROL = "private, no-cache"
 STAFF_PHOTO_CACHE_CONTROL = "private, max-age=3600"
 
 
-def photo_etag(photo_id: UUID, storage_key: str) -> str:
-    digest = hashlib.sha256(f"{photo_id}:{storage_key}".encode()).hexdigest()
+def photo_etag(photo_id: UUID, storage_key: str, variant: str | None = None) -> str:
+    """Tag of the original, or of one of its smaller copies."""
+    source = f"{photo_id}:{storage_key}"
+    if variant is not None:
+        source = f"{source}:{variant}"
+    digest = hashlib.sha256(source.encode()).hexdigest()
     return f'"{digest[:32]}"'
 
 
