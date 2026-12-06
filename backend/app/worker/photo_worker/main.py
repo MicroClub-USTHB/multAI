@@ -43,6 +43,13 @@ class PhotoApprovalDecision(str, Enum):
     REJECTED = "rejected"
 
 
+class PhotoNotFound(Exception):
+    """The photo of a message is not visible (yet): retry the message."""
+
+    def __init__(self, photo_id: uuid.UUID) -> None:
+        super().__init__(f"Photo {photo_id} not found (not committed yet, or deleted)")
+
+
 @dataclass(frozen=True)
 class AnalyzedPhoto:
     event: PhotoProcessEvent
@@ -82,13 +89,16 @@ class PhotoWorker:
         photo_querier: photo_queries.AsyncQuerier,
         processing_job_querier: processing_job_queries.AsyncQuerier,
     ) -> bool:
-        """False when the message no longer has work to do: the photo was
-        deleted since it was queued (its rows would violate foreign keys and
-        the message would be retried forever), or it was already analysed
-        and this is a redelivery."""
+        """False when the photo was already analysed and this is a
+        redelivery.
+
+        A photo that cannot be found raises PhotoNotFound, so the message is
+        retried later instead of dropped: it is usually one whose approval
+        has not committed yet (a large import publishes while its
+        transaction is still open). One that was really deleted is given up
+        on after the retries."""
         if await photo_querier.get_photo_by_id(id=photo_id) is None:
-            logger.info("Photo %s no longer exists, skipping", photo_id)
-            return False
+            raise PhotoNotFound(photo_id)
         job = await processing_job_querier.get_processing_job_by_photo_id(
             photo_id=photo_id
         )
@@ -402,6 +412,7 @@ async def run_worker() -> None:
         durable_name=worker_settings.durable_name,
         max_ack_pending=worker_settings.max_in_flight,
         ack_wait_seconds=worker_settings.ack_wait_seconds,
+        max_deliver=worker_settings.max_deliver,
     )
 
     logger.info(

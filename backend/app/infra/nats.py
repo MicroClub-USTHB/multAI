@@ -164,14 +164,18 @@ class NatsClient:
         ack_policy: AckPolicy = AckPolicy.EXPLICIT,
         max_ack_pending: int | None = None,
         ack_wait_seconds: float | None = None,
+        max_deliver: int | None = None,
     ) -> None:
         """Push-subscribe a durable consumer.
 
-        max_ack_pending and ack_wait_seconds, when given, are applied to the
-        consumer on the server, including one that already exists (nats-py
-        would otherwise keep its old settings). A callback that handles one
-        message at a time needs both: few messages handed out at once, and
-        enough time for each before the server redelivers it.
+        max_ack_pending, ack_wait_seconds and max_deliver, when given, are
+        applied to the consumer on the server, including one that already
+        exists (nats-py would otherwise keep its old settings). A callback
+        that handles one message at a time needs the first two: few messages
+        handed out at once, and enough time for each before the server
+        redelivers it. max_deliver stops a message that kills the process
+        (out of memory) from being redelivered forever: a crash raises no
+        exception, so the retry limit of the wrapper never sees it.
         """
         if NatsClient._js is None:
             await NatsClient.connect()
@@ -190,12 +194,13 @@ class NatsClient:
         )
 
         create_config: ConsumerConfig | None = None
-        if max_ack_pending is not None or ack_wait_seconds is not None:
+        if any(v is not None for v in (max_ack_pending, ack_wait_seconds, max_deliver)):
             create_config = await NatsClient._apply_consumer_limits(
                 stream_name=resolved_stream,
                 durable_name=resolved_durable,
                 max_ack_pending=max_ack_pending,
                 ack_wait_seconds=ack_wait_seconds,
+                max_deliver=max_deliver,
             )
 
         async def _wrapper(msg: Msg) -> None:
@@ -261,15 +266,18 @@ class NatsClient:
         durable_name: str,
         max_ack_pending: int | None,
         ack_wait_seconds: float | None,
+        max_deliver: int | None = None,
     ) -> ConsumerConfig | None:
         """Update an existing durable consumer to these limits and return None,
-        or return them as the config to create it with. Both are settings the
+        or return them as the config to create it with. All are settings the
         server lets a live consumer change, so no pending message is lost."""
         limits: dict[str, Any] = {}
         if max_ack_pending is not None:
             limits["max_ack_pending"] = max_ack_pending
         if ack_wait_seconds is not None:
             limits["ack_wait"] = ack_wait_seconds
+        if max_deliver is not None:
+            limits["max_deliver"] = max_deliver
 
         js = NatsClient._js
         assert js is not None

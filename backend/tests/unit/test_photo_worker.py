@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, patch, MagicMock
 import pytest
 
 from app.service.face_embedding import DetectedFace, FaceImagePayload
-from app.worker.photo_worker.main import PhotoWorker
+from app.worker.photo_worker.main import PhotoNotFound, PhotoWorker
 from app.worker.photo_worker.schema.event import PhotoProcessEvent
 from db.generated import models
 
@@ -239,13 +239,16 @@ def _job(status: str) -> MagicMock:
 
 
 @pytest.mark.asyncio
-async def test_a_deleted_photo_is_skipped() -> None:
+async def test_a_photo_not_found_is_retried_not_dropped() -> None:
+    # An approval publishes before its transaction commits: the photo is not
+    # visible yet, and dropping the message would lose its analysis for good.
     photos, jobs = AsyncMock(), AsyncMock()
     photos.get_photo_by_id.return_value = None
 
-    assert not await PhotoWorker.still_needs_analysis(
-        uuid.uuid4(), photo_querier=photos, processing_job_querier=jobs
-    )
+    with pytest.raises(PhotoNotFound):
+        await PhotoWorker.still_needs_analysis(
+            uuid.uuid4(), photo_querier=photos, processing_job_querier=jobs
+        )
     jobs.get_processing_job_by_photo_id.assert_not_awaited()
 
 

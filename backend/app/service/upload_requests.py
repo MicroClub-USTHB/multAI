@@ -86,6 +86,9 @@ class UploadRequestsService:
         self.staff_drive_service = staff_drive_service
         self.staff_notifications_service = staff_notifications_service
         self.audit_service = audit_service
+        # Events held back until the caller commits (see defer_events).
+        self._deferred_events: list[tuple[NatsSubjects, dict[str, object]]] | None
+        self._deferred_events = None
 
     @staticmethod
     def _status_value(status: object) -> str:
@@ -644,12 +647,28 @@ class UploadRequestsService:
                     "Upload request group contains non-pending requests"
                 )
 
+    def defer_events(self) -> None:
+        """Hold the events published from now on until
+        publish_deferred_events. For a caller that commits later: a worker
+        reading an event (photo.process) must find the rows it names, so the
+        event can only go out once they are committed."""
+        self._deferred_events = []
+
+    async def publish_deferred_events(self) -> None:
+        """Send the held events, after the caller committed."""
+        events, self._deferred_events = self._deferred_events or [], None
+        for subject, payload in events:
+            await self._publish_event(subject=subject, payload=payload)
+
     async def _publish_event(
         self,
         *,
         subject: NatsSubjects,
         payload: dict[str, object],
     ) -> None:
+        if self._deferred_events is not None:
+            self._deferred_events.append((subject, payload))
+            return
         try:
             await NatsClient.js_publish(subject, json.dumps(payload).encode("utf-8"))
         except Exception as exc:
