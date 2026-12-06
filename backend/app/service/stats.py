@@ -8,6 +8,14 @@ from app.schema.response.web.stats import (
     AlertResponse,
     AlertItem,
 )
+from app.schema.response.staff.processing import (
+    EventProcessingProgress,
+    ProcessingProgressResponse,
+    ProcessingTotals,
+)
+
+# Window the analysis rate is measured over, as in GetEventProcessingProgress.
+RATE_WINDOW_MINUTES = 10
 
 if TYPE_CHECKING:
     from db.generated.stats import AsyncQuerier
@@ -84,4 +92,57 @@ class StatsService:
             alerts=alerts,
             unread_count=unread_count or 0,
             timestamp=datetime.now(timezone.utc),
+        )
+
+    async def get_processing_progress(self) -> ProcessingProgressResponse:
+        """Per event and in total: photos imported, analysed and waiting, the
+        current analysis rate, and when the waiting photos should be done."""
+        events: list[EventProcessingProgress] = []
+        async for row in self.q.get_event_processing_progress():
+            to_analyse = max(row.imported - row.rejected, 0)
+            waiting = max(to_analyse - row.analysed - row.failed, 0)
+            events.append(
+                EventProcessingProgress(
+                    event_id=row.event_id,
+                    name=row.name,
+                    imported=row.imported,
+                    to_import=row.to_import,
+                    rejected=row.rejected,
+                    to_analyse=to_analyse,
+                    analysed=row.analysed,
+                    waiting=waiting,
+                    failed=row.failed,
+                    faces=row.faces,
+                    analysed_last_10_min=row.analysed_last_10_min,
+                    last_analysed_at=row.last_analysed_at,
+                    is_analysing=row.analysed_last_10_min > 0 and waiting > 0,
+                )
+            )
+
+        totals = ProcessingTotals(
+            imported=sum(e.imported for e in events),
+            to_import=sum(e.to_import for e in events),
+            to_analyse=sum(e.to_analyse for e in events),
+            analysed=sum(e.analysed for e in events),
+            waiting=sum(e.waiting for e in events),
+            failed=sum(e.failed for e in events),
+            faces=sum(e.faces for e in events),
+        )
+        rate = sum(e.analysed_last_10_min for e in events) / RATE_WINDOW_MINUTES
+        if totals.waiting == 0:
+            remaining: float | None = 0.0
+        elif rate > 0:
+            remaining = totals.waiting / rate
+        else:
+            remaining = None
+
+        return ProcessingProgressResponse(
+            events=events,
+            totals=totals,
+            rate_per_minute=rate,
+            remaining_minutes=remaining,
+            import_requests_awaiting_review=(
+                await self.q.count_import_requests_awaiting_review() or 0
+            ),
+            generated_at=datetime.now(timezone.utc),
         )
