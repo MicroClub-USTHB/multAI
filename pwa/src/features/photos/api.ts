@@ -40,8 +40,31 @@ export function listEventPhotos(
   )
 }
 
-export function fetchPhotoBlob(photoId: string, signal?: AbortSignal): Promise<Blob> {
-  return apiBlob(`/user/photos/${encodeURIComponent(photoId)}/image`, signal)
+/**
+ * Sizes the API serves: `thumb` (480 px) for grids, `medium` (1600 px) for
+ * viewing one photo, `original` for download and share. A photo with no
+ * smaller copy (one analysed before they existed) comes back as its original.
+ */
+export type PhotoSize = 'medium' | 'original' | 'thumb'
+
+export function fetchPhotoBlob(
+  photoId: string,
+  size: PhotoSize,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  return apiBlob(`/user/photos/${encodeURIComponent(photoId)}/image?size=${size}`, signal)
+}
+
+/** The server's smaller copies are WebP; uploaded originals never are. */
+export function isServerCopy(blob: Blob): boolean {
+  return blob.type.split(';')[0].trim().toLowerCase() === 'image/webp'
+}
+
+/** Formats every browser can show (an original may be HEIC, which most can't). */
+const DISPLAYABLE = new Set(['image/gif', 'image/jpeg', 'image/png', 'image/webp'])
+
+export function canDisplay(mimeType: string): boolean {
+  return DISPLAYABLE.has(mimeType.split(';')[0].trim().toLowerCase())
 }
 
 /** Gallery tabs of the mobile app: solo is one face, group is more than one. */

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Portal } from '../../components/Portal'
 import { Spinner } from '../../components/ui'
-import { fetchPhotoBlob, type Photo, photoFileName } from './api'
+import { canDisplay, fetchPhotoBlob, isServerCopy, type Photo, photoFileName } from './api'
 import { peekThumbnail } from './thumbnails'
 
 const TAKEN = new Intl.DateTimeFormat('en-US', {
@@ -16,32 +16,62 @@ const TAKEN = new Intl.DateTimeFormat('en-US', {
 
 type Loaded = { blob: Blob; id: string; url: string }
 
-/** Loads the full-size photo on screen; only that one is held in memory. */
+/**
+ * The photo on screen, in two steps: the 1600 px copy first, so it shows
+ * fast, then the original, which replaces it (full detail for zoom) and is
+ * what Download and Share hand over. The original is fetched straight away
+ * because iOS only shares a file that is ready when the button is tapped.
+ * Only the photo on screen is held in memory.
+ */
 function useFullPhoto(photo: Photo | undefined) {
-  const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const [medium, setMedium] = useState<Loaded | null>(null)
+  const [original, setOriginal] = useState<Loaded | null>(null)
   const [failed, setFailed] = useState<null | string>(null)
 
   useEffect(() => {
     if (!photo) return
     const controller = new AbortController()
-    let objectUrl: null | string = null
-    fetchPhotoBlob(photo.id, controller.signal).then(
-      (blob) => {
-        objectUrl = URL.createObjectURL(blob)
-        setLoaded({ blob, id: photo.id, url: objectUrl })
-      },
-      () => !controller.signal.aborted && setFailed(photo.id),
-    )
+    const urls: string[] = []
+    const keep = (blob: Blob): Loaded => {
+      const url = URL.createObjectURL(blob)
+      urls.push(url)
+      return { blob, id: photo.id, url }
+    }
+    void (async () => {
+      let shown = false
+      try {
+        const copy = await fetchPhotoBlob(photo.id, 'medium', controller.signal)
+        if (!isServerCopy(copy)) {
+          // No smaller copy: this already is the original.
+          setOriginal(keep(copy))
+          return
+        }
+        setMedium(keep(copy))
+        shown = true
+      } catch {
+        if (controller.signal.aborted) return
+      }
+      try {
+        setOriginal(keep(await fetchPhotoBlob(photo.id, 'original', controller.signal)))
+      } catch {
+        if (!controller.signal.aborted && !shown) setFailed(photo.id)
+      }
+    })()
     return () => {
       controller.abort()
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      urls.forEach((url) => URL.revokeObjectURL(url))
     }
   }, [photo])
 
-  return {
-    error: failed === photo?.id,
-    loaded: loaded?.id === photo?.id ? loaded : null,
-  }
+  const current = (loaded: Loaded | null) => (loaded?.id === photo?.id ? loaded : null)
+  const originalNow = current(original)
+  const mediumNow = current(medium)
+  // An original the browser can't show (HEIC outside Safari) stays behind
+  // its copy on screen, and is still what gets downloaded.
+  const screen =
+    originalNow && (canDisplay(originalNow.blob.type) || !mediumNow) ? originalNow : mediumNow
+
+  return { error: failed === photo?.id, original: originalNow, screen }
 }
 
 /**
@@ -62,7 +92,7 @@ export function PhotoViewer({
   photos: Photo[]
 }) {
   const photo = photos[index]
-  const { error, loaded } = useFullPhoto(photo)
+  const { error, original: loaded, screen } = useFullPhoto(photo)
   const [zoomed, setZoomed] = useState(false)
   const [notice, setNotice] = useState<null | string>(null)
   const touchStart = useRef<null | { x: number; y: number }>(null)
@@ -179,7 +209,7 @@ export function PhotoViewer({
             touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
           }}
         >
-          {loaded || placeholder ? (
+          {screen || placeholder ? (
             <img
               alt={name ? `Photo from ${name}` : 'Photo'}
               className={
@@ -189,10 +219,10 @@ export function PhotoViewer({
               }
               draggable={false}
               key={photo.id}
-              src={loaded?.url ?? placeholder ?? undefined}
+              src={screen?.url ?? placeholder ?? undefined}
             />
           ) : null}
-          {!loaded && !error ? (
+          {!screen && !error ? (
             <span className="absolute inset-0 flex items-center justify-center">
               <span className="rounded-full bg-black/40 p-3">
                 <Spinner className="size-6 text-white" />

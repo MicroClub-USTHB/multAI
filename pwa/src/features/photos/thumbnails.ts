@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 
 import { createLimiter, resizeToJpeg } from '../../lib/image'
-import { fetchPhotoBlob } from './api'
+import { fetchPhotoBlob, isServerCopy } from './api'
 
 /**
- * The API only serves full-size photos (up to several MB). A grid of those
- * would blow the memory budget of iOS Safari, so each photo is fetched once,
- * shrunk to a small JPEG and only that thumbnail is kept, in a bounded cache.
- * The original bytes are dropped right away.
+ * Grid thumbnails, kept in a bounded cache. The API serves a 480 px copy of
+ * each photo; a photo analysed before those existed comes back as its
+ * original (up to several MB), which would blow the memory budget of iOS
+ * Safari in a grid, so that one is shrunk here and its bytes dropped.
  */
 
 const THUMB_MAX_DIM = 480
@@ -41,12 +41,14 @@ export function loadThumbnail(photoId: string): Promise<string> {
   let job = pending.get(photoId)
   if (!job) {
     job = schedule(async () => {
-      const original = await fetchPhotoBlob(photoId)
-      let thumb: Blob
-      try {
-        thumb = await resizeToJpeg(original, THUMB_MAX_DIM, 0.8)
-      } catch {
-        thumb = original // not decodable here (e.g. HEIC outside Safari): keep it as is
+      const fetched = await fetchPhotoBlob(photoId, 'thumb')
+      let thumb = fetched
+      if (!isServerCopy(fetched)) {
+        try {
+          thumb = await resizeToJpeg(fetched, THUMB_MAX_DIM, 0.8)
+        } catch {
+          // not decodable here (e.g. HEIC outside Safari): keep it as is
+        }
       }
       const url = URL.createObjectURL(thumb)
       remember(photoId, url)
