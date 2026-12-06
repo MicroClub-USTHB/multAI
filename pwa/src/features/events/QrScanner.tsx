@@ -85,7 +85,7 @@ export function QrScanner({
       <div
         aria-label="Scan the event QR code"
         aria-modal
-        className="bg-navy text-paper fixed inset-0 z-50 mx-auto flex max-w-[480px] flex-col"
+        className="bg-navy text-paper fixed inset-0 z-50 flex flex-col"
         role="dialog"
       >
         <header className="pt-safe flex items-center justify-between px-4">
@@ -95,7 +95,8 @@ export function QrScanner({
           </button>
         </header>
 
-        <div className="relative flex-1 overflow-hidden">
+        {/* Full screen on a phone; on a wider screen the webcam sits in a framed box. */}
+        <div className="relative flex-1 overflow-hidden md:mx-auto md:my-6 md:aspect-[4/3] md:w-full md:max-w-2xl md:flex-none md:rounded-2xl md:border md:border-white/10">
           {/* playsInline keeps iOS from opening its own full-screen player. */}
           <video
             className={cameraBlocked ? 'hidden' : 'h-full w-full object-cover'}
@@ -120,12 +121,12 @@ export function QrScanner({
                 <Camera className="size-7" />
               </span>
               <p className="mt-5 text-lg font-semibold">
-                {status === 'error' ? 'Camera access is blocked' : 'Take a photo of the code'}
+                {status === 'error' ? 'Camera access is blocked' : 'Use a photo of the code'}
               </p>
               <p className="text-lavender/60 mt-2 text-sm leading-relaxed">
                 {status === 'error'
-                  ? 'Allow the camera for this site, or take a photo of the QR code instead.'
-                  : 'Your browser can’t open the camera here. Take a photo of the QR code and we’ll read it.'}
+                  ? 'Allow the camera for this site, or use a photo or screenshot of the QR code instead.'
+                  : 'Your browser can’t open the camera here. Take or choose a photo of the QR code and we’ll read it.'}
               </p>
               <Button
                 className="mt-6 px-5"
@@ -133,7 +134,7 @@ export function QrScanner({
                 onClick={() => fileInput.current?.click()}
               >
                 <Camera className="size-4" />
-                Take a photo
+                Choose a photo
               </Button>
               {photoError ? <p className="text-destructive mt-4 text-sm">{photoError}</p> : null}
               <input
@@ -153,7 +154,7 @@ export function QrScanner({
         </div>
 
         <p className="pb-safe text-lavender/60 px-6 py-5 text-center text-sm">
-          Point your camera at the QR code shown at the event.
+          Point your camera at the QR code shown at the event, or close this and type its code.
         </p>
       </div>
     </Portal>

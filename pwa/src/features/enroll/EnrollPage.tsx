@@ -102,118 +102,121 @@ export function EnrollPage() {
 
   return (
     <div className="app-dots-dark bg-background pt-safe relative flex h-dvh flex-col">
-      <header className="flex items-center justify-between px-6 py-4">
-        <div className="flex items-center gap-2.5">
-          <BrandLogoMark className="h-7 w-auto" />
-          <span className="text-sm font-semibold">Face enrollment</span>
-        </div>
-        <span className="text-muted-foreground text-xs font-medium">
-          Step {page + 1} of {PHOTO_TYPES.length}
-        </span>
-      </header>
-
-      <div aria-hidden className="flex gap-1.5 px-6">
-        {PHOTO_TYPES.map((t, i) => (
-          <span
-            className={clsx(
-              'h-1 flex-1 rounded-full transition-colors duration-300',
-              photos[t.key] ? 'bg-lavender' : i === page ? 'bg-lavender/50' : 'bg-border',
-            )}
-            key={t.key}
-          />
-        ))}
-      </div>
-
-      <main
-        className={clsx(
-          'flex min-h-0 flex-1 flex-col px-6 pt-5',
-          submit.isPending && 'pointer-events-none',
-        )}
-        key={page}
-      >
-        <div className="rise-in flex min-h-0 flex-1 flex-col">
-          <div className="flex items-baseline justify-between gap-3">
-            <h1 className="text-2xl leading-tight font-semibold tracking-[-0.03em]">
-              {type.label}
-            </h1>
-            {isOptional ? (
-              <span className="border-border text-muted-foreground rounded-full border px-2 py-0.5 text-xs font-medium">
-                Optional
-              </span>
-            ) : null}
+      {/* A step-by-step camera flow reads best as one column, whatever the screen. */}
+      <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col">
+        <header className="flex items-center justify-between px-6 py-4">
+          <div className="flex items-center gap-2.5">
+            <BrandLogoMark className="h-7 w-auto" />
+            <span className="text-sm font-semibold">Face enrollment</span>
           </div>
-          <p className="text-muted-foreground mt-1 text-[15px]">{type.instruction}</p>
+          <span className="text-muted-foreground text-xs font-medium">
+            Step {page + 1} of {PHOTO_TYPES.length}
+          </span>
+        </header>
 
-          <div className="mt-4 min-h-0 flex-1">
-            <CaptureArea
-              camera={camera.state}
-              onCapture={() => void capture()}
-              onFile={(file) => void addPhoto(type.key, file)}
-              onRetake={retake}
-              onRetryCamera={() => void camera.retry()}
-              photo={photo}
-              processing={processing === type.key}
-              videoRef={camera.videoRef}
+        <div aria-hidden className="flex gap-1.5 px-6">
+          {PHOTO_TYPES.map((t, i) => (
+            <span
+              className={clsx(
+                'h-1 flex-1 rounded-full transition-colors duration-300',
+                photos[t.key] ? 'bg-lavender' : i === page ? 'bg-lavender/50' : 'bg-border',
+              )}
+              key={t.key}
             />
-          </div>
-
-          <ul className="mt-4 space-y-1.5">
-            {type.tips.map((tip) => (
-              <li className="text-muted-foreground flex items-center gap-2 text-sm" key={tip}>
-                <CircleCheck className="text-success size-4 shrink-0" />
-                {tip}
-              </li>
-            ))}
-          </ul>
-          {shownError ? <ErrorAlert className="mt-3">{shownError}</ErrorAlert> : null}
+          ))}
         </div>
-      </main>
 
-      <button
-        className="text-muted-foreground/70 mx-auto mt-3 flex items-center gap-1.5 px-4 py-1 text-xs font-medium"
-        onClick={() => setPrivacyOpen(true)}
-        type="button"
-      >
-        <Lock className="size-3" />
-        Encrypted &amp; protected
-      </button>
-
-      <nav className="border-border bg-background pb-safe mt-2 border-t px-6">
-        <div className="flex items-center gap-2 py-3">
-          <Button
-            className={clsx(page === 0 && 'invisible')}
-            disabled={page === 0 || submit.isPending}
-            onClick={() => goTo(page - 1)}
-            variant="ghost"
-          >
-            Back
-          </Button>
-          <div className="flex-1" />
-          {isOptional && allRequiredDone && !isLast ? (
-            <Button disabled={submit.isPending} onClick={() => submit.mutate()} variant="ghost">
-              Skip &amp; finish
-            </Button>
-          ) : null}
-          {isLast ? (
-            <Button
-              className="min-w-28 px-5"
-              disabled={!allRequiredDone}
-              loading={submit.isPending}
-              onClick={() => submit.mutate()}
-            >
-              {allRequiredDone ? 'Finish' : 'Photos required'}
-            </Button>
-          ) : (
-            <Button
-              className="min-w-28 px-5"
-              disabled={!canGoNext || submit.isPending}
-              onClick={() => goTo(page + 1)}
-            >
-              Next
-            </Button>
+        <main
+          className={clsx(
+            'flex min-h-0 flex-1 flex-col px-6 pt-5',
+            submit.isPending && 'pointer-events-none',
           )}
-        </div>
-      </nav>
+          key={page}
+        >
+          <div className="rise-in flex min-h-0 flex-1 flex-col">
+            <div className="flex items-baseline justify-between gap-3">
+              <h1 className="text-2xl leading-tight font-semibold tracking-[-0.03em]">
+                {type.label}
+              </h1>
+              {isOptional ? (
+                <span className="border-border text-muted-foreground rounded-full border px-2 py-0.5 text-xs font-medium">
+                  Optional
+                </span>
+              ) : null}
+            </div>
+            <p className="text-muted-foreground mt-1 text-[15px]">{type.instruction}</p>
+
+            <div className="mt-4 min-h-0 flex-1">
+              <CaptureArea
+                camera={camera.state}
+                onCapture={() => void capture()}
+                onFile={(file) => void addPhoto(type.key, file)}
+                onRetake={retake}
+                onRetryCamera={() => void camera.retry()}
+                photo={photo}
+                processing={processing === type.key}
+                videoRef={camera.videoRef}
+              />
+            </div>
+
+            <ul className="mt-4 space-y-1.5">
+              {type.tips.map((tip) => (
+                <li className="text-muted-foreground flex items-center gap-2 text-sm" key={tip}>
+                  <CircleCheck className="text-success size-4 shrink-0" />
+                  {tip}
+                </li>
+              ))}
+            </ul>
+            {shownError ? <ErrorAlert className="mt-3">{shownError}</ErrorAlert> : null}
+          </div>
+        </main>
+
+        <button
+          className="text-muted-foreground/70 mx-auto mt-3 flex items-center gap-1.5 px-4 py-1 text-xs font-medium"
+          onClick={() => setPrivacyOpen(true)}
+          type="button"
+        >
+          <Lock className="size-3" />
+          Encrypted &amp; protected
+        </button>
+
+        <nav className="border-border bg-background pb-safe mt-2 border-t px-6">
+          <div className="flex items-center gap-2 py-3">
+            <Button
+              className={clsx(page === 0 && 'invisible')}
+              disabled={page === 0 || submit.isPending}
+              onClick={() => goTo(page - 1)}
+              variant="ghost"
+            >
+              Back
+            </Button>
+            <div className="flex-1" />
+            {isOptional && allRequiredDone && !isLast ? (
+              <Button disabled={submit.isPending} onClick={() => submit.mutate()} variant="ghost">
+                Skip &amp; finish
+              </Button>
+            ) : null}
+            {isLast ? (
+              <Button
+                className="min-w-28 px-5"
+                disabled={!allRequiredDone}
+                loading={submit.isPending}
+                onClick={() => submit.mutate()}
+              >
+                {allRequiredDone ? 'Finish' : 'Photos required'}
+              </Button>
+            ) : (
+              <Button
+                className="min-w-28 px-5"
+                disabled={!canGoNext || submit.isPending}
+                onClick={() => goTo(page + 1)}
+              >
+                Next
+              </Button>
+            )}
+          </div>
+        </nav>
+      </div>
 
       {submit.isPending ? <UploadingOverlay /> : null}
       {privacyOpen ? <PrivacySheet onClose={() => setPrivacyOpen(false)} /> : null}
@@ -315,7 +318,7 @@ function CaptureArea({
           ) : (
             <Camera className="size-10" />
           )}
-          {camera.kind === 'unavailable' ? 'Tap the button to open your camera' : null}
+          {camera.kind === 'unavailable' ? 'Use the button below to open your camera' : null}
         </div>
       ) : null}
 
@@ -372,7 +375,7 @@ function UploadingOverlay() {
   return (
     <div
       aria-live="polite"
-      className="bg-navy/90 fixed inset-0 z-40 mx-auto flex max-w-[480px] flex-col items-center justify-center gap-6 px-6 text-center backdrop-blur-sm"
+      className="bg-navy/90 fixed inset-0 z-40 flex flex-col items-center justify-center gap-6 px-6 text-center backdrop-blur-sm"
       role="status"
     >
       <div className="flex flex-col items-center">
@@ -404,7 +407,7 @@ function PrivacySheet({ onClose }: { onClose: () => void }) {
   return (
     <div
       aria-modal
-      className="fixed inset-0 z-50 mx-auto flex max-w-[480px] flex-col justify-end"
+      className="fixed inset-0 z-50 flex flex-col justify-end md:items-center md:justify-center md:p-6"
       role="dialog"
     >
       <button
@@ -414,10 +417,8 @@ function PrivacySheet({ onClose }: { onClose: () => void }) {
         style={{ animation: 'fade-in 200ms ease-out' }}
         type="button"
       />
-      <div
-        className="bg-card border-border pb-safe relative rounded-t-2xl border-t"
-        style={{ animation: 'sheet-up 300ms cubic-bezier(0.16, 1, 0.3, 1)' }}
-      >
+      {/* A bottom sheet on a phone, a centred card on a wider screen. */}
+      <div className="bg-card border-border pb-safe relative w-full animate-[sheet-up_300ms_cubic-bezier(0.16,1,0.3,1)] rounded-t-2xl border-t md:max-w-md md:animate-[rise-in_200ms_ease-out] md:rounded-2xl md:border md:pb-0">
         <div className="p-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">

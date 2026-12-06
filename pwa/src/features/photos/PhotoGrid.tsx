@@ -7,13 +7,17 @@ import { Spinner } from '../../components/ui'
 import { useOnScreen } from '../../lib/useOnScreen'
 import { useThumbnail } from './thumbnails'
 
+/** Columns of every photo grid, its loading skeletons included: 3 on a phone, up to 6 on a desktop. */
+export const PHOTO_GRID =
+  'grid grid-cols-3 gap-1.5 sm:grid-cols-4 lg:grid-cols-5 lg:gap-2 xl:grid-cols-6'
+
 function Tile({ index, onOpen, photo }: { index: number; onOpen: () => void; photo: Photo }) {
   const [ref, onScreen] = useOnScreen<HTMLButtonElement>()
   const { error, url } = useThumbnail(photo.id, onScreen)
   return (
     <button
       aria-label={`Open photo ${index + 1}`}
-      className="bg-secondary focus-visible:ring-ring relative aspect-square overflow-hidden rounded-lg outline-none focus-visible:ring-2"
+      className="bg-secondary focus-visible:ring-ring relative aspect-square overflow-hidden rounded-lg outline-none hover:opacity-90 focus-visible:ring-2"
       onClick={onOpen}
       ref={ref}
       type="button"
@@ -35,7 +39,7 @@ function Tile({ index, onOpen, photo }: { index: number; onOpen: () => void; pho
   )
 }
 
-/** Square thumbnails, three per row, loading the next page near the bottom. */
+/** Square thumbnails (PHOTO_GRID columns), loading the next page near the bottom. */
 export function PhotoGrid({
   hasMore,
   loadingMore,
@@ -64,7 +68,7 @@ export function PhotoGrid({
 
   return (
     <>
-      <ul className="grid grid-cols-3 gap-1.5">
+      <ul className={PHOTO_GRID}>
         {photos.map((photo, index) => (
           <li key={photo.id}>
             <Tile index={index} onOpen={() => onOpen(index)} photo={photo} />

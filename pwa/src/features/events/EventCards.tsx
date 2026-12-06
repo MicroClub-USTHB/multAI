@@ -42,7 +42,7 @@ export function EventCard({ event, highlight }: { event: MemberEvent; highlight?
   return (
     <Link
       className={clsx(
-        'bg-card active:bg-accent flex items-center gap-4 rounded-xl border p-3 pr-4 transition-colors',
+        'bg-card hover:bg-accent active:bg-accent flex items-center gap-4 rounded-xl border p-3 pr-4 transition-colors',
         highlight ? 'border-lavender/60 ring-lavender/20 ring-3' : 'border-border',
       )}
       params={{ eventId: event.id }}
@@ -65,7 +65,7 @@ export function EventCard({ event, highlight }: { event: MemberEvent; highlight?
 export function ArchivedEventRow({ event }: { event: MemberEvent }) {
   return (
     <Link
-      className="active:bg-accent flex items-center gap-3 px-4 py-3 transition-colors"
+      className="hover:bg-accent active:bg-accent flex items-center gap-3 px-4 py-3 transition-colors"
       params={{ eventId: event.id }}
       to="/events/$eventId"
     >

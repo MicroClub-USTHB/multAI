@@ -11,7 +11,7 @@ export function PendingApprovalsBanner() {
   if (!count) return null
   return (
     <Link
-      className="border-lavender/30 bg-lavender/10 active:bg-lavender/15 flex items-center gap-3 rounded-xl border p-3.5 transition-colors"
+      className="border-lavender/30 bg-lavender/10 hover:bg-lavender/15 active:bg-lavender/15 flex items-center gap-3 rounded-xl border p-3.5 transition-colors"
       search={{}}
       to="/approvals"
     >

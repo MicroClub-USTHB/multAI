@@ -50,9 +50,9 @@ export function AccountPage() {
 
   return (
     <>
-      <PageHeader title="Account" />
-      <div className="rise-in space-y-6 px-6 pb-6">
-        <section className="bg-card border-border rounded-2xl border p-4">
+      <PageHeader subtitle="Your profile, devices and storage." title="Account" />
+      <div className="rise-in space-y-6 px-6 pb-6 md:max-w-2xl lg:grid lg:max-w-none lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
+        <section className="bg-card border-border rounded-2xl border p-4 md:rounded-xl md:p-5">
           <div className="flex items-center gap-4">
             <button
               aria-label="Change profile photo"
@@ -136,7 +136,11 @@ export function AccountPage() {
           <ClearCacheRow />
         </Section>
 
-        <Button className="w-full" onClick={() => setSigningOut(true)} variant="outline">
+        <Button
+          className="w-full md:w-auto md:px-5 lg:justify-self-start"
+          onClick={() => setSigningOut(true)}
+          variant="outline"
+        >
           <LogOut className="size-4" />
           Sign out
         </Button>
@@ -164,17 +168,23 @@ export function AccountPage() {
   )
 }
 
+/**
+ * A settings group. On a phone: a small label over a grouped list, like the
+ * mobile app. On wider screens: the dashboard's card, its title in a header row.
+ */
 function Section({ children, hint, title }: { children: ReactNode; hint?: string; title: string }) {
   return (
-    <section>
-      <h2 className="text-muted-foreground mb-2 px-1 text-xs font-semibold tracking-wider uppercase">
+    <section className="md:bg-card md:border-border md:overflow-hidden md:rounded-xl md:border">
+      <h2 className="text-muted-foreground md:text-foreground md:border-border mb-2 px-1 text-xs font-semibold tracking-wider uppercase md:mb-0 md:border-b md:px-5 md:py-3.5 md:text-base md:tracking-normal md:normal-case">
         {title}
       </h2>
-      <div className="bg-card border-border divide-border divide-y overflow-hidden rounded-xl border">
+      <div className="bg-card border-border divide-border divide-y overflow-hidden rounded-xl border md:rounded-none md:border-0 md:px-1.5">
         {children}
       </div>
       {hint ? (
-        <p className="text-muted-foreground mt-2 px-1 text-xs leading-relaxed">{hint}</p>
+        <p className="text-muted-foreground md:border-border mt-2 px-1 text-xs leading-relaxed md:mt-0 md:border-t md:px-5 md:py-3">
+          {hint}
+        </p>
       ) : null}
     </section>
   )
@@ -222,7 +232,7 @@ function RowLink(
 ) {
   return (
     <Link
-      className="active:bg-accent flex items-center gap-3 px-3.5 py-3 transition-colors"
+      className="hover:bg-accent active:bg-accent flex items-center gap-3 px-3.5 py-3 transition-colors"
       search={props.search}
       to={props.to}
     >
@@ -296,7 +306,7 @@ function ClearCacheRow() {
   const [count, setCount] = useState(cachedThumbnailCount)
   return (
     <button
-      className="active:bg-accent flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors disabled:opacity-60"
+      className="hover:bg-accent active:bg-accent flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors disabled:opacity-60"
       disabled={count === 0}
       onClick={() => {
         clearThumbnails()

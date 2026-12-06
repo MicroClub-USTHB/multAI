@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { clsx } from 'clsx'
 import { CalendarDays, CheckCheck, ChevronRight, Images, Info, ShieldCheck } from 'lucide-react'
 
+import { PageBanner } from '../../components/AppShell'
 import { BackButton } from '../../components/BackButton'
 import { EmptyState } from '../../components/EmptyState'
 import { Button, QueryError, Skeleton } from '../../components/ui'
@@ -54,33 +55,47 @@ export function NotificationsPage() {
     }
   }
 
+  const status = notifications.isSuccess
+    ? unread
+      ? `${unread} unread`
+      : 'You’re all caught up'
+    : undefined
+  const markAll = () =>
+    markRead.mutate(notifications.data?.filter((n) => !n.read_at).map((n) => n.id) ?? [])
+
   return (
     <div className="px-6 pb-6">
-      <BackButton fallback="/" label="Home" />
-      <header className="mb-5 flex items-end justify-between gap-4">
+      <div className="md:hidden">
+        <BackButton fallback="/" label="Home" />
+      </div>
+      <header className="mb-5 flex items-end justify-between gap-4 md:hidden">
         <div>
           <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.03em]">
             Notifications
           </h1>
-          {notifications.isSuccess ? (
-            <p className="text-muted-foreground mt-1 text-sm">
-              {unread ? `${unread} unread` : 'You’re all caught up'}
-            </p>
-          ) : null}
+          {status ? <p className="text-muted-foreground mt-1 text-sm">{status}</p> : null}
         </div>
         {unread ? (
-          <Button
-            className="px-2.5"
-            onClick={() =>
-              markRead.mutate(notifications.data?.filter((n) => !n.read_at).map((n) => n.id) ?? [])
-            }
-            variant="ghost"
-          >
+          <Button className="px-2.5" onClick={markAll} variant="ghost">
             <CheckCheck className="size-4" />
             Mark all read
           </Button>
         ) : null}
       </header>
+      <div className="hidden pt-6 pb-6 md:block">
+        <PageBanner
+          actions={
+            unread ? (
+              <Button className="bg-paper text-navy hover:bg-white" onClick={markAll}>
+                <CheckCheck className="size-4" />
+                Mark all read
+              </Button>
+            ) : null
+          }
+          description={status ?? 'Photos you’re in, invitations and news.'}
+          title="Notifications"
+        />
+      </div>
 
       {notifications.isPending ? (
         <div className="space-y-2.5">
@@ -98,7 +113,7 @@ export function NotificationsPage() {
           We&apos;ll let you know when you&apos;re in new photos or a photo needs your OK.
         </EmptyState>
       ) : (
-        <ul className="rise-in space-y-2.5">
+        <ul className="rise-in space-y-2.5 md:max-w-3xl">
           {notifications.data.map((n) => (
             <li key={n.id}>
               <NotificationRow notification={n} onOpen={() => open(n)} />
@@ -125,7 +140,7 @@ function NotificationRow({
     <button
       className={clsx(
         'flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-colors',
-        unread ? 'bg-card border-lavender/25' : 'border-border active:bg-card',
+        unread ? 'bg-card border-lavender/25' : 'border-border hover:bg-card active:bg-card',
       )}
       onClick={onOpen}
       type="button"
