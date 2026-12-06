@@ -412,6 +412,7 @@ async def run_worker() -> None:
         durable_name=worker_settings.durable_name,
         max_ack_pending=worker_settings.max_in_flight,
         ack_wait_seconds=worker_settings.ack_wait_seconds,
+        max_deliver=worker_settings.max_deliver,
     )
 
     logger.info(
