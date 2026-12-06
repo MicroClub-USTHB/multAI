@@ -35,6 +35,7 @@ from db.generated.models import User, UserDevice, RefreshToken
 from db.generated import refresh_token as refresh_token_queries
 from app.core.logger import logger
 from app.service.face_embedding import FaceImagePayload, FaceEmbeddingService
+from app.schema.internal.mcid_member import McidMember
 from app.schema.internal.single_face_match import ClosestUserMatch
 from app.service.session import SessionService
 
@@ -154,6 +155,92 @@ class AuthService:
             req=req,
             is_new_user=False,
         )
+
+    async def mcid_login(
+        self,
+        redis: RedisClient,
+        member: McidMember,
+        device: Any,
+    ) -> MobileAuthResponse:
+        """Sign a Micro Club member in with their MCID identity: no password,
+        no OTP, MCID already checked who they are."""
+        if not member.is_club_member:
+            logger.warning("mcid login: not_a_club_member")
+            raise AppException.forbidden("MCID sign-in is for Micro Club members")
+
+        try:
+            user, is_new_user = await self._find_or_create_mcid_user(member)
+        except SQLAlchemyError as exc:
+            logger.error("mcid login: could not save the member: %s", exc)
+            raise DBException.handle(exc)
+
+        locked_user = await self.user_querier.get_user_by_id_for_update(id=user.id)
+        if locked_user is None:
+            raise AppException.unauthorized("User not found")
+        if locked_user.blocked:
+            logger.warning("mcid login: user_blocked user_id=%s", locked_user.id)
+            raise AppException.forbidden("User is blocked")
+
+        logger.info("mcid login success user_id=%s", locked_user.id)
+        return await self._create_mobile_session(
+            redis=redis,
+            user=locked_user,
+            req=device,
+            is_new_user=is_new_user,
+        )
+
+    async def _find_or_create_mcid_user(self, member: McidMember) -> tuple[User, bool]:
+        """The member's account, and whether it was just created. Found by
+        Discord id, then by email (an account made with email and password is
+        the same person, so it is linked to the Discord id), or created."""
+        user = await self.user_querier.get_user_by_discord_id(
+            discord_id=member.discord_id
+        )
+        if user is not None:
+            return user, False
+
+        if member.email is None:
+            logger.warning("mcid login: no_email")
+            raise AppException.bad_request(
+                "Your Micro Club account has no email address; "
+                "add one to your Discord account, or sign up with email"
+            )
+
+        is_new_user = False
+        user = await self.user_querier.get_user_by_email(email=member.email)
+        if user is not None:
+            if user.discord_id and user.discord_id != member.discord_id:
+                logger.warning(
+                    "mcid login: email_linked_to_other_member user_id=%s", user.id
+                )
+                raise AppException.conflict(
+                    "This email is already linked to another Micro Club account"
+                )
+            user = await self.user_querier.update_user_discord_id(
+                discord_id=member.discord_id, id=user.id
+            )
+        else:
+            user = await self.user_querier.create_user(
+                email=member.email,
+                hashed_password=None,
+                discord_id=member.discord_id,
+            )
+            is_new_user = True
+        if user is None:
+            raise AppException.internal_error("Failed to save the member")
+        logger.info(
+            "mcid login: %s user_id=%s", "created" if is_new_user else "linked", user.id
+        )
+
+        if member.name and not user.display_name:
+            named = await self.user_querier.update_user(
+                email=user.email,
+                display_name=member.name,
+                blocked=user.blocked,
+                id=user.id,
+            )
+            user = named or user
+        return user, is_new_user
 
     async def mobile_register(
         self,
