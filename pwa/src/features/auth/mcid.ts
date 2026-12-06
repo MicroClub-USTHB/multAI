@@ -30,3 +30,10 @@ export function mcidErrorMessage(reason: unknown): null | string {
   if (typeof reason !== 'string' || !reason) return null
   return MESSAGES[reason] ?? FALLBACK
 }
+
+/** The member's email as shown in the app. An MCID account without an email
+ * is stored under a placeholder address the member never typed: hide it. */
+export function displayEmail(email: null | string | undefined): string {
+  if (!email) return ''
+  return email.endsWith('@mcid.invalid') ? 'Signed in with MCID' : email
+}

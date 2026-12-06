@@ -20,6 +20,7 @@ import { Dialog } from '../../components/Dialog'
 import { Button, ErrorAlert, FieldLabel, Spinner, TextInput } from '../../components/ui'
 import { approvalsQuery } from '../approvals/api'
 import { type Device, fetchMe, meKey } from '../auth/api'
+import { displayEmail } from '../auth/mcid'
 import { useSession } from '../auth/session'
 import { notificationsQuery, unreadCount } from '../notifications/api'
 import { cachedThumbnailCount, clearThumbnails } from '../photos/thumbnails'
@@ -82,7 +83,7 @@ export function AccountPage() {
               <p className={clsx('truncate font-semibold', !me?.name && 'text-muted-foreground')}>
                 {me?.name || 'Add your name'}
               </p>
-              <p className="text-muted-foreground truncate text-sm">{me?.email}</p>
+              <p className="text-muted-foreground truncate text-sm">{displayEmail(me?.email)}</p>
             </div>
             <Button
               aria-label="Edit name"
