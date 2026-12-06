@@ -8,6 +8,7 @@ from app.infra.google_drive import GoogleDriveClient
 from app.infra.minio import Bucket, IMAGES_BUCKET_NAME
 from app.service.staff_drive import StaffDriveService
 from db.generated import photo_approvals as photo_approval_queries
+from db.generated.models import Photo
 from db.generated import photo_faces as photo_face_queries
 from db.generated import photos as photo_queries
 from db.generated.photos import (
@@ -96,7 +97,11 @@ class UserPhotoService:
     ) -> tuple[bytes, str, str]:
         """Returns (image_bytes, filename, content_type).
         Tries MinIO first, falls back to Google Drive if cleaned up."""
+        photo = await self.get_viewable_photo(user_id=user_id, photo_id=photo_id)
+        return await self.read_photo(photo)
 
+    async def get_viewable_photo(self, *, user_id: UUID, photo_id: UUID) -> Photo:
+        """The photo, if this member may see it; raises otherwise."""
         photo = await self._photo_querier.get_photo_by_id(id=photo_id)
         if photo is None:
             raise AppException.not_found("Photo not found")
@@ -105,7 +110,11 @@ class UserPhotoService:
             has_access = await self._user_has_access(user_id, photo_id)
             if not has_access:
                 raise AppException.forbidden("You don't have access to this photo")
+        return photo
 
+    async def read_photo(self, photo: Photo) -> tuple[bytes, str, str]:
+        """(image_bytes, filename, content_type) of a photo already checked."""
+        photo_id = photo.id
         # Try bucket first
         try:
             bucket = Bucket(IMAGES_BUCKET_NAME, "")
