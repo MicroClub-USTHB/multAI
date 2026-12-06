@@ -65,7 +65,18 @@ class SingleFaceMatchService:
             matched_user = await self.user_match_service.find_closest_user(
                 embedding_literal=embedding_literal,
             )
-            if await self._autoapprove_if_unmatchable(job, matched_user):
+            if self._is_unmatchable(matched_user):
+                # Nobody enrolled looks like this face yet. Keep it, so the
+                # person finds the photo when they enrol later.
+                await self.photo_face_querier.upsert_photo_face(
+                    photo_id=job.photo_id,
+                    face_index=job.face_index,
+                    dollar_3=embedding_literal,
+                    bbox=bbox_payload,
+                )
+                await self.photo_querier.update_photo_status(
+                    id=job.photo_id, status="approved"
+                )
                 return
             assert matched_user is not None
 
@@ -112,35 +123,20 @@ class SingleFaceMatchService:
                 },
             )
 
-    async def _autoapprove_if_unmatchable(
-        self,
-        job: SingleFaceMatchJob,
-        matched_user: ClosestUserMatch | None,
-    ) -> bool:
-        if matched_user is None:
-            logger.info(
-                "No user embeddings available for matching, auto-approving photo %s",
-                job.photo_id,
-            )
-            await self.photo_querier.update_photo_status(
-                id=job.photo_id, status="approved"
-            )
-            return True
-
+    @staticmethod
+    def _is_unmatchable(matched_user: ClosestUserMatch | None) -> bool:
         from app.worker.photo_worker.settings import settings as worker_settings
 
+        if matched_user is None:
+            logger.info("No user embeddings available for matching")
+            return True
         if matched_user.distance > worker_settings.similarity_threshold:
             logger.info(
-                "Closest user distance %.4f exceeds threshold %.4f for photo %s; auto-approving",
+                "Closest user distance %.4f exceeds threshold %.4f",
                 matched_user.distance,
                 worker_settings.similarity_threshold,
-                job.photo_id,
-            )
-            await self.photo_querier.update_photo_status(
-                id=job.photo_id, status="approved"
             )
             return True
-
         return False
 
     async def Check_photo_exists(self, photo_id: UUID) -> bool:
