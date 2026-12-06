@@ -7,6 +7,7 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { CtaButton, ErrorAlert, FieldLabel, PasswordInput, TextInput } from '../../components/ui'
 import { type Credentials, fetchMe, meKey, register, resendOtp, verifyRegistration } from './api'
 import { AuthFootnote, AuthHeading, AuthShell } from './AuthShell'
+import { McidButton, OrDivider } from './McidButton'
 import { useSession } from './session'
 import {
   passwordStrength,
@@ -89,7 +90,15 @@ function RegisterForm({
         title="Create account"
       />
 
-      <form className="mt-7 space-y-4" noValidate onSubmit={submit}>
+      <div className="mt-7">
+        <McidButton label="Sign up with MCID" />
+        <p className="text-muted-foreground mt-2 text-center text-xs">
+          Micro Club member? No account needed.
+        </p>
+      </div>
+      <OrDivider />
+
+      <form className="space-y-4" noValidate onSubmit={submit}>
         <div>
           <FieldLabel htmlFor="email">Email</FieldLabel>
           <TextInput

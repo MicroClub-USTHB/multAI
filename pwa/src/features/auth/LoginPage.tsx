@@ -1,11 +1,13 @@
 import { useMutation } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 
 import { CtaButton, ErrorAlert, FieldLabel, PasswordInput, TextInput } from '../../components/ui'
 import { fetchMe, login, meKey } from './api'
 import { AuthFootnote, AuthHeading, AuthShell } from './AuthShell'
+import { mcidErrorMessage } from './mcid'
+import { McidButton, OrDivider } from './McidButton'
 import { useSession } from './session'
 import { validateEmail, validateLoginPassword } from './validators'
 
@@ -15,6 +17,7 @@ export function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<{ email?: null | string; password?: null | string }>({})
+  const mcidError = mcidErrorMessage(useSearch({ strict: false }).mcid_error)
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -40,7 +43,13 @@ export function LoginPage() {
     <AuthShell>
       <AuthHeading subtitle="Use your MultiAI account to find your event photos." title="Sign in" />
 
-      <form className="mt-7 space-y-4" noValidate onSubmit={submit}>
+      <div className="mt-7">
+        {mcidError ? <ErrorAlert className="mb-4">{mcidError}</ErrorAlert> : null}
+        <McidButton />
+      </div>
+      <OrDivider />
+
+      <form className="space-y-4" noValidate onSubmit={submit}>
         <div>
           <FieldLabel htmlFor="email">Email</FieldLabel>
           <TextInput

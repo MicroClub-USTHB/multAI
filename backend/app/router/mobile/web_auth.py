@@ -10,23 +10,37 @@ Cookie-authenticated routes (refresh, logout) also require the X-Requested-With
 header: a cross-site page cannot add it without a CORS preflight, which fails.
 """
 
+import logging
+import secrets
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from fastapi import (
+    APIRouter,
+    Cookie,
+    Depends,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, ValidationError
 import uuid
 
 from app.container import Container, get_container
 from app.core.config import settings
+from app.core.constant import AuditEventType
 from app.core.exceptions import AppException
 from app.deps.rate_limit import RateLimiter
 from app.deps.token_auth import MobileUserSchema, get_current_mobile_user
 from app.router.mobile import auth as mobile_auth
+from app.schema.internal.mcid_member import McidMember
 from app.schema.request.mobile.auth import (
     MobileLoginRequest,
     MobileRegisterRequest,
     RegisterVerifyRequest,
+    SsoDeviceRequest,
 )
 from app.schema.response.mobile.auth import MobileAuthResponse, RegisterPendingResponse
 
@@ -172,3 +186,167 @@ async def web_logout(
     result = await mobile_auth.logout(container, current_user)
     _clear_refresh_cookie(response)
     return result
+
+
+# --- Sign in with MCID (Micro Club members) ---------------------------------
+#
+# A browser redirect, not a fetch: /mcdi/login sends the member to MCID, which
+# sends them back to /mcdi/callback with a one-time code. The callback trades
+# it for the member's identity, opens a session as a password login would, and
+# sends the browser to the PWA with the refresh cookie set; the PWA picks the
+# session up on start, from that cookie. Errors go back to the PWA's sign-in
+# page as ?mcid_error=<reason>.
+#
+# The state ties the callback to the browser that started the login: it is in
+# a cookie, and the device the session is for is stored under it in Redis for
+# a few minutes, once.
+
+logger = logging.getLogger(__name__)
+
+MCDI_STATE_COOKIE = "multai_mcdi_state"
+MCDI_STATE_TTL_SECONDS = 600
+
+
+def _mcdi_state_key(state: str) -> str:
+    return f"mcdi_member_login:{state}"
+
+
+def _mcdi_cookie_path() -> str:
+    return f"{settings.WEB_REFRESH_COOKIE_PATH}/mcdi"
+
+
+def _pwa_url(path: str = "") -> str:
+    base = settings.PWA_URL or (
+        (settings.FRONTEND_URL or (settings.CORS_ORIGINS or [""])[0]).rstrip("/")
+        + "/app"
+    )
+    return f"{base.rstrip('/')}/{path.lstrip('/')}"
+
+
+def _to_pwa_login(reason: str) -> RedirectResponse:
+    response = RedirectResponse(_pwa_url(f"login?mcid_error={reason}"), status_code=303)
+    response.delete_cookie(MCDI_STATE_COOKIE, path=_mcdi_cookie_path())
+    return response
+
+
+def _login_error_reason(exc: HTTPException) -> str:
+    if exc.status_code == 403:
+        return "blocked"
+    if exc.status_code == 400:
+        return "no_email"
+    if exc.status_code == 409:
+        return "email_taken"
+    return "server"
+
+
+@router.get(
+    "/mcdi/login",
+    dependencies=[Depends(RateLimiter(requests=10, window=60))],
+)
+async def web_mcdi_login(
+    physical_device_id: Annotated[str, Query()] = "",
+    device_name: Annotated[str, Query()] = "",
+    device_type: Annotated[str, Query()] = "",
+    container: Container = Depends(get_container),
+) -> RedirectResponse:
+    if not (settings.MCDI_REDIRECT_URI_MEMBER and settings.MCDI_PROJECT_ID):
+        logger.error("mcdi member login: MCDI_REDIRECT_URI_MEMBER is not set")
+        return _to_pwa_login("unavailable")
+    try:
+        device = SsoDeviceRequest(
+            physical_device_id=physical_device_id,  # type: ignore[arg-type]
+            device_name=device_name,
+            device_type=device_type,
+        )
+    except ValidationError:
+        return _to_pwa_login("device")
+
+    state = secrets.token_urlsafe(32)
+    await container.redis.set(
+        _mcdi_state_key(state),
+        device.model_dump_json(),
+        expire=MCDI_STATE_TTL_SECONDS,
+    )
+    response = RedirectResponse(
+        container.mcdi_service.get_sso_authorize_url(
+            redirect_uri=settings.MCDI_REDIRECT_URI_MEMBER, state=state
+        ),
+        status_code=303,
+    )
+    # Lax, not Strict: it has to come back on MCID's redirect to the callback.
+    response.set_cookie(
+        key=MCDI_STATE_COOKIE,
+        value=state,
+        max_age=MCDI_STATE_TTL_SECONDS,
+        path=_mcdi_cookie_path(),
+        httponly=True,
+        secure=settings.environment != "dev",
+        samesite="lax",
+    )
+    return response
+
+
+@router.get("/mcdi/callback")
+async def web_mcdi_callback(
+    request: Request,
+    code: Annotated[str | None, Query()] = None,
+    state: Annotated[str | None, Query()] = None,
+    error: Annotated[str | None, Query()] = None,
+    container: Container = Depends(get_container),
+) -> RedirectResponse:
+    if error:
+        logger.warning("mcdi member login: MCID answered %s", error)
+        return _to_pwa_login("cancelled" if error == "access_denied" else "mcid")
+
+    cookie_state = request.cookies.get(MCDI_STATE_COOKIE)
+    if not (
+        code and state and cookie_state and secrets.compare_digest(state, cookie_state)
+    ):
+        return _to_pwa_login("expired")
+
+    stored = await container.redis.get(_mcdi_state_key(state))
+    await container.redis.delete(_mcdi_state_key(state))
+    if not stored:
+        return _to_pwa_login("expired")
+    device = SsoDeviceRequest.model_validate_json(stored)
+
+    try:
+        data = await container.mcdi_service.exchange_code(
+            code=code, redirect_uri=settings.MCDI_REDIRECT_URI_MEMBER
+        )
+    except HTTPException:
+        return _to_pwa_login("mcid")
+
+    member = McidMember.from_exchange(data)
+    if member is None:
+        logger.error("mcdi member login: no member in MCID's answer")
+        return _to_pwa_login("mcid")
+    if not member.is_club_member:
+        return _to_pwa_login("not_member")
+
+    # Only the identity was needed: multAI keeps its own session.
+    mcid_token = data.get("token")
+    if isinstance(mcid_token, str) and mcid_token:
+        await container.mcdi_service.logout(mcid_token)
+
+    try:
+        result = await container.auth_service.mcid_login(
+            container.redis, member, device
+        )
+    except HTTPException as exc:
+        return _to_pwa_login(_login_error_reason(exc))
+
+    await container.audit_service.create_record(
+        event_type=(
+            AuditEventType.USER_SIGNUP
+            if result.is_new_user
+            else AuditEventType.USER_LOGIN
+        ),
+        user_id=result.user_id,
+        metadata={"endpoint": "web_mcdi"},
+    )
+
+    response = RedirectResponse(_pwa_url(), status_code=303)
+    _set_refresh_cookie(response, result.refresh_token)
+    response.delete_cookie(MCDI_STATE_COOKIE, path=_mcdi_cookie_path())
+    return response

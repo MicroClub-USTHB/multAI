@@ -159,6 +159,13 @@ class Settings(BaseSettings):
     MCDI_BASE_URL: str = "https://mcid-api.microclub.info/api"
     MCDI_SERVER_ID: str = ""
     MCDI_REDIRECT_URI_WEB: str = ""
+    # Member sign-in from the PWA. MCID only redirects to URIs whitelisted for
+    # the project, so this one has to be added there next to the staff one,
+    # e.g. https://multai.microclub.info/api/user/auth/web/mcdi/callback.
+    MCDI_REDIRECT_URI_MEMBER: str = ""
+    # Where the PWA lives; members land there after signing in with MCID.
+    # Empty means FRONTEND_URL + "/app".
+    PWA_URL: str = ""
     # MCDI (Discord) role names -> staff role. Matching is case-insensitive.
     # Highest wins: admin > multi_team_lead > multi. No match = no access.
     MCDI_ADMIN_ROLES: list[str] = [

@@ -92,6 +92,9 @@ const loginRoute = createRoute({
   component: LoginPage,
   getParentRoute: () => publicRoute,
   path: '/login',
+  // Set by the backend when sign-in with MCID did not go through.
+  validateSearch: (search: Record<string, unknown>): { mcid_error?: string } =>
+    typeof search.mcid_error === 'string' ? { mcid_error: search.mcid_error } : {},
 })
 const registerRoute = createRoute({
   component: RegisterPage,
