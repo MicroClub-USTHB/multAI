@@ -36,6 +36,13 @@ class DetectedFace:
     bbox: Tuple[float, float, float, float]
 
 
+# Only what matching needs: boxes and landmarks from detection, the embedding
+# from recognition. The model pack also ships 3D landmarks, 2D landmarks and
+# age/gender, which would otherwise run on every face for nothing (~150 MB of
+# weights, and the 3D landmarks alone cost half as much as recognition).
+FACE_MODEL_MODULES = ("detection", "recognition")
+
+
 class FaceEmbedding:
     def __init__(
         self,
@@ -69,6 +76,7 @@ class FaceEmbedding:
         self.model = FaceAnalysis(
             name=self.model_name,
             providers=list(self.providers),
+            allowed_modules=list(FACE_MODEL_MODULES),
         )
         print("[FaceEmbedding] model loaded!")
 

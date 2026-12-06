@@ -232,3 +232,41 @@ async def test_minio_retry_logic(photo_worker):
         assert payload["bytes"] == b"image_data"
         assert mock_bucket_get.call_count == 3
         assert mock_sleep.call_count == 2
+
+
+def _job(status: str) -> MagicMock:
+    return MagicMock(status=status)
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_photo_is_skipped() -> None:
+    photos, jobs = AsyncMock(), AsyncMock()
+    photos.get_photo_by_id.return_value = None
+
+    assert not await PhotoWorker.still_needs_analysis(
+        uuid.uuid4(), photo_querier=photos, processing_job_querier=jobs
+    )
+    jobs.get_processing_job_by_photo_id.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_already_analysed_photo_is_skipped() -> None:
+    photos, jobs = AsyncMock(), AsyncMock()
+    photos.get_photo_by_id.return_value = MagicMock()
+    jobs.get_processing_job_by_photo_id.return_value = _job("completed")
+
+    assert not await PhotoWorker.still_needs_analysis(
+        uuid.uuid4(), photo_querier=photos, processing_job_querier=jobs
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("job", [None, _job("failed")])
+async def test_a_photo_not_analysed_yet_is_processed(job: MagicMock | None) -> None:
+    photos, jobs = AsyncMock(), AsyncMock()
+    photos.get_photo_by_id.return_value = MagicMock()
+    jobs.get_processing_job_by_photo_id.return_value = job
+
+    assert await PhotoWorker.still_needs_analysis(
+        uuid.uuid4(), photo_querier=photos, processing_job_querier=jobs
+    )

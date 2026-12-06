@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import Enum
@@ -72,6 +73,28 @@ class PhotoWorker:
         )
         if analyzed is not None:
             await self.persist(analyzed)
+
+    @staticmethod
+    async def still_needs_analysis(
+        photo_id: uuid.UUID,
+        *,
+        photo_querier: photo_queries.AsyncQuerier,
+        processing_job_querier: processing_job_queries.AsyncQuerier,
+    ) -> bool:
+        """False when the message no longer has work to do: the photo was
+        deleted since it was queued (its rows would violate foreign keys and
+        the message would be retried forever), or it was already analysed
+        and this is a redelivery."""
+        if await photo_querier.get_photo_by_id(id=photo_id) is None:
+            logger.info("Photo %s no longer exists, skipping", photo_id)
+            return False
+        job = await processing_job_querier.get_processing_job_by_photo_id(
+            photo_id=photo_id
+        )
+        if job is not None and job.status == models.ProcessingJobStatus.COMPLETED:
+            logger.info("Photo %s was already analysed, skipping", photo_id)
+            return False
+        return True
 
     @classmethod
     async def analyze(
@@ -327,6 +350,18 @@ async def run_worker() -> None:
         # pool_pre_ping the connection is also revalidated on checkout, so a
         # Postgres restart is recovered automatically. Errors are logged here so a
         # single bad message does not tear down the subscription.
+        event = PhotoWorker._parse_event(data)
+        if event is None:
+            return
+        # Checked before the seconds of inference, on a connection of its own
+        # so none is held idle meanwhile.
+        async with engine.connect() as conn:
+            if not await PhotoWorker.still_needs_analysis(
+                event.photo_id,
+                photo_querier=photo_queries.AsyncQuerier(conn),
+                processing_job_querier=processing_job_queries.AsyncQuerier(conn),
+            ):
+                return
         analyzed = await PhotoWorker.analyze(data, face_service=face_service)
         if analyzed is None:
             return
@@ -355,6 +390,8 @@ async def run_worker() -> None:
         callback=handle,
         stream_name=worker_settings.stream_name,
         durable_name=worker_settings.durable_name,
+        max_ack_pending=worker_settings.max_in_flight,
+        ack_wait_seconds=worker_settings.ack_wait_seconds,
     )
 
     logger.info(
