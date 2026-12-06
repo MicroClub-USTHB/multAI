@@ -1,5 +1,6 @@
 import base64
 import binascii
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import field_validator
@@ -143,8 +144,11 @@ class Settings(BaseSettings):
     FACE_ENCRYPTION_KEY: str
     FIREBASE_CREDENTIALS_PATH: str
 
-    # Transactional email over an HTTP API (POST {base}/messages, bearer key).
-    # EMAIL_FROM must be on a domain verified with the email provider.
+    # Transactional email over an HTTP API, with a bearer key. EMAIL_PROVIDER
+    # picks the API: "bortocall" (POST {EMAIL_HTTP_BASE_URL}/messages) or
+    # "resend" (POST https://api.resend.com/emails). EMAIL_FROM must be on a
+    # domain verified with that provider.
+    EMAIL_PROVIDER: Literal["bortocall", "resend"] = "bortocall"
     EMAIL_HTTP_API_KEY: str = ""
     EMAIL_HTTP_BASE_URL: str = "https://app.bortocall.org/v1"
     EMAIL_FROM: str = ""
