@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { countKinds, isKind, type Photo, photoFileName } from './api'
+import { canDisplay, countKinds, isKind, isServerCopy, type Photo, photoFileName } from './api'
 
 const photo = (over: Partial<Photo>): Photo => ({
   created_at: '2026-12-05T17:28:04+00:00',
@@ -40,5 +40,20 @@ describe('photoFileName', () => {
       'multai-2026-12-05-263c2a6c.jpg',
     )
     expect(photoFileName(photo({}), '')).toBe('multai-2026-12-05-263c2a6c.jpg')
+  })
+})
+
+describe('photo sizes', () => {
+  it('tells the server copies (WebP) from an original sent as a fallback', () => {
+    expect(isServerCopy(new Blob([], { type: 'image/webp' }))).toBe(true)
+    expect(isServerCopy(new Blob([], { type: 'image/jpeg' }))).toBe(false)
+    expect(isServerCopy(new Blob([], { type: 'image/heic' }))).toBe(false)
+  })
+
+  it('only shows formats every browser can display', () => {
+    expect(canDisplay('image/jpeg')).toBe(true)
+    expect(canDisplay('image/webp')).toBe(true)
+    expect(canDisplay('IMAGE/PNG; charset=binary')).toBe(true)
+    expect(canDisplay('image/heic')).toBe(false)
   })
 })
