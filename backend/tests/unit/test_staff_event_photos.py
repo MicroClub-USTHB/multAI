@@ -1,10 +1,11 @@
 import datetime
 import uuid
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
 
+from app.core.http_cache import photo_etag
 from app.router.staff.event_photos import get_event_photo_image, list_event_photos
 
 
@@ -52,6 +53,58 @@ async def test_image_rejects_photo_from_another_event() -> None:
         await get_event_photo_image(
             event_id=uuid.uuid4(),
             photo_id=uuid.uuid4(),
+            request=_request(),
             _staff=MagicMock(),
             container=container,
         )
+
+
+def _request(if_none_match: str | None = None) -> MagicMock:
+    request = MagicMock()
+    request.headers = {"if-none-match": if_none_match} if if_none_match else {}
+    return request
+
+
+async def _image(container: MagicMock, photo: MagicMock, if_none_match=None):
+    return await get_event_photo_image(
+        event_id=photo.event_id,
+        photo_id=photo.id,
+        request=_request(if_none_match),
+        _staff=MagicMock(),
+        container=container,
+    )
+
+
+@pytest.mark.asyncio
+async def test_image_is_sent_with_a_cache_tag() -> None:
+    photo = _photo(uuid.uuid4())
+    photo.storage_key = "events/x/1.jpg"
+    container = MagicMock()
+    container.photo_querier.get_photo_by_id = AsyncMock(return_value=photo)
+    with patch(
+        "app.router.staff.event_photos.Bucket.get",
+        AsyncMock(return_value=(b"jpeg", "1.jpg", "image/jpeg")),
+    ):
+        res = await _image(container, photo)
+
+    assert res.status_code == 200
+    assert res.body == b"jpeg"
+    assert res.headers["etag"] == photo_etag(photo.id, photo.storage_key)
+    assert res.headers["cache-control"] == "private, max-age=3600"
+
+
+@pytest.mark.asyncio
+async def test_image_already_held_is_not_sent_again() -> None:
+    photo = _photo(uuid.uuid4())
+    photo.storage_key = "events/x/1.jpg"
+    container = MagicMock()
+    container.photo_querier.get_photo_by_id = AsyncMock(return_value=photo)
+    read = AsyncMock()
+    with patch("app.router.staff.event_photos.Bucket.get", read):
+        res = await _image(
+            container, photo, if_none_match=photo_etag(photo.id, photo.storage_key)
+        )
+
+    assert res.status_code == 304
+    assert res.body == b""
+    read.assert_not_awaited()

@@ -1,10 +1,15 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
 from app.container import Container, get_container
+from app.core.http_cache import (
+    MEMBER_PHOTO_CACHE_CONTROL,
+    etag_matches,
+    photo_etag,
+)
 from app.deps.token_auth import MobileUserSchema, require_onboarded_mobile_user
 from app.deps.rate_limit import RateLimiter
 
@@ -83,15 +88,27 @@ async def list_event_photos(
 @router.get("/{photo_id}/image")
 async def get_photo_image(
     photo_id: UUID,
+    request: Request,
     current_user: MobileUserSchema = Depends(require_onboarded_mobile_user),
     container: Container = Depends(get_container),
 ) -> Response:
-    data, filename, content_type = await container.user_photo_service.get_photo_bytes(
-        user_id=current_user.user_id,
-        photo_id=photo_id,
+    photos = container.user_photo_service
+    # Access is checked on every request, cached copy or not.
+    photo = await photos.get_viewable_photo(
+        user_id=current_user.user_id, photo_id=photo_id
     )
+    cache_headers = {
+        "Cache-Control": MEMBER_PHOTO_CACHE_CONTROL,
+        "ETag": photo_etag(photo.id, photo.storage_key),
+    }
+    if etag_matches(request.headers.get("if-none-match"), cache_headers["ETag"]):
+        return Response(status_code=304, headers=cache_headers)
+    data, filename, content_type = await photos.read_photo(photo)
     return Response(
         content=data,
         media_type=content_type,
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+        headers={
+            "Content-Disposition": f'inline; filename="{filename}"',
+            **cache_headers,
+        },
     )

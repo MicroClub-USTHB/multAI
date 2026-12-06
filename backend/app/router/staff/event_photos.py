@@ -1,11 +1,16 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.container import Container, get_container
 from app.core.exceptions import AppException
+from app.core.http_cache import (
+    STAFF_PHOTO_CACHE_CONTROL,
+    etag_matches,
+    photo_etag,
+)
 from app.deps.cookie_auth import get_current_staff_user
 from app.infra.minio import IMAGES_BUCKET_NAME, Bucket
 from db.generated.models import StaffUser
@@ -61,12 +66,19 @@ async def list_event_photos(
 async def get_event_photo_image(
     event_id: UUID,
     photo_id: UUID,
+    request: Request,
     _staff: StaffUser = Depends(get_current_staff_user),
     container: Container = Depends(get_container),
 ) -> Response:
     photo = await container.photo_querier.get_photo_by_id(id=photo_id)
     if photo is None or photo.event_id != event_id:
         raise AppException.not_found("Photo not found")
+    cache_headers = {
+        "Cache-Control": STAFF_PHOTO_CACHE_CONTROL,
+        "ETag": photo_etag(photo.id, photo.storage_key),
+    }
+    if etag_matches(request.headers.get("if-none-match"), cache_headers["ETag"]):
+        return Response(status_code=304, headers=cache_headers)
     data, filename, content_type = await Bucket(IMAGES_BUCKET_NAME, "").get(
         photo.storage_key
     )
@@ -75,6 +87,6 @@ async def get_event_photo_image(
         media_type=content_type,
         headers={
             "Content-Disposition": f'inline; filename="{filename}"',
-            "Cache-Control": "private, max-age=3600",
+            **cache_headers,
         },
     )
