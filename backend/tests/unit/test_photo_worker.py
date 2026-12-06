@@ -270,3 +270,27 @@ async def test_a_photo_not_analysed_yet_is_processed(job: MagicMock | None) -> N
     assert await PhotoWorker.still_needs_analysis(
         uuid.uuid4(), photo_querier=photos, processing_job_querier=jobs
     )
+
+
+@pytest.mark.asyncio
+async def test_analyse_stores_the_smaller_copies_of_the_photo(
+    sample_event, mock_face_service
+):
+    variants = MagicMock()
+    variants.store = AsyncMock(return_value=True)
+    mock_face_service.detect_faces.return_value = []
+    load_image = AsyncMock(
+        return_value=FaceImagePayload(
+            filename="test.jpg", content_type="image/jpeg", bytes=b"jpeg-bytes"
+        )
+    )
+
+    analyzed = await PhotoWorker.analyze(
+        sample_event.model_dump_json().encode(),
+        face_service=mock_face_service,
+        load_image=load_image,
+        variant_service=variants,
+    )
+
+    assert analyzed is not None
+    variants.store.assert_awaited_once_with(sample_event.photo_id, b"jpeg-bytes")
