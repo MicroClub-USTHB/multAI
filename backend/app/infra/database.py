@@ -13,6 +13,11 @@ engine = sqlalchemy.ext.asyncio.create_async_engine(
     DATABASE_URL,
     echo=settings.debug,
     pool_pre_ping=True,
+    # JIT compiles a query to machine code when its estimated cost is high.
+    # That pays off for long analytical queries, not for ours: on the photo
+    # queries it cost 100-250 ms per call for ~15 ms of actual work, and
+    # nothing is reused between calls.
+    connect_args={"server_settings": {"jit": "off"}},
 )
 
 
