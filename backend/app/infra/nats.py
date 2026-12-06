@@ -1,8 +1,9 @@
+import dataclasses
 from enum import Enum
 from typing import Any, Callable, Optional
 from nats.aio.client import Client as NATS
 from nats.js.client import JetStreamContext
-from nats.js.api import DeliverPolicy, AckPolicy, StreamConfig
+from nats.js.api import ConsumerConfig, DeliverPolicy, AckPolicy, StreamConfig
 from nats.js.errors import NotFoundError
 from nats.aio.msg import Msg
 from pydantic import BaseModel
@@ -149,7 +150,17 @@ class NatsClient:
         stream_name: str | None = None,
         durable_name: str | None = None,
         ack_policy: AckPolicy = AckPolicy.EXPLICIT,
+        max_ack_pending: int | None = None,
+        ack_wait_seconds: float | None = None,
     ) -> None:
+        """Push-subscribe a durable consumer.
+
+        max_ack_pending and ack_wait_seconds, when given, are applied to the
+        consumer on the server, including one that already exists (nats-py
+        would otherwise keep its old settings). A callback that handles one
+        message at a time needs both: few messages handed out at once, and
+        enough time for each before the server redelivers it.
+        """
         if NatsClient._js is None:
             await NatsClient.connect()
 
@@ -165,6 +176,15 @@ class NatsClient:
         await NatsClient.ensure_stream(
             stream_name=resolved_stream, subjects=[subject_name]
         )
+
+        create_config: ConsumerConfig | None = None
+        if max_ack_pending is not None or ack_wait_seconds is not None:
+            create_config = await NatsClient._apply_consumer_limits(
+                stream_name=resolved_stream,
+                durable_name=resolved_durable,
+                max_ack_pending=max_ack_pending,
+                ack_wait_seconds=ack_wait_seconds,
+            )
 
         async def _wrapper(msg: Msg) -> None:
             try:
@@ -185,8 +205,46 @@ class NatsClient:
             durable=resolved_durable,
             cb=_wrapper,
             deliver_policy=DeliverPolicy.NEW,
+            config=create_config,
             # ack_policy=ack_policy
         )
+
+    @staticmethod
+    async def _apply_consumer_limits(
+        *,
+        stream_name: str,
+        durable_name: str,
+        max_ack_pending: int | None,
+        ack_wait_seconds: float | None,
+    ) -> ConsumerConfig | None:
+        """Update an existing durable consumer to these limits and return None,
+        or return them as the config to create it with. Both are settings the
+        server lets a live consumer change, so no pending message is lost."""
+        limits: dict[str, Any] = {}
+        if max_ack_pending is not None:
+            limits["max_ack_pending"] = max_ack_pending
+        if ack_wait_seconds is not None:
+            limits["ack_wait"] = ack_wait_seconds
+
+        js = NatsClient._js
+        assert js is not None
+        try:
+            info = await js.consumer_info(stream_name, durable_name)
+        except NotFoundError:
+            return ConsumerConfig(**limits)
+
+        current = info.config
+        if any(getattr(current, key) != value for key, value in limits.items()):
+            await js.add_consumer(
+                stream_name, config=dataclasses.replace(current, **limits)
+            )
+            logger.info(
+                "Updated consumer %s/%s: %s",
+                stream_name,
+                durable_name,
+                ", ".join(f"{key}={value}" for key, value in limits.items()),
+            )
+        return None
 
     @staticmethod
     async def ensure_stream(*, stream_name: str, subjects: list[str]) -> None:
