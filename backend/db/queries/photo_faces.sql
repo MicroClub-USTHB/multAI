@@ -188,3 +188,9 @@ ORDER BY n.photo_id, n.distance;
 INSERT INTO face_matches (photo_face_id, user_id, confidence)
 VALUES ($1, $2, $3)
 RETURNING *;
+
+-- name: DeleteFaceMatchesForUser :many
+-- A member retakes their face: forget the photos of them alone that the old
+-- face was matched to, so the new face decides again.
+DELETE FROM face_matches WHERE user_id = $1
+RETURNING photo_face_id;

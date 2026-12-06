@@ -60,9 +60,10 @@ async def _record_enrollment_audit(
     outcome: str,
     duration_ms: int,
     error_category: str | None = None,
+    endpoint: str = "enroll",
 ) -> None:
     metadata: dict[str, object] = {
-        "endpoint": "enroll",
+        "endpoint": endpoint,
         "image_count": image_count,
         "outcome": outcome,
         "duration_ms": duration_ms,
@@ -115,7 +116,42 @@ async def enroll_face(
     container: Container = Depends(get_container),
     user: MobileUserSchema = Depends(get_current_mobile_user),
 ) -> EnrollmentResponse:
+    """First enrolment: refused if the member already has a face."""
+    return await _enroll(files, container, user, retake=False)
+
+
+@router.post("/enroll/retake", response_model=EnrollmentResponse)
+async def retake_face(
+    files: Annotated[
+        List[UploadFile],
+        File(
+            description=(
+                f"Between {MIN_ENROLL_IMAGES} and {MAX_ENROLL_IMAGES} face images "
+                f"(JPEG, PNG, HEIC, or HEIF). "
+                f"Each file must be under {MAX_IMAGE_SIZE // (1024 * 1024)} MB "
+                f"and at least {MIN_IMAGE_DIM}x{MIN_IMAGE_DIM} px."
+            ),
+        ),
+    ],
+    container: Container = Depends(get_container),
+    user: MobileUserSchema = Depends(get_current_mobile_user),
+) -> EnrollmentResponse:
+    """Replaces the member's face with new photos, for when the first ones did
+    not recognise them well. The photos the old face was matched to on its own
+    are let go and the new face is matched again; decisions they already made
+    on group photos are kept."""
+    return await _enroll(files, container, user, retake=True)
+
+
+async def _enroll(
+    files: List[UploadFile],
+    container: Container,
+    user: MobileUserSchema,
+    *,
+    retake: bool,
+) -> EnrollmentResponse:
     start_time = time.perf_counter()
+    endpoint = "enroll_retake" if retake else "enroll"
     image_count = len(files)
     lock_key: str | None = None
     lock_value: str | None = None
@@ -163,7 +199,12 @@ async def enroll_face(
         updated_user = await container.auth_service.add_embbed_user(
             user.user_id,
             image_payloads(),
+            replace=retake,
         )
+        if retake:
+            # In the same transaction as the new face: if this fails, the old
+            # face and its photos stay as they were.
+            await container.past_photo_match_service.forget_user(user.user_id)
         # The photos analysed before they enrolled, in the events they joined.
         await match_past_photos(
             container.conn, container.past_photo_match_service, user.user_id
@@ -174,6 +215,7 @@ async def enroll_face(
             image_count=image_count,
             outcome="success",
             duration_ms=int((time.perf_counter() - start_time) * 1000),
+            endpoint=endpoint,
         )
         return EnrollmentResponse.model_validate(updated_user)
     except HTTPException as exc:
@@ -184,6 +226,7 @@ async def enroll_face(
             outcome="failure",
             duration_ms=int((time.perf_counter() - start_time) * 1000),
             error_category=f"http_{exc.status_code}",
+            endpoint=endpoint,
         )
         raise
     except Exception as e:
@@ -194,6 +237,7 @@ async def enroll_face(
             outcome="failure",
             duration_ms=int((time.perf_counter() - start_time) * 1000),
             error_category="unexpected_error",
+            endpoint=endpoint,
         )
         raise AppException.internal_error(
             "Enrollment failed due to an internal error"

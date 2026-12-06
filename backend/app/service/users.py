@@ -608,13 +608,17 @@ class AuthService:
         self,
         user_id: uuid.UUID,
         image_payloads: AsyncIterable[FaceImagePayload],
+        *,
+        replace: bool = False,
     ) -> User:
+        """Sets the member's face from their photos. With replace, a face they
+        already have is replaced (retaking it); without, that is refused."""
         logger.info("Generating face embeddings for user %s", user_id)
 
         existing = await self.user_querier.get_user_by_id(id=user_id)
         if not existing:
             raise AppException.not_found("User not found")
-        if existing.face_embedding is not None:
+        if existing.face_embedding is not None and not replace:
             raise AppException.conflict(
                 "User already has an active face enrollment. "
                 "Delete the existing enrollment before re-enrolling."
@@ -628,7 +632,7 @@ class AuthService:
         locked_existing = await self.user_querier.get_user_by_id_for_update(id=user_id)
         if not locked_existing:
             raise AppException.not_found("User not found")
-        if locked_existing.face_embedding is not None:
+        if locked_existing.face_embedding is not None and not replace:
             raise AppException.conflict(
                 "User already has an active face enrollment. "
                 "Delete the existing enrollment before re-enrolling."

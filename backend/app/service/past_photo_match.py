@@ -39,6 +39,12 @@ class PastPhotoMatches:
     group_photos: int
 
 
+@dataclass(frozen=True)
+class ForgottenMatches:
+    own_photos: int
+    group_photos: int
+
+
 class PastPhotoMatchService:
     def __init__(
         self,
@@ -98,6 +104,48 @@ class PastPhotoMatchService:
         )
         await self._notify(user_id, own_photos, group_photos)
         return PastPhotoMatches(own_photos=own_photos, group_photos=group_photos)
+
+    async def forget_user(self, user_id: UUID) -> ForgottenMatches:
+        """Before a member's new face is matched: unlink them from the photos
+        their old face was matched to on its own (photos of them alone, group
+        photos still waiting for their OK). Group photos they already approved
+        or rejected keep that decision."""
+        own_photos = len(
+            [
+                face_id
+                async for face_id in self._faces.delete_face_matches_for_user(
+                    user_id=user_id
+                )
+            ]
+        )
+
+        group_photo_ids = [
+            photo_id
+            async for photo_id in self._approvals.delete_pending_approvals_for_user(
+                user_id=user_id
+            )
+        ]
+        # The photo may now have only approvals already given: then nobody is
+        # left to wait for, as when the last person approves it.
+        for photo_id in group_photo_ids:
+            decisions = [
+                approval.decision
+                async for approval in self._approvals.get_photo_approvals_by_photo_id(
+                    photo_id=photo_id
+                )
+            ]
+            if decisions and all(d == "approved" for d in decisions):
+                await self._photos.update_photo_status(id=photo_id, status="approved")
+
+        logger.info(
+            "Forgot the old face of user %s: %d own, %d group photos",
+            user_id,
+            own_photos,
+            len(group_photo_ids),
+        )
+        return ForgottenMatches(
+            own_photos=own_photos, group_photos=len(group_photo_ids)
+        )
 
     async def _notify(self, user_id: UUID, own_photos: int, group_photos: int) -> None:
         # One notification per kind, not one per photo: an event can hold

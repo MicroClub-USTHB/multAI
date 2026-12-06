@@ -64,8 +64,12 @@ export async function preparePhoto(blob: Blob): Promise<Blob> {
   return out
 }
 
-export function enrollFace(photos: Blob[]) {
+/** First enrolment, or with retake a new face that replaces the current one. */
+export function enrollFace(photos: Blob[], { retake = false }: { retake?: boolean } = {}) {
   const form = new FormData()
   photos.forEach((photo, index) => form.append('files', photo, `face-${index + 1}.jpg`))
-  return apiJson<{ id: string }>('/user/enroll', { body: form, method: 'POST' })
+  return apiJson<{ id: string }>(retake ? '/user/enroll/retake' : '/user/enroll', {
+    body: form,
+    method: 'POST',
+  })
 }

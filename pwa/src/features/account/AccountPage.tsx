@@ -9,6 +9,7 @@ import {
   LogOut,
   Monitor,
   Pencil,
+  ScanFace,
   ShieldCheck,
   Smartphone,
 } from 'lucide-react'
@@ -110,6 +111,18 @@ export function AccountPage() {
             subtitle="Photos you're in, invites and news"
             title="Notifications"
             to="/notifications"
+          />
+        </Section>
+
+        <Section
+          hint="Missing from photos you're in, or in photos of someone else? Take new photos of your face and we'll look again."
+          title="Face recognition"
+        >
+          <RowLink
+            icon={ScanFace}
+            subtitle="Replace the photos we recognise you with"
+            title="Retake your face"
+            to="/retake-face"
           />
         </Section>
 
@@ -227,7 +240,7 @@ function RowContent({
 function RowLink(
   props: Parameters<typeof RowContent>[0] & {
     search?: Record<string, never>
-    to: '/approvals' | '/notifications'
+    to: '/approvals' | '/notifications' | '/retake-face'
   },
 ) {
   return (

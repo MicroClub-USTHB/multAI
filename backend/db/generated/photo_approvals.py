@@ -23,6 +23,18 @@ RETURNING id, photo_id, user_id, decision, decided_at
 """
 
 
+DELETE_PENDING_APPROVALS_FOR_USER = """-- name: delete_pending_approvals_for_user \\:many
+DELETE FROM photo_approvals
+WHERE user_id = :p1 AND decision = 'pending'
+RETURNING photo_id
+"""
+
+
+DELETE_PHOTO_APPROVALS_BY_PHOTO_ID = """-- name: delete_photo_approvals_by_photo_id \\:exec
+DELETE FROM photo_approvals WHERE photo_id = :p1
+"""
+
+
 EXPIRE_STALE_APPROVALS = """-- name: expire_stale_approvals \\:many
 WITH stale_photos AS (
 SELECT id FROM photos
@@ -44,11 +56,6 @@ RETURNING id
 
 GET_PHOTO_APPROVALS_BY_PHOTO_ID = """-- name: get_photo_approvals_by_photo_id \\:many
 SELECT id, photo_id, user_id, decision, decided_at FROM photo_approvals WHERE photo_id = :p1
-"""
-
-
-DELETE_PHOTO_APPROVALS_BY_PHOTO_ID = """-- name: delete_photo_approvals_by_photo_id \\:exec
-DELETE FROM photo_approvals WHERE photo_id = :p1
 """
 
 
@@ -87,6 +94,11 @@ class AsyncQuerier:
             decision=row[3],
             decided_at=row[4],
         )
+
+    async def delete_pending_approvals_for_user(self, *, user_id: uuid.UUID) -> AsyncIterator[uuid.UUID]:
+        result = await self._conn.stream(sqlalchemy.text(DELETE_PENDING_APPROVALS_FOR_USER), {"p1": user_id})
+        async for row in result:
+            yield row[0]
 
     async def delete_photo_approvals_by_photo_id(self, *, photo_id: uuid.UUID) -> None:
         await self._conn.execute(sqlalchemy.text(DELETE_PHOTO_APPROVALS_BY_PHOTO_ID), {"p1": photo_id})
