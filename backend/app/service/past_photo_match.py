@@ -1,0 +1,132 @@
+"""Links a member who just enrolled to the photos analysed before they did.
+
+Matching happens when a photo is analysed, against the members enrolled at
+that moment. At an event the photos usually come first and people sign up
+after, so without this they would never find themselves. Every detected face
+is kept in photo_faces; on enrolment the new face is compared with them, and
+each photo it wins is handled the way the photo worker would have:
+
+- a photo with only this face goes to the member's photos (face match);
+- a group photo asks the member to approve it, and stays hidden until the
+  whole group has, so it goes back to pending if others already had.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from uuid import UUID
+
+from app.core.logger import logger
+from app.schema.internal.notification import NotificationPriority, UnifiedNotification
+from app.service.user_notification import UserNotificationService
+from db.generated import photo_approvals as photo_approval_queries
+from db.generated import photo_faces as photo_face_queries
+from db.generated import photos as photo_queries
+
+
+# Nearest stored faces looked at per enrolment. Far above the photos one
+# person appears in at an event, and it keeps the index scan bounded.
+PAST_FACES_LIMIT = 2000
+
+
+@dataclass(frozen=True)
+class PastPhotoMatches:
+    own_photos: int
+    group_photos: int
+
+
+class PastPhotoMatchService:
+    def __init__(
+        self,
+        *,
+        photo_face_querier: photo_face_queries.AsyncQuerier,
+        photo_approval_querier: photo_approval_queries.AsyncQuerier,
+        photo_querier: photo_queries.AsyncQuerier,
+        notification_service: UserNotificationService,
+    ) -> None:
+        self._faces = photo_face_querier
+        self._approvals = photo_approval_querier
+        self._photos = photo_querier
+        self._notifications = notification_service
+
+    async def match_user(self, user_id: UUID) -> PastPhotoMatches:
+        from app.worker.photo_worker.settings import settings as worker_settings
+
+        await self._faces.widen_face_search()
+        found = [
+            face
+            async for face in self._faces.find_past_faces_for_user(
+                user_id=user_id,
+                max_distance=worker_settings.similarity_threshold,
+                max_faces=PAST_FACES_LIMIT,
+            )
+        ]
+
+        own_photos = 0
+        group_photos = 0
+        for face in found:
+            if face.faces_on_photo == 1:
+                await self._faces.create_face_match(
+                    photo_face_id=face.photo_face_id,
+                    user_id=user_id,
+                    confidence=face.distance,
+                )
+                own_photos += 1
+            else:
+                await self._approvals.create_photo_approval(
+                    photo_id=face.photo_id, user_id=user_id, decision="pending"
+                )
+                await self._photos.update_photo_status(
+                    id=face.photo_id, status="pending"
+                )
+                group_photos += 1
+
+        logger.info(
+            "Past photos for user %s: %d own, %d group",
+            user_id,
+            own_photos,
+            group_photos,
+        )
+        await self._notify(user_id, own_photos, group_photos)
+        return PastPhotoMatches(own_photos=own_photos, group_photos=group_photos)
+
+    async def _notify(self, user_id: UUID, own_photos: int, group_photos: int) -> None:
+        # One notification per kind, not one per photo: an event can hold
+        # hundreds of photos of the same person.
+        if own_photos:
+            title = "We found you in past photos"
+            verb = "is" if own_photos == 1 else "are"
+            body = f"{own_photos} {_photos(own_photos)} of you {verb} in your gallery."
+            await self._send(user_id, "face_match", own_photos, title, body)
+        if group_photos:
+            title = "Group photos to review"
+            body = (
+                f"You appear in {group_photos} group {_photos(group_photos)}. "
+                "Approve or reject them."
+            )
+            await self._send(user_id, "photo_approval", group_photos, title, body)
+
+    async def _send(
+        self, user_id: UUID, kind: str, count: int, title: str, body: str
+    ) -> None:
+        try:
+            await self._notifications.create_notification(
+                user_id=user_id,
+                type=kind,
+                payload={"title": title, "body": body, "count": count},
+                notification=UnifiedNotification(
+                    title=title,
+                    body=body,
+                    data={"type": kind},
+                    tokens=[],
+                    priority=NotificationPriority.NORMAL,
+                ),
+            )
+        except Exception as exc:
+            logger.warning(
+                "Failed to notify user %s about past photos: %s", user_id, exc
+            )
+
+
+def _photos(count: int) -> str:
+    return "photo" if count == 1 else "photos"

@@ -81,6 +81,16 @@ async def _record_enrollment_audit(
         )
 
 
+async def _match_past_photos(container: Container, user_id: uuid.UUID) -> None:
+    """Link the new member to the photos analysed before they enrolled. In a
+    savepoint and best effort: if it fails, the enrolment is still saved."""
+    try:
+        async with container.conn.begin_nested():
+            await container.past_photo_match_service.match_user(user_id)
+    except Exception as exc:
+        logger.exception("Matching past photos failed for user %s: %s", user_id, exc)
+
+
 def _enrollment_lock_key(user_id: uuid.UUID) -> str:
     return f"enroll:in_progress:{user_id}"
 
@@ -163,6 +173,7 @@ async def enroll_face(
             user.user_id,
             image_payloads(),
         )
+        await _match_past_photos(container, user.user_id)
         await _record_enrollment_audit(
             container=container,
             user_id=user.user_id,

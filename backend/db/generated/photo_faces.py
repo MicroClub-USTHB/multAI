@@ -3,13 +3,77 @@
 #   sqlc v1.31.1
 # source: photo_faces.sql
 import dataclasses
-from typing import Any, Optional
+from typing import Any, AsyncIterator, Optional
 import uuid
 
 import sqlalchemy
 import sqlalchemy.ext.asyncio
 
 from db.generated import models
+
+
+CREATE_FACE_MATCH = """-- name: create_face_match \\:one
+INSERT INTO face_matches (photo_face_id, user_id, confidence)
+VALUES (:p1, :p2, :p3)
+RETURNING id, photo_face_id, user_id, confidence, created_at
+"""
+
+
+FIND_PAST_FACES_FOR_USER = """-- name: find_past_faces_for_user \\:many
+WITH me AS MATERIALIZED (
+    SELECT u.id AS member_id, u.face_embedding
+    FROM users u
+    WHERE u.id = :p2 AND u.face_embedding IS NOT NULL
+),
+nearest AS MATERIALIZED (
+    SELECT pf.id AS face_id,
+           pf.photo_id,
+           pf.embedding,
+           pf.embedding <=> (SELECT face_embedding FROM me) AS distance
+    FROM photo_faces pf
+    ORDER BY pf.embedding <=> (SELECT face_embedding FROM me)
+    LIMIT :p3
+)
+SELECT DISTINCT ON (n.photo_id)
+       n.face_id AS photo_face_id,
+       n.photo_id,
+       n.distance\\:\\:float8 AS distance,
+       (SELECT COUNT(*) FROM photo_faces all_faces
+        WHERE all_faces.photo_id = n.photo_id)\\:\\:int AS faces_on_photo
+FROM nearest n
+CROSS JOIN me
+JOIN photos p ON p.id = n.photo_id
+WHERE n.distance <= :p1\\:\\:float8
+  AND p.status <> 'rejected'
+  AND NOT EXISTS (
+      SELECT 1 FROM face_matches fm WHERE fm.photo_face_id = n.face_id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM face_matches fm
+      JOIN photo_faces linked ON linked.id = fm.photo_face_id
+      WHERE linked.photo_id = n.photo_id AND fm.user_id = me.member_id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM photo_approvals pa
+      WHERE pa.photo_id = n.photo_id AND pa.user_id = me.member_id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM users other
+      WHERE other.id <> me.member_id
+        AND other.face_embedding IS NOT NULL
+        AND other.deleted_at IS NULL
+        AND other.face_embedding <=> n.embedding < n.distance
+  )
+ORDER BY n.photo_id, n.distance
+"""
+
+
+@dataclasses.dataclass()
+class FindPastFacesForUserRow:
+    photo_face_id: uuid.UUID
+    photo_id: uuid.UUID
+    distance: float
+    faces_on_photo: int
 
 
 INSERT_PHOTO_FACE_WITH_APPROVAL = """-- name: insert_photo_face_with_approval \\:one
@@ -172,9 +236,43 @@ LIMIT 1
 """
 
 
+WIDEN_FACE_SEARCH = """-- name: widen_face_search \\:exec
+SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true),
+       set_config('hnsw.ef_search', '200', true)
+"""
+
+
+@dataclasses.dataclass()
+class WidenFaceSearchRow:
+    set_config: str
+    set_config_2: str
+
+
 class AsyncQuerier:
     def __init__(self, conn: sqlalchemy.ext.asyncio.AsyncConnection):
         self._conn = conn
+
+    async def create_face_match(self, *, photo_face_id: uuid.UUID, user_id: uuid.UUID, confidence: float) -> Optional[models.FaceMatch]:
+        row = (await self._conn.execute(sqlalchemy.text(CREATE_FACE_MATCH), {"p1": photo_face_id, "p2": user_id, "p3": confidence})).first()
+        if row is None:
+            return None
+        return models.FaceMatch(
+            id=row[0],
+            photo_face_id=row[1],
+            user_id=row[2],
+            confidence=row[3],
+            created_at=row[4],
+        )
+
+    async def find_past_faces_for_user(self, *, max_distance: float, user_id: uuid.UUID, max_faces: int) -> AsyncIterator[FindPastFacesForUserRow]:
+        result = await self._conn.stream(sqlalchemy.text(FIND_PAST_FACES_FOR_USER), {"p1": max_distance, "p2": user_id, "p3": max_faces})
+        async for row in result:
+            yield FindPastFacesForUserRow(
+                photo_face_id=row[0],
+                photo_id=row[1],
+                distance=row[2],
+                faces_on_photo=row[3],
+            )
 
     async def insert_photo_face_with_approval(self, arg: InsertPhotoFaceWithApprovalParams) -> Optional[models.PhotoApproval]:
         row = (await self._conn.execute(sqlalchemy.text(INSERT_PHOTO_FACE_WITH_APPROVAL), {
@@ -261,3 +359,6 @@ class AsyncQuerier:
         if row is None:
             return None
         return row[0]
+
+    async def widen_face_search(self) -> None:
+        await self._conn.execute(sqlalchemy.text(WIDEN_FACE_SEARCH))
