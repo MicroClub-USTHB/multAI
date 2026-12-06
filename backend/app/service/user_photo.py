@@ -106,10 +106,14 @@ class UserPhotoService:
         if photo is None:
             raise AppException.not_found("Photo not found")
 
-        if photo.visibility != "public":
-            has_access = await self._user_has_access(user_id, photo_id)
-            if not has_access:
-                raise AppException.forbidden("You don't have access to this photo")
+        # Members see the photos they are on and the photos with nobody on
+        # them of the events they joined: never photos of others, public or not.
+        if not await self._user_has_access(
+            user_id, photo_id
+        ) and not await self._photo_querier.is_event_photo_for_member(
+            user_id=user_id, photo_id=photo_id
+        ):
+            raise AppException.forbidden("You don't have access to this photo")
         return photo
 
     async def read_photo(self, photo: Photo) -> tuple[bytes, str, str]:

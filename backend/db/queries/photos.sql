@@ -54,8 +54,17 @@ SELECT p.*,
 FROM photos p
 WHERE p.event_id = $2
 AND p.status = 'approved'
+-- Members see the photos they are on and, in an event they joined, the
+-- photos with nobody on them (the venue, the stage): never photos of others,
+-- whatever their visibility.
 AND (
-  p.visibility = 'public'
+  (
+    NOT EXISTS (SELECT 1 FROM photo_faces nf WHERE nf.photo_id = p.id)
+    AND EXISTS (
+      SELECT 1 FROM event_participants ep
+      WHERE ep.event_id = p.event_id AND ep.user_id = $1
+    )
+  )
   OR EXISTS (
     SELECT 1 FROM photo_faces pf
     JOIN face_matches fm ON fm.photo_face_id = pf.id
@@ -79,7 +88,17 @@ LEFT JOIN face_matches fm ON fm.photo_face_id = pf.id AND fm.user_id = $1
 LEFT JOIN photo_approvals pa ON pa.photo_id = p.id AND pa.user_id = $1
 WHERE p.event_id = $2
   AND p.status = 'approved'
-  AND (p.visibility = 'public' OR fm.user_id = $1 OR pa.user_id = $1);
+  AND (
+    fm.user_id = $1
+    OR pa.user_id = $1
+    OR (
+      NOT EXISTS (SELECT 1 FROM photo_faces nf WHERE nf.photo_id = p.id)
+      AND EXISTS (
+        SELECT 1 FROM event_participants ep
+        WHERE ep.event_id = p.event_id AND ep.user_id = $1
+      )
+    )
+  );
 
 -- name: GetDriveFileIdForPhoto :one
 SELECT urp.drive_file_id
@@ -124,3 +143,16 @@ LIMIT $2 OFFSET $3;
 SELECT COUNT(*)
 FROM photos p
 WHERE p.event_id = $1;
+
+-- name: IsEventPhotoForMember :one
+-- A photo with nobody on it, in an event the member joined: every
+-- participant may see it.
+SELECT EXISTS (
+    SELECT 1
+    FROM photos p
+    JOIN event_participants ep
+      ON ep.event_id = p.event_id AND ep.user_id = sqlc.arg(user_id)
+    WHERE p.id = sqlc.arg(photo_id)
+      AND p.status = 'approved'
+      AND NOT EXISTS (SELECT 1 FROM photo_faces pf WHERE pf.photo_id = p.id)
+);

@@ -28,11 +28,18 @@ WITH me AS MATERIALIZED (
 nearest AS MATERIALIZED (
     SELECT pf.id AS face_id,
            pf.photo_id,
+           ph.event_id,
            pf.embedding,
            pf.embedding <=> (SELECT face_embedding FROM me) AS distance
     FROM photo_faces pf
+    JOIN photos ph ON ph.id = pf.photo_id
+    WHERE ph.event_id IN (
+        SELECT ep.event_id FROM event_participants ep
+        WHERE ep.user_id = :p2
+    )
+      AND (:p3\\:\\:uuid IS NULL OR ph.event_id = :p3)
     ORDER BY pf.embedding <=> (SELECT face_embedding FROM me)
-    LIMIT :p3
+    LIMIT :p4
 )
 SELECT DISTINCT ON (n.photo_id)
        n.face_id AS photo_face_id,
@@ -59,6 +66,8 @@ WHERE n.distance <= :p1\\:\\:float8
   )
   AND NOT EXISTS (
       SELECT 1 FROM users other
+      JOIN event_participants oep
+        ON oep.user_id = other.id AND oep.event_id = n.event_id
       WHERE other.id <> me.member_id
         AND other.face_embedding IS NOT NULL
         AND other.deleted_at IS NULL
@@ -77,22 +86,25 @@ class FindPastFacesForUserRow:
 
 
 INSERT_PHOTO_FACE_WITH_APPROVAL = """-- name: insert_photo_face_with_approval \\:one
-WITH matched_user AS (
-    SELECT id AS user_id
-    FROM users
-    WHERE face_embedding IS NOT NULL
-      AND deleted_at IS NULL
-      AND face_embedding <=> :p3\\:\\:vector <= :p4
-    ORDER BY face_embedding <=> :p3\\:\\:vector ASC
-    LIMIT 1
-),
-insert_face AS (
+WITH insert_face AS (
     INSERT INTO photo_faces (photo_id, face_index, embedding, bbox)
     VALUES (:p1, :p2, :p3\\:\\:vector, :p5)
     ON CONFLICT (photo_id, face_index)
     DO UPDATE SET embedding = EXCLUDED.embedding,
                   bbox = EXCLUDED.bbox
     RETURNING id, photo_id, face_index
+),
+matched_user AS (
+    SELECT u.id AS user_id
+    FROM insert_face f
+    JOIN photos p ON p.id = f.photo_id
+    JOIN event_participants ep ON ep.event_id = p.event_id
+    JOIN users u ON u.id = ep.user_id
+    WHERE u.face_embedding IS NOT NULL
+      AND u.deleted_at IS NULL
+      AND u.face_embedding <=> :p3\\:\\:vector <= :p4
+    ORDER BY u.face_embedding <=> :p3\\:\\:vector ASC
+    LIMIT 1
 ),
 matched AS (
     SELECT insert_face.photo_id, matched_user.user_id
@@ -264,8 +276,13 @@ class AsyncQuerier:
             created_at=row[4],
         )
 
-    async def find_past_faces_for_user(self, *, max_distance: float, user_id: uuid.UUID, max_faces: int) -> AsyncIterator[FindPastFacesForUserRow]:
-        result = await self._conn.stream(sqlalchemy.text(FIND_PAST_FACES_FOR_USER), {"p1": max_distance, "p2": user_id, "p3": max_faces})
+    async def find_past_faces_for_user(self, *, max_distance: float, user_id: uuid.UUID, event_id: Optional[uuid.UUID], max_faces: int) -> AsyncIterator[FindPastFacesForUserRow]:
+        result = await self._conn.stream(sqlalchemy.text(FIND_PAST_FACES_FOR_USER), {
+            "p1": max_distance,
+            "p2": user_id,
+            "p3": event_id,
+            "p4": max_faces,
+        })
         async for row in result:
             yield FindPastFacesForUserRow(
                 photo_face_id=row[0],

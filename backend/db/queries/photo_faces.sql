@@ -82,22 +82,27 @@ WHERE pf.photo_id = $1 AND fm.user_id = $2
 LIMIT 1;
 
 -- name: InsertPhotoFaceWithApproval :one
-WITH matched_user AS (
-    SELECT id AS user_id
-    FROM users
-    WHERE face_embedding IS NOT NULL
-      AND deleted_at IS NULL
-      AND face_embedding <=> $3::vector <= $4
-    ORDER BY face_embedding <=> $3::vector ASC
-    LIMIT 1
-),
-insert_face AS (
+-- Stores the face and, when one of the members who joined the event of the
+-- photo looks like it, asks them to approve the photo.
+WITH insert_face AS (
     INSERT INTO photo_faces (photo_id, face_index, embedding, bbox)
     VALUES ($1, $2, $3::vector, $5)
     ON CONFLICT (photo_id, face_index)
     DO UPDATE SET embedding = EXCLUDED.embedding,
                   bbox = EXCLUDED.bbox
     RETURNING id, photo_id, face_index
+),
+matched_user AS (
+    SELECT u.id AS user_id
+    FROM insert_face f
+    JOIN photos p ON p.id = f.photo_id
+    JOIN event_participants ep ON ep.event_id = p.event_id
+    JOIN users u ON u.id = ep.user_id
+    WHERE u.face_embedding IS NOT NULL
+      AND u.deleted_at IS NULL
+      AND u.face_embedding <=> $3::vector <= $4
+    ORDER BY u.face_embedding <=> $3::vector ASC
+    LIMIT 1
 ),
 matched AS (
     SELECT insert_face.photo_id, matched_user.user_id
@@ -118,11 +123,12 @@ SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true),
 
 -- name: FindPastFacesForUser :many
 -- Faces already stored that look like this member, one per photo, on photos
--- they are not linked to yet. A face is left out when another enrolled
--- member looks more like it, as the worker would have decided had this
--- member been enrolled when the photo was analysed. The nearest faces come
--- from the HNSW index (call WidenFaceSearch first), so the cost does not grow
--- with the number of photos.
+-- they are not linked to yet, in the events they joined (only the given one
+-- when event_id is set). A face is left out when another participant of that
+-- event looks more like it, as the worker would have decided had this member
+-- been enrolled when the photo was analysed. The nearest faces come from the
+-- HNSW index (call WidenFaceSearch first), so the cost does not grow with the
+-- number of photos.
 WITH me AS MATERIALIZED (
     SELECT u.id AS member_id, u.face_embedding
     FROM users u
@@ -131,9 +137,16 @@ WITH me AS MATERIALIZED (
 nearest AS MATERIALIZED (
     SELECT pf.id AS face_id,
            pf.photo_id,
+           ph.event_id,
            pf.embedding,
            pf.embedding <=> (SELECT face_embedding FROM me) AS distance
     FROM photo_faces pf
+    JOIN photos ph ON ph.id = pf.photo_id
+    WHERE ph.event_id IN (
+        SELECT ep.event_id FROM event_participants ep
+        WHERE ep.user_id = sqlc.arg(user_id)
+    )
+      AND (sqlc.narg(event_id)::uuid IS NULL OR ph.event_id = sqlc.narg(event_id))
     ORDER BY pf.embedding <=> (SELECT face_embedding FROM me)
     LIMIT sqlc.arg(max_faces)
 )
@@ -162,6 +175,8 @@ WHERE n.distance <= sqlc.arg(max_distance)::float8
   )
   AND NOT EXISTS (
       SELECT 1 FROM users other
+      JOIN event_participants oep
+        ON oep.user_id = other.id AND oep.event_id = n.event_id
       WHERE other.id <> me.member_id
         AND other.face_embedding IS NOT NULL
         AND other.deleted_at IS NULL

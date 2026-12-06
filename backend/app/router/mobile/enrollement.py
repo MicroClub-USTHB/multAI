@@ -25,6 +25,7 @@ from app.core.image_validation import build_image_payload
 from app.core.logger import logger
 from app.deps.token_auth import MobileUserSchema, get_current_mobile_user
 from app.service.face_embedding import FaceImagePayload
+from app.service.past_photo_match import match_past_photos
 
 
 pillow_heif.register_heif_opener()
@@ -79,16 +80,6 @@ async def _record_enrollment_audit(
         logger.warning(
             "Failed to publish enrollment audit for user %s: %s", user_id, exc
         )
-
-
-async def _match_past_photos(container: Container, user_id: uuid.UUID) -> None:
-    """Link the new member to the photos analysed before they enrolled. In a
-    savepoint and best effort: if it fails, the enrolment is still saved."""
-    try:
-        async with container.conn.begin_nested():
-            await container.past_photo_match_service.match_user(user_id)
-    except Exception as exc:
-        logger.exception("Matching past photos failed for user %s: %s", user_id, exc)
 
 
 def _enrollment_lock_key(user_id: uuid.UUID) -> str:
@@ -173,7 +164,10 @@ async def enroll_face(
             user.user_id,
             image_payloads(),
         )
-        await _match_past_photos(container, user.user_id)
+        # The photos analysed before they enrolled, in the events they joined.
+        await match_past_photos(
+            container.conn, container.past_photo_match_service, user.user_id
+        )
         await _record_enrollment_audit(
             container=container,
             user_id=user.user_id,
