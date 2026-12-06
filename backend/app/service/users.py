@@ -756,10 +756,12 @@ class AuthService:
             raise DBException.handle(exc)
 
     async def find_closest_user(
-        self, *, embedding_literal: str
+        self, *, embedding_literal: str, photo_id: uuid.UUID
     ) -> ClosestUserMatch | None:
-        row = await self.user_querier.find_closest_user_by_embedding(
-            dollar_1=embedding_literal,
+        """The closest enrolled member among those who joined the photo's event."""
+        row = await self.user_querier.find_closest_participant_by_embedding(
+            embedding=embedding_literal,
+            photo_id=photo_id,
         )
         if row is None or row.distance is None:
             return None

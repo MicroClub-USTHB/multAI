@@ -1,10 +1,12 @@
 """Links a member who just enrolled to the photos analysed before they did.
 
 Matching happens when a photo is analysed, against the members enrolled at
-that moment. At an event the photos usually come first and people sign up
-after, so without this they would never find themselves. Every detected face
-is kept in photo_faces; on enrolment the new face is compared with them, and
-each photo it wins is handled the way the photo worker would have:
+that moment who joined its event. At an event the photos usually come first
+and people sign up and join after, so without this they would never find
+themselves. Every detected face is kept in photo_faces; on enrolment (all the
+events joined) and on joining an event (that event), the member's face is
+compared with them, and each photo it wins is handled the way the photo
+worker would have:
 
 - a photo with only this face goes to the member's photos (face match);
 - a group photo asks the member to approve it, and stays hidden until the
@@ -15,6 +17,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.logger import logger
 from app.schema.internal.notification import NotificationPriority, UnifiedNotification
@@ -49,7 +53,11 @@ class PastPhotoMatchService:
         self._photos = photo_querier
         self._notifications = notification_service
 
-    async def match_user(self, user_id: UUID) -> PastPhotoMatches:
+    async def match_user(
+        self, user_id: UUID, *, event_id: UUID | None = None
+    ) -> PastPhotoMatches:
+        """Link the member to the photos of the events they joined, or of
+        event_id only."""
         from app.worker.photo_worker.settings import settings as worker_settings
 
         await self._faces.widen_face_search()
@@ -57,6 +65,7 @@ class PastPhotoMatchService:
             face
             async for face in self._faces.find_past_faces_for_user(
                 user_id=user_id,
+                event_id=event_id,
                 max_distance=worker_settings.similarity_threshold,
                 max_faces=PAST_FACES_LIMIT,
             )
@@ -130,3 +139,19 @@ class PastPhotoMatchService:
 
 def _photos(count: int) -> str:
     return "photo" if count == 1 else "photos"
+
+
+async def match_past_photos(
+    conn: AsyncConnection,
+    service: PastPhotoMatchService,
+    user_id: UUID,
+    *,
+    event_id: UUID | None = None,
+) -> None:
+    """match_user in a savepoint and best effort: if it fails, what the member
+    was doing (enrolling, joining an event) is still saved."""
+    try:
+        async with conn.begin_nested():
+            await service.match_user(user_id, event_id=event_id)
+    except Exception as exc:
+        logger.exception("Matching past photos failed for user %s: %s", user_id, exc)

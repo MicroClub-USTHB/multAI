@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.router.mobile.enrollement import _match_past_photos
+from app.service.past_photo_match import match_past_photos
 
 
 def _container(match_user: AsyncMock) -> MagicMock:
@@ -31,9 +31,11 @@ async def test_past_photos_are_matched_in_a_savepoint() -> None:
     user_id = uuid.uuid4()
     container = _container(AsyncMock())
 
-    await _match_past_photos(container, user_id)
+    await match_past_photos(container.conn, container.past_photo_match_service, user_id)
 
-    container.past_photo_match_service.match_user.assert_awaited_once_with(user_id)
+    container.past_photo_match_service.match_user.assert_awaited_once_with(
+        user_id, event_id=None
+    )
     assert container.savepoint.entered
 
 
@@ -41,6 +43,9 @@ async def test_past_photos_are_matched_in_a_savepoint() -> None:
 async def test_a_failure_rolls_back_the_matching_but_not_the_enrolment() -> None:
     container = _container(AsyncMock(side_effect=RuntimeError("db")))
 
-    await _match_past_photos(container, uuid.uuid4())  # does not raise
+    # Does not raise.
+    await match_past_photos(
+        container.conn, container.past_photo_match_service, uuid.uuid4()
+    )
 
     assert container.savepoint.rolled_back

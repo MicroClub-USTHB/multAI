@@ -64,6 +64,7 @@ class SingleFaceMatchService:
 
             matched_user = await self.user_match_service.find_closest_user(
                 embedding_literal=embedding_literal,
+                photo_id=job.photo_id,
             )
             if self._is_unmatchable(matched_user):
                 # Nobody enrolled looks like this face yet. Keep it, so the
