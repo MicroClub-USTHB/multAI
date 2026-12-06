@@ -118,6 +118,12 @@ const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'app',
 })
+// Full screen, without the tab bar, like the first enrolment.
+const retakeFaceRoute = createRoute({
+  component: () => <EnrollPage retake />,
+  getParentRoute: () => appRoute,
+  path: '/retake-face',
+})
 // Signed-in area: the tab bar layout and its pages.
 const shellRoute = createRoute({
   component: AppShell,
@@ -177,6 +183,7 @@ const routeTree = rootRoute.addChildren([
       notificationsRoute,
       approvalsRoute,
     ]),
+    retakeFaceRoute,
   ]),
 ])
 

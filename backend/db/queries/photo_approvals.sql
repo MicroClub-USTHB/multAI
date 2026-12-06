@@ -46,3 +46,10 @@ LIMIT $2 OFFSET $3;
 
 -- name: DeletePhotoApprovalsByPhotoId :exec
 DELETE FROM photo_approvals WHERE photo_id = $1;
+
+-- name: DeletePendingApprovalsForUser :many
+-- A member retakes their face: drop the group photos still waiting for their
+-- OK, as the old face chose them. Decisions already made are kept.
+DELETE FROM photo_approvals
+WHERE user_id = $1 AND decision = 'pending'
+RETURNING photo_id;

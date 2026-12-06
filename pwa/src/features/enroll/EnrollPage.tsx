@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { clsx } from 'clsx'
 import { Camera, CameraOff, CircleCheck, Lock, RotateCcw, ShieldCheck, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -19,8 +19,10 @@ const SUCCESS_DELAY_MS = 2000
 /**
  * Face enrolment, one angle per step (3 required, 2 optional), with the front
  * camera live in the page. Styled like the web dashboard (dark navy theme).
+ * With retake, an enrolled member replaces their face from the account page:
+ * they can leave at any time, and the current face stays until they finish.
  */
-export function EnrollPage() {
+export function EnrollPage({ retake = false }: { retake?: boolean }) {
   const camera = useFrontCamera()
   const [page, setPage] = useState(0)
   const [photos, setPhotos] = useState<Partial<Record<PhotoType, Photo>>>({})
@@ -42,7 +44,10 @@ export function EnrollPage() {
 
   const submit = useMutation({
     mutationFn: () =>
-      enrollFace(PHOTO_TYPES.flatMap((t) => (photos[t.key] ? [photos[t.key]!.blob] : []))),
+      enrollFace(
+        PHOTO_TYPES.flatMap((t) => (photos[t.key] ? [photos[t.key]!.blob] : [])),
+        { retake },
+      ),
   })
 
   const type = PHOTO_TYPES[page]
@@ -88,7 +93,7 @@ export function EnrollPage() {
     }
   }
 
-  const retake = () =>
+  const retakeShot = () =>
     setPhotos((prev) => {
       const copy = { ...prev }
       if (copy[type.key]) URL.revokeObjectURL(copy[type.key]!.url)
@@ -96,7 +101,7 @@ export function EnrollPage() {
       return copy
     })
 
-  if (submit.isSuccess) return <SuccessScreen />
+  if (submit.isSuccess) return <SuccessScreen retake={retake} />
 
   const shownError = error ?? (submit.isError ? submit.error.message : null)
 
@@ -107,11 +112,24 @@ export function EnrollPage() {
         <header className="flex items-center justify-between px-6 py-4">
           <div className="flex items-center gap-2.5">
             <BrandLogoMark className="h-7 w-auto" />
-            <span className="text-sm font-semibold">Face enrollment</span>
+            <span className="text-sm font-semibold">
+              {retake ? 'Retake your face' : 'Face enrollment'}
+            </span>
           </div>
-          <span className="text-muted-foreground text-xs font-medium">
-            Step {page + 1} of {PHOTO_TYPES.length}
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="text-muted-foreground text-xs font-medium">
+              Step {page + 1} of {PHOTO_TYPES.length}
+            </span>
+            {retake ? (
+              <Link
+                aria-label="Cancel and keep your current face"
+                className="text-muted-foreground hover:text-foreground -mr-1.5 rounded-full p-1.5 transition-colors"
+                to="/account"
+              >
+                <X className="size-5" />
+              </Link>
+            ) : null}
+          </div>
         </header>
 
         <div aria-hidden className="flex gap-1.5 px-6">
@@ -145,13 +163,19 @@ export function EnrollPage() {
               ) : null}
             </div>
             <p className="text-muted-foreground mt-1 text-[15px]">{type.instruction}</p>
+            {retake && page === 0 && !photo ? (
+              <p className="border-lavender/20 bg-lavender/10 text-lavender mt-3 rounded-xl border px-3 py-2 text-[13px] leading-relaxed">
+                Your current face stays until you tap Finish. Then we look for you in your
+                events&apos; photos again.
+              </p>
+            ) : null}
 
             <div className="mt-4 min-h-0 flex-1">
               <CaptureArea
                 camera={camera.state}
                 onCapture={() => void capture()}
                 onFile={(file) => void addPhoto(type.key, file)}
-                onRetake={retake}
+                onRetake={retakeShot}
                 onRetryCamera={() => void camera.retry()}
                 photo={photo}
                 processing={processing === type.key}
@@ -447,17 +471,23 @@ function PrivacySheet({ onClose }: { onClose: () => void }) {
 }
 
 /** Confirmation, then into the app once the profile reports the member as enrolled. */
-function SuccessScreen() {
+function SuccessScreen({ retake }: { retake: boolean }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
 
   useEffect(() => {
     const id = setTimeout(async () => {
+      if (retake) {
+        // The photos found for them changed: drop everything cached.
+        await queryClient.invalidateQueries()
+        await navigate({ replace: true, to: '/gallery' })
+        return
+      }
       await queryClient.refetchQueries({ queryKey: meKey })
       await navigate({ replace: true, to: '/' })
     }, SUCCESS_DELAY_MS)
     return () => clearTimeout(id)
-  }, [navigate, queryClient])
+  }, [navigate, queryClient, retake])
 
   return (
     <div className="app-dots-dark bg-background flex min-h-dvh flex-col items-center justify-center px-6 text-center">
@@ -465,13 +495,15 @@ function SuccessScreen() {
         <Mascot className="h-24 w-auto" />
         <span className="bg-success/15 text-success mt-6 flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
           <CircleCheck className="size-3.5" />
-          Enrollment complete
+          {retake ? 'Face updated' : 'Enrollment complete'}
         </span>
         <h1 className="mt-4 text-[2rem] leading-tight font-semibold tracking-[-0.03em]">
           You&apos;re all set.
         </h1>
         <p className="text-muted-foreground mt-2 text-[15px]">
-          We&apos;ll find you in every event photo.
+          {retake
+            ? 'Your gallery now shows the photos we find with your new face.'
+            : "We'll find you in every event photo."}
         </p>
       </div>
     </div>
