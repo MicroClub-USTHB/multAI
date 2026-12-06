@@ -47,7 +47,7 @@ export function OnboardingPage() {
     <div className="bg-navy text-paper relative flex h-dvh flex-col overflow-hidden">
       <BrandLogoMark className="pointer-events-none absolute -bottom-28 -left-24 h-[520px] w-auto opacity-[0.14]" />
 
-      <header className="pt-safe relative flex items-center justify-between px-6">
+      <header className="pt-safe relative flex w-full items-center justify-between px-6 md:mx-auto md:max-w-3xl">
         <div className="py-6">
           <BrandLogoFull className="h-8 w-auto" />
         </div>
@@ -66,7 +66,7 @@ export function OnboardingPage() {
       </header>
 
       <div
-        className="relative flex flex-1 snap-x snap-mandatory [scrollbar-width:none] overflow-x-auto overscroll-x-contain [&::-webkit-scrollbar]:hidden"
+        className="relative flex w-full flex-1 snap-x snap-mandatory [scrollbar-width:none] overflow-x-auto overscroll-x-contain md:mx-auto md:max-w-3xl [&::-webkit-scrollbar]:hidden"
         onScroll={(e) => {
           const el = e.currentTarget
           setPage(Math.round(el.scrollLeft / el.clientWidth))
@@ -86,7 +86,7 @@ export function OnboardingPage() {
         ))}
       </div>
 
-      <footer className="pb-safe relative px-6">
+      <footer className="pb-safe relative w-full px-6 md:mx-auto md:max-w-3xl">
         <div
           className="flex items-center gap-1.5 pb-6"
           role="img"
@@ -103,7 +103,7 @@ export function OnboardingPage() {
           ))}
         </div>
         <CtaButton
-          className="mb-6"
+          className="mb-6 md:max-w-xs"
           icon={isLast ? Check : ArrowRight}
           label={isLast ? 'Get started' : 'Next'}
           onClick={next}

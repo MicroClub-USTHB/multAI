@@ -185,7 +185,7 @@ export function PhotoViewer({
           className={
             zoomed
               ? 'flex-1 overflow-auto overscroll-contain'
-              : 'relative flex flex-1 touch-pan-y items-center justify-center overflow-hidden'
+              : 'relative flex flex-1 touch-pan-y items-center justify-center overflow-hidden sm:cursor-zoom-in'
           }
           onClick={() => {
             const now = Date.now()
@@ -242,14 +242,16 @@ export function PhotoViewer({
           ) : null}
         </div>
 
-        <footer className="pb-safe bg-gradient-to-t from-black/90 to-black/50 px-4 pt-3">
-          <div className="min-w-0">
+        <footer className="pb-safe bg-gradient-to-t from-black/90 to-black/50 px-4 pt-3 sm:flex sm:items-center sm:gap-6 sm:px-8 sm:pb-2">
+          <div className="min-w-0 sm:flex-1">
             {name ? <p className="truncate text-sm font-semibold">{name}</p> : null}
             <p className="text-xs text-white/60">
               {TAKEN.format(new Date(photo.taken_at ?? photo.created_at))}
             </p>
           </div>
-          <div className={`mt-3 grid gap-2 pb-3 ${canShare ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          <div
+            className={`mt-3 grid gap-2 pb-3 sm:mt-0 sm:flex sm:pb-0 ${canShare ? 'grid-cols-2' : 'grid-cols-1'}`}
+          >
             {canShare ? (
               <ViewerAction disabled={!loaded} label="Share" onClick={() => void share()}>
                 <Share className="size-4" />

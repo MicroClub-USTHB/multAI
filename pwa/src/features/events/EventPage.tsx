@@ -2,10 +2,12 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link, useParams } from '@tanstack/react-router'
 import { CalendarDays, Clock } from 'lucide-react'
 
+import { PageBanner } from '../../components/AppShell'
 import { BackButton } from '../../components/BackButton'
 import { EmptyState } from '../../components/EmptyState'
 import { Button, QueryError, Skeleton } from '../../components/ui'
 import { PhotoBrowser } from '../photos/PhotoBrowser'
+import { PHOTO_GRID } from '../photos/PhotoGrid'
 import { eventPhotosQuery } from '../photos/queries'
 import { eventPhase, formatEventDate, myEventsQuery } from './api'
 import { PhaseBadge } from './EventCards'
@@ -22,8 +24,10 @@ export function EventPage() {
   const event = events.data?.find((e) => e.id === eventId)
 
   return (
-    <div className="px-6 pb-6">
-      <BackButton fallback="/events" label="Events" />
+    <div className="px-6 pb-6 md:pt-6">
+      <div className="md:hidden">
+        <BackButton fallback="/events" label="Events" />
+      </div>
 
       {events.isPending ? (
         <div className="space-y-3">
@@ -47,11 +51,22 @@ export function EventPage() {
         </EmptyState>
       ) : (
         <div className="rise-in">
-          <PhaseBadge phase={eventPhase(event)} />
-          <h1 className="mt-3 text-[1.75rem] leading-tight font-semibold tracking-[-0.03em]">
+          <PageBanner
+            description={`${formatEventDate(event)} · Joined ${JOINED.format(new Date(event.joined_at))}`}
+            eyebrow={
+              <span className="inline-flex rounded-full bg-black/30">
+                <PhaseBadge phase={eventPhase(event)} />
+              </span>
+            }
+            title={event.name}
+          />
+          <div className="md:hidden">
+            <PhaseBadge phase={eventPhase(event)} />
+          </div>
+          <h1 className="mt-3 text-[1.75rem] leading-tight font-semibold tracking-[-0.03em] md:hidden">
             {event.name}
           </h1>
-          <dl className="text-muted-foreground mt-3 space-y-1.5 text-sm">
+          <dl className="text-muted-foreground mt-3 space-y-1.5 text-sm md:hidden">
             <div className="flex items-center gap-2">
               <CalendarDays className="size-4" />
               <dt className="sr-only">Date</dt>
@@ -88,7 +103,7 @@ function EventPhotos({ eventId, eventName }: { eventId: string; eventName: strin
         ) : null}
       </div>
       {query.isPending ? (
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className={PHOTO_GRID}>
           {Array.from({ length: 6 }, (_, i) => (
             <Skeleton className="aspect-square rounded-lg" key={i} />
           ))}

@@ -9,6 +9,7 @@ import { Button, QueryError, Skeleton } from '../../components/ui'
 import { myEventsQuery } from '../events/api'
 import { countKinds, isKind, type PhotoKind } from './api'
 import { PhotoBrowser } from './PhotoBrowser'
+import { PHOTO_GRID } from './PhotoGrid'
 import { myPhotosQuery } from './queries'
 
 const TABS: { kind: PhotoKind; label: string }[] = [
@@ -47,8 +48,8 @@ export function GalleryPage() {
       />
       <div className="px-6 pb-6">
         {query.isPending ? (
-          <div className="grid grid-cols-3 gap-1.5">
-            {Array.from({ length: 9 }, (_, i) => (
+          <div className={PHOTO_GRID}>
+            {Array.from({ length: 12 }, (_, i) => (
               <Skeleton className="aspect-square rounded-lg" key={i} />
             ))}
           </div>
@@ -71,7 +72,7 @@ export function GalleryPage() {
           <div className="rise-in">
             <div
               aria-label="Filter photos"
-              className="bg-secondary/60 border-border mb-4 grid grid-cols-3 gap-1 rounded-xl border p-1"
+              className="bg-secondary/60 border-border mb-4 grid grid-cols-3 gap-1 rounded-xl border p-1 sm:max-w-sm"
               role="tablist"
             >
               {TABS.map((tab) => (

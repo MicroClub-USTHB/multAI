@@ -7,6 +7,9 @@ import { Button, QueryError, Skeleton } from '../../components/ui'
 import { myEventsQuery, splitEvents } from './api'
 import { EventTile } from './EventCards'
 
+const EVENT_GRID =
+  'grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3 lg:grid-cols-4 lg:gap-x-4 lg:gap-y-6 xl:grid-cols-5'
+
 /** Events tab (event_grid_screen.dart): every joined event as a grid. */
 export function EventsPage() {
   const events = useQuery(myEventsQuery())
@@ -21,7 +24,7 @@ export function EventsPage() {
       />
       <div className="px-6 pb-6">
         {events.isPending ? (
-          <div className="grid grid-cols-2 gap-3">
+          <div className={EVENT_GRID}>
             {[0, 1, 2, 3].map((i) => (
               <Skeleton className="aspect-[4/5]" key={i} />
             ))}
@@ -40,7 +43,7 @@ export function EventsPage() {
             Events you join appear here.
           </EmptyState>
         ) : (
-          <ul className="rise-in grid grid-cols-2 gap-x-3 gap-y-4">
+          <ul className={`rise-in ${EVENT_GRID}`}>
             {all.map((event) => (
               <li key={event.id}>
                 <EventTile event={event} />

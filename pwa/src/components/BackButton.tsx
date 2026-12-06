@@ -2,7 +2,7 @@ import { Link, useCanGoBack, useRouter } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 
 const CLASS =
-  'text-muted-foreground -ml-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium'
+  'text-muted-foreground hover:text-foreground hover:bg-accent -ml-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium transition-colors'
 
 /** Goes back to the previous screen, or to `fallback` when the page was opened directly. */
 export function BackButton({ fallback, label }: { fallback: '/' | '/events'; label: string }) {

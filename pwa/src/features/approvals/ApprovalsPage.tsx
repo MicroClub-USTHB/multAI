@@ -6,6 +6,7 @@ import { useState } from 'react'
 
 import type { Photo } from '../photos/api'
 
+import { PageBanner } from '../../components/AppShell'
 import { BackButton } from '../../components/BackButton'
 import { Dialog } from '../../components/Dialog'
 import { EmptyState } from '../../components/EmptyState'
@@ -22,6 +23,8 @@ import {
   decisionMessage,
   focusFirst,
 } from './api'
+
+const APPROVAL_GRID = 'grid gap-4 md:grid-cols-2 xl:grid-cols-3'
 
 /** The viewer works on photos; an approval only knows its photo id and date. */
 const asPhoto = (a: Approval): Photo => ({
@@ -46,22 +49,29 @@ export function ApprovalsPage() {
   const [done, setDone] = useState<null | string>(null)
   const [viewing, setViewing] = useState<Approval | null>(null)
   const items = focusFirst(pending.data ?? [], photoId)
+  const waitingText = pending.isSuccess
+    ? items.length
+      ? `${items.length} photo${items.length === 1 ? '' : 's'} waiting for you`
+      : 'Nothing waiting for you'
+    : null
 
   return (
     <div className="px-6 pb-6">
-      <BackButton fallback="/" label="Back" />
-      <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.03em]">
+      <div className="hidden pt-6 md:block">
+        <PageBanner
+          description={waitingText ?? 'Photos you appear in, waiting for your OK.'}
+          title="Photo approvals"
+        />
+      </div>
+      <div className="md:hidden">
+        <BackButton fallback="/" label="Back" />
+      </div>
+      <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.03em] md:hidden">
         Photo approvals
       </h1>
-      <p className="text-muted-foreground mt-1 text-sm">
-        {pending.isSuccess
-          ? items.length
-            ? `${items.length} photo${items.length === 1 ? '' : 's'} waiting for you`
-            : 'Nothing waiting for you'
-          : ' '}
-      </p>
+      <p className="text-muted-foreground mt-1 text-sm md:hidden">{waitingText ?? ' '}</p>
 
-      <div className="bg-secondary/50 border-border text-muted-foreground mt-5 flex gap-3 rounded-xl border p-3.5 text-[13px] leading-relaxed">
+      <div className="bg-secondary/50 border-border text-muted-foreground mt-5 flex gap-3 rounded-xl border p-3.5 text-[13px] leading-relaxed md:max-w-3xl">
         <Info className="text-lavender mt-0.5 size-4 shrink-0" />
         <p>
           Everyone in a photo must accept before it goes public. If anyone rejects it, it&apos;s
@@ -72,7 +82,7 @@ export function ApprovalsPage() {
       {done ? (
         <p
           aria-live="polite"
-          className="border-success/30 bg-success/10 text-success mt-4 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm"
+          className="border-success/30 bg-success/10 text-success mt-4 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm md:max-w-3xl"
           role="status"
         >
           <CheckCircle2 className="size-4 shrink-0" />
@@ -82,7 +92,9 @@ export function ApprovalsPage() {
 
       <section aria-label="Waiting for you" className="mt-5">
         {pending.isPending ? (
-          <Skeleton className="aspect-[4/5] rounded-2xl" />
+          <div className={APPROVAL_GRID}>
+            <Skeleton className="aspect-[4/5] rounded-2xl" />
+          </div>
         ) : pending.isError ? (
           <QueryError message={pending.error.message} onRetry={() => void pending.refetch()} />
         ) : items.length === 0 ? (
@@ -90,7 +102,7 @@ export function ApprovalsPage() {
             No photos are waiting for your approval. We&apos;ll notify you when there&apos;s one.
           </EmptyState>
         ) : (
-          <ul className="space-y-4">
+          <ul className={APPROVAL_GRID}>
             {items.map((approval) => (
               <li key={approval.id}>
                 <ApprovalCard
@@ -106,7 +118,7 @@ export function ApprovalsPage() {
       </section>
 
       {history.data?.length ? (
-        <section aria-labelledby="recent-decisions" className="mt-8">
+        <section aria-labelledby="recent-decisions" className="mt-8 md:max-w-3xl">
           <h2
             className="text-muted-foreground mb-3 flex items-center gap-2 text-xs font-semibold tracking-wider uppercase"
             id="recent-decisions"
@@ -251,7 +263,7 @@ function DecisionRow({ approval, onView }: { approval: Approval; onView: () => v
   const Icon = approved ? CheckCircle2 : XCircle
   return (
     <button
-      className="active:bg-accent flex w-full items-center gap-3 px-3.5 py-3 text-left"
+      className="hover:bg-accent active:bg-accent flex w-full items-center gap-3 px-3.5 py-3 text-left"
       onClick={onView}
       type="button"
     >

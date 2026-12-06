@@ -21,6 +21,9 @@
   --color-accent: var(--accent);
   --color-border: var(--border);
   --color-input: var(--input);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-border: var(--sidebar-border);
 }
 
 @theme {
@@ -58,6 +61,10 @@
   --accent: #181a5c;
   --border: rgb(249 250 255 / 0.1);
   --input: rgb(249 250 255 / 0.14);
+  /* The dashboard's dark sidebar: the frame around the inset page on wide screens. */
+  --sidebar: #00010f;
+  --sidebar-accent: rgb(249 250 255 / 0.08);
+  --sidebar-border: rgb(249 250 255 / 0.1);
   color-scheme: dark;
 }
 
@@ -89,11 +96,9 @@ body {
   overscroll-behavior: none;
 }
 
-/* The app is laid out for a phone; on wider screens it stays a centred column. */
+/* Phones get the bottom tab bar, tablets and desktops a sidebar (AppShell). */
 #root {
-  max-width: 480px;
   min-height: 100dvh;
-  margin: 0 auto;
   position: relative;
 }
 
