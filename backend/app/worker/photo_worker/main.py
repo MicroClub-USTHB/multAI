@@ -26,6 +26,7 @@ from app.service.face_embedding import (
     FaceImagePayload,
 )
 from app.service.face_match import SingleFaceMatchService
+from app.service.photo_variants import PhotoVariantService
 from app.service.user_notification import UserNotificationService
 from app.worker.photo_worker.schema.event import PhotoProcessEvent
 from app.worker.photo_worker.settings import settings as worker_settings
@@ -103,15 +104,21 @@ class PhotoWorker:
         *,
         face_service: FaceEmbeddingService,
         load_image: Callable[[str], Awaitable[FaceImagePayload]] | None = None,
+        variant_service: PhotoVariantService | None = None,
     ) -> AnalyzedPhoto | None:
-        """Download the photo and run face detection. Touches no database,
-        so run_worker calls it before opening a transaction: a pooled
-        connection is no longer held idle through seconds of inference."""
+        """Download the photo, run face detection and store its smaller
+        copies. Touches no database, so run_worker calls it before opening a
+        transaction: a pooled connection is no longer held idle through
+        seconds of inference."""
         event = cls._parse_event(data)
         if event is None:
             return None
         payload = await (load_image or cls._load_image)(event.image_ref)
         faces = await face_service.detect_faces(payload)
+        if variant_service is not None:
+            # Before persist: once matched, the photo shows up in galleries,
+            # which ask for the thumbnail.
+            await variant_service.store(event.photo_id, payload["bytes"])
         return AnalyzedPhoto(event=event, faces=faces)
 
     async def persist(self, analyzed: AnalyzedPhoto) -> None:
@@ -342,6 +349,7 @@ async def run_worker() -> None:
 
     # Load the embedding model once; it is a process-wide singleton.
     face_service = get_face_embedding_service()
+    variant_service = PhotoVariantService()
 
     async def handle(data: bytes) -> None:
         # Fresh connection and transaction per message. engine.begin() commits on
@@ -362,7 +370,9 @@ async def run_worker() -> None:
                 processing_job_querier=processing_job_queries.AsyncQuerier(conn),
             ):
                 return
-        analyzed = await PhotoWorker.analyze(data, face_service=face_service)
+        analyzed = await PhotoWorker.analyze(
+            data, face_service=face_service, variant_service=variant_service
+        )
         if analyzed is None:
             return
         async with engine.begin() as conn:
