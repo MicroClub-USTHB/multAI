@@ -679,3 +679,26 @@ async def test_list_requests_scope_all_permissions(
         )
     assert exc_info.value.status_code == 403
 
+
+
+@pytest.mark.asyncio
+async def test_deferred_events_wait_for_the_caller_to_commit(upload_requests_service):
+    with patch(
+        "app.service.upload_requests.NatsClient.js_publish", new_callable=AsyncMock
+    ) as publish:
+        upload_requests_service.defer_events()
+        await upload_requests_service._publish_photo_process_events(
+            [MagicMock(id=uuid.uuid4(), storage_key="k", event_id=uuid.uuid4())]
+        )
+        publish.assert_not_awaited()  # held: the photo is not committed yet
+
+        await upload_requests_service.publish_deferred_events()
+
+        publish.assert_awaited_once()
+        assert publish.await_args.args[0] == NatsSubjects.PHOTO_PROCESS
+
+        # Back to publishing straight away.
+        await upload_requests_service._publish_photo_process_events(
+            [MagicMock(id=uuid.uuid4(), storage_key="k", event_id=uuid.uuid4())]
+        )
+        assert publish.await_count == 2

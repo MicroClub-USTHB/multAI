@@ -46,11 +46,14 @@ async def _handle_message(data: bytes) -> None:
         if approver is None:
             logger.warning("Auto-approve skipped: staff user %s gone", event.requested_by)
             return
-        await container.upload_requests_service.approve_group(
-            group_id=event.group_id,
-            approved_by=approver,
-        )
+        # The approval creates the photos in one transaction and queues their
+        # analysis. The photo worker must find them when it reads the
+        # message, so the events only go out once that transaction commits.
+        service = container.upload_requests_service
+        service.defer_events()
+        await service.approve_group(group_id=event.group_id, approved_by=approver)
         await conn.commit()
+        await service.publish_deferred_events()
 
 
 async def main() -> None:
