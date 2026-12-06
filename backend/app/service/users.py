@@ -36,8 +36,15 @@ from db.generated import refresh_token as refresh_token_queries
 from app.core.logger import logger
 from app.service.face_embedding import FaceImagePayload, FaceEmbeddingService
 from app.schema.internal.mcid_member import McidMember
+from app.service.mcdi_roles import NO_EMAIL_DOMAIN
 from app.schema.internal.single_face_match import ClosestUserMatch
 from app.service.session import SessionService
+
+
+def mcid_placeholder_email(discord_id: str) -> str:
+    """The address an MCID account without an email is stored under. The
+    .invalid domain is reserved (RFC 2606): it can never receive mail."""
+    return f"mcid-{discord_id}@{NO_EMAIL_DOMAIN}"
 
 
 class AuthService:
@@ -200,11 +207,19 @@ class AuthService:
             return user, False
 
         if member.email is None:
-            logger.warning("mcid login: no_email")
-            raise AppException.bad_request(
-                "Your Micro Club account has no email address; "
-                "add one to your Discord account, or sign up with email"
+            # MCID's email is optional (Discord does not always share one).
+            # The account is then known by its Discord id only, stored under a
+            # placeholder address that can never receive mail; it cannot be
+            # linked to an account made with email and password.
+            user = await self.user_querier.create_user(
+                email=mcid_placeholder_email(member.discord_id),
+                hashed_password=None,
+                discord_id=member.discord_id,
             )
+            if user is None:
+                raise AppException.internal_error("Failed to save the member")
+            logger.info("mcid login: created without email user_id=%s", user.id)
+            return await self._name_from_mcid(user, member), True
 
         is_new_user = False
         user = await self.user_querier.get_user_by_email(email=member.email)
@@ -232,6 +247,10 @@ class AuthService:
             "mcid login: %s user_id=%s", "created" if is_new_user else "linked", user.id
         )
 
+        return await self._name_from_mcid(user, member), is_new_user
+
+    async def _name_from_mcid(self, user: User, member: McidMember) -> User:
+        """Gives a member without a display name the one MCID knows."""
         if member.name and not user.display_name:
             named = await self.user_querier.update_user(
                 email=user.email,
@@ -240,7 +259,7 @@ class AuthService:
                 id=user.id,
             )
             user = named or user
-        return user, is_new_user
+        return user
 
     async def mobile_register(
         self,

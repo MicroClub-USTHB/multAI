@@ -134,13 +134,31 @@ async def test_an_email_linked_to_another_member_is_refused(
     users.update_user_discord_id.assert_not_awaited()
 
 
-async def test_a_member_without_an_email_cannot_get_an_account(
+async def test_a_member_without_an_email_gets_an_account_by_discord_id(
     service: AuthService, users: AsyncMock
 ) -> None:
-    with pytest.raises(HTTPException) as exc:
-        await service.mcid_login(AsyncMock(), replace(MEMBER, email=None), DEVICE)
+    """MCID's email is optional: the account is then keyed by the Discord id,
+    under an address that can never receive mail, and linked to no other."""
+    await service.mcid_login(AsyncMock(), replace(MEMBER, email=None), DEVICE)
 
-    assert exc.value.status_code == 400
+    users.create_user.assert_awaited_once_with(
+        email="mcid-123456789012345678@mcid.invalid",
+        hashed_password=None,
+        discord_id="123456789012345678",
+    )
+    users.get_user_by_email.assert_not_awaited()
+
+
+async def test_a_member_without_an_email_is_found_again_by_discord_id(
+    service: AuthService, users: AsyncMock
+) -> None:
+    users.get_user_by_discord_id.return_value = _user(
+        email="mcid-123456789012345678@mcid.invalid",
+        discord_id="123456789012345678",
+    )
+
+    await service.mcid_login(AsyncMock(), replace(MEMBER, email=None), DEVICE)
+
     users.create_user.assert_not_awaited()
 
 

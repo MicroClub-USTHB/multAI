@@ -18,6 +18,7 @@ import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { Avatar } from '../features/account/Avatar'
 import { approvalsQuery } from '../features/approvals/api'
+import { displayEmail } from '../features/auth/mcid'
 import { useSession } from '../features/auth/session'
 import { myEventsQuery } from '../features/events/api'
 import { notificationsQuery, unreadCount } from '../features/notifications/api'
@@ -291,7 +292,7 @@ function NavUser({ wide }: { wide: boolean }) {
         <Avatar className="size-8 shrink-0 text-xs" user={me} />
         <span className={clsx('hidden min-w-0 flex-1 leading-tight', wide && 'lg:grid')}>
           <span className="truncate font-medium">{me?.name || 'Your account'}</span>
-          <span className="text-muted-foreground truncate text-xs">{me?.email}</span>
+          <span className="text-muted-foreground truncate text-xs">{displayEmail(me?.email)}</span>
         </span>
         <ChevronsUpDown className={clsx('hidden size-4 shrink-0', wide && 'lg:block')} />
       </button>
@@ -308,7 +309,9 @@ function NavUser({ wide }: { wide: boolean }) {
             <Avatar className="size-8 shrink-0 text-xs" user={me} />
             <div className="grid min-w-0 text-sm leading-tight">
               <span className="truncate font-medium">{me?.name || 'Your account'}</span>
-              <span className="text-muted-foreground truncate text-xs">{me?.email}</span>
+              <span className="text-muted-foreground truncate text-xs">
+                {displayEmail(me?.email)}
+              </span>
             </div>
           </div>
           <div className="bg-border -mx-1 my-1 h-px" />

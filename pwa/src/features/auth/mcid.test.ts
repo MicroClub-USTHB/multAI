@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { mcidErrorMessage, mcidLoginUrl } from './mcid'
+import { displayEmail, mcidErrorMessage, mcidLoginUrl } from './mcid'
 
 describe('mcidLoginUrl', () => {
   beforeEach(() => localStorage.clear())
@@ -35,5 +35,13 @@ describe('mcidErrorMessage', () => {
   it('says nothing when there was no error', () => {
     expect(mcidErrorMessage(undefined)).toBeNull()
     expect(mcidErrorMessage('')).toBeNull()
+  })
+})
+
+describe('displayEmail', () => {
+  it('shows a real email and hides the MCID placeholder', () => {
+    expect(displayEmail('sara@example.com')).toBe('sara@example.com')
+    expect(displayEmail('mcid-123@mcid.invalid')).toBe('Signed in with MCID')
+    expect(displayEmail(null)).toBe('')
   })
 })
