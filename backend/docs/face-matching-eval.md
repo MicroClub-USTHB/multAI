@@ -13,14 +13,14 @@ The protocol, repeated over `--seeds` random splits:
 1. Identities with at least K+1 images can be enrolled. Each is enrolled from K images (K defaults to `MIN_ENROLL_IMAGES` = 3), and its other images are probes.
 2. For each gallery size N, N enrollable identities are sampled as the enrolled members.
 3. **Mated probes** are the probe images of those N members. **Non-mated probes** (strangers) are every image of the other identities: identities with fewer than K+1 images, and enrollable identities not sampled into this gallery.
-4. Every probe is searched against the gallery by exact cosine distance (pgvector `<=>`, `1 − a·b/(|a||b|)`) and matches when the distance is ≤ the threshold. The harness searches exactly. Production has an HNSW index on `users.face_embedding` (migration `9ec59aeb192b`), which is approximate: with a few hundred members it likely returns the same nearest member (not measured), but with larger galleries it can miss it, which the harness doesn't model.
+4. Every probe is searched against the gallery by exact cosine distance (pgvector `<=>`, `1 − a·b/(|a||b|)`) and matches when the distance is ≤ the threshold. The harness searches exactly. Production has an HNSW (approximate) index on `users.face_embedding` (migration `9ec59aeb192b`). Since matching is limited to an event's participants, Postgres likely filters by participants and compares them exactly, but this isn't measured.
 
 ### It runs the production code
 
 - Probes go through `FaceEmbeddingService.detect_faces`, the method the photo worker calls. Production's own `FaceEmbedding` settings (model `buffalo_l`, detector 640×640) apply unless you override `--providers`.
 - The service's insightface model is wrapped in a recorder, so the harness also keeps the raw faces (bbox, `det_score`, embedding, in the model's order). The enrollment variants need them.
 - **Parity check:** before computing any metric, the harness re-enrolls `--parity-samples` identities through the real `compute_average_embedding` and checks that its own `current` strategy gives the same vector (it also checks that both reject the same enrollments). If they differ, the run aborts.
-- Results are cached per image (sha256 of the bytes + model + detector size + a hash of the production decode/detect code, so editing that code forces re-extraction), so re-runs and threshold sweeps don't run the model again.
+- Results are cached per image (sha256 of the bytes + model + detector size + a hash of `app/service/face_embedding.py`, so editing it forces re-extraction), so re-runs and threshold sweeps don't run the model again.
 
 ### Probe face selection
 
@@ -43,7 +43,7 @@ Every strategy refuses an enrollment the way the API does (HTTP 400), when any e
 
 ### Search scope (all members vs. event participants)
 
-Production searches every enrolled member. Searching only an event's participants gives a smaller gallery. Both cases are covered by `--gallery-sizes`: pass the real member count and a typical participant count. Read both from the database (read-only):
+Production searches only the members who joined the photo's event (MicroClub-USTHB/multAI#129), so the gallery is an event's participant count, not every enrolled member. Pass typical participant counts to `--gallery-sizes` (and the member count for the worst case). Read both from the database (read-only):
 
 ```sql
 SELECT count(*) FROM users WHERE face_embedding IS NOT NULL AND deleted_at IS NULL;
@@ -136,6 +136,8 @@ Then run the main command with `--data <root> --labels <root>/labels.csv`. If th
 | `det_gallery_*.png`, `rates_vs_threshold_<strategy>.png`, `distances_<strategy>_gallery_*.png` | DET curves for every strategy at each gallery size; error rates against threshold and distance histograms for the production strategy |
 
 ## Results
+
+> **These results predate two production changes and need a re-run.** They were measured with images passed to InsightFace in RGB order; production now passes BGR, as the models expect (MicroClub-USTHB/multAI#127). Matching is also now limited to event participants (#129). The cache key includes the production code, so the next run re-extracts everything.
 
 ### LFW, partial run (2026-11-30)
 

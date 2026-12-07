@@ -1,10 +1,10 @@
 """Open-set 1:N search and its metrics. Pure numpy, no model, no database.
 
 Distance is cosine distance ``1 - a.b / (|a||b|)``, the same as pgvector's
-``<=>`` used by ``FindClosestUserByEmbedding`` / ``InsertPhotoFaceWithApproval``.
+``<=>`` used by ``FindClosestParticipantByEmbedding`` / ``InsertPhotoFaceWithApproval``.
 Search here is exact. Production has an HNSW (approximate) index on
-``users.face_embedding``; with small galleries it returns the same nearest
-member, with large ones it may not.
+``users.face_embedding`` but searches only an event's participants, which
+Postgres likely compares exactly (not measured).
 
 Glossary (also written into every report):
 

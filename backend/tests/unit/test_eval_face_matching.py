@@ -189,11 +189,11 @@ class _FakeAnalysis:
         pass
 
     def get(self, img: np.ndarray) -> list[SimpleNamespace]:
-        colour = img.reshape(-1, 3).mean(axis=0)
+        colour = img.reshape(-1, 3).mean(axis=0)  # BGR, as production passes it
         if colour.sum() < 1:  # black image = no face
             return []
         # identity from the red channel, per-photo noise from the green one
-        base = np.random.default_rng(int(colour[0])).normal(size=16)
+        base = np.random.default_rng(int(colour[2])).normal(size=16)
         noise = np.random.default_rng(1000 + int(colour[1])).normal(size=16)
         emb = (base + 0.2 * noise).astype(np.float32)
         h, w = img.shape[:2]

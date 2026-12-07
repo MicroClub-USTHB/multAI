@@ -4,8 +4,8 @@ Probes go through ``FaceEmbeddingService.detect_faces`` (what the photo worker
 calls). The service's model is wrapped in a recorder so the raw insightface
 faces (bbox, det_score, embedding, in the order the model returns them) are
 kept too: the enrollment variants need them. Results are cached per image
-(sha256 of the bytes + model name + detector size + the source of the
-production decode/detect code), so threshold sweeps and re-runs never touch
+(sha256 of the bytes + model name + detector size + the source of
+``app.service.face_embedding``), so threshold sweeps and re-runs never touch
 the model again, and a change to production preprocessing invalidates it.
 
 ``parity_check`` then calls the real ``compute_average_embedding`` on a sample
@@ -26,6 +26,7 @@ from typing import Any
 import numpy as np
 
 from fastapi import HTTPException  # what AppException.bad_request() raises
+from app.service import face_embedding as face_embedding_module
 from app.service.face_embedding import (
     FaceEmbedding,
     FaceEmbeddingService,
@@ -38,18 +39,13 @@ CACHE_VERSION = 1
 
 
 def _code_fingerprint() -> str:
-    """Hash of the production code that turns image bytes into faces.
+    """Hash of the production module that turns image bytes into faces.
 
-    Part of the cache key, so editing decoding or preprocessing (for example
-    the BGR->RGB conversion) can't silently reuse stale embeddings.
+    Part of the cache key, so a change to decoding, preprocessing or model
+    setup in ``app.service.face_embedding`` (for example the BGR/RGB input
+    order) can't silently reuse stale embeddings.
     """
-    src = "".join(
-        inspect.getsource(fn)
-        for fn in (
-            FaceEmbeddingService.detect_faces,
-            FaceEmbeddingService._decode_image,
-        )
-    )
+    src = inspect.getsource(face_embedding_module)
     return hashlib.sha256(src.encode()).hexdigest()[:12]
 
 
