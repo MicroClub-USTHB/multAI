@@ -158,6 +158,27 @@ def test_probe_face_selection_uses_label_then_centre() -> None:
     assert select_probe_face(missing, f) is None
 
 
+def test_event_probe_with_several_faces_needs_a_bbox() -> None:
+    from eval.face_matching.dataset import LabelledImage
+
+    two = _faces([[1, 0], [0, 1]], [[0, 0, 20, 20], [40, 40, 60, 60]], [0.9, 0.9])
+    probe = LabelledImage(Path("x"), "x", "id", role="probe")
+    with pytest.raises(ValueError, match="no bbox"):
+        select_probe_face(probe, two)
+    one = _faces([[1, 0]], [[40, 40, 60, 60]], [0.9])
+    assert select_probe_face(probe, one) == 0  # a single face is unambiguous
+
+
+def test_photo_stats_use_the_configured_production_size() -> None:
+    from app.core.config import settings
+    from eval.face_matching.photos import det_sizes, production_det_size
+
+    assert production_det_size() == settings.FACE_EMBEDDING_DET_WIDTH
+    assert det_sizes("1280,640", 640) == [640, 1280]
+    assert det_sizes("1280", 640) == [640, 1280]
+    assert det_sizes("640,640,1280", 640) == [640, 1280]
+
+
 # -- dataset + extraction with a fake model ---------------------------------
 
 

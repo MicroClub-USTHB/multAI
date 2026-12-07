@@ -26,9 +26,19 @@ def _iou(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def select_probe_face(image: LabelledImage, faces: ImageFaces) -> int | None:
-    """Index of the labelled person's face, or None if it wasn't detected."""
+    """Index of the labelled person's face, or None if it wasn't detected.
+
+    Without a box the face nearest the centre is used, which only suits centred
+    crops (LFW). An event photo (``role=probe``) with several faces must carry a
+    box: guessing would score the wrong person and corrupt FPIR/misID.
+    """
     if faces.error or faces.n_faces == 0:
         return None
+    if image.bbox is None and image.role == "probe" and faces.n_faces > 1:
+        raise ValueError(
+            f"{image.rel}: probe photo has {faces.n_faces} faces but no bbox in "
+            "labels.csv; add x1,y1,x2,y2 for the labelled person"
+        )
     if image.bbox is not None:
         iou = _iou(faces.bboxes, np.asarray(image.bbox, np.float32))
         best = int(np.argmax(iou))

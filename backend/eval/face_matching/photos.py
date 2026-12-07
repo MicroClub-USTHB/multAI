@@ -23,6 +23,8 @@ from pathlib import Path
 
 import numpy as np
 
+from app.core.config import settings
+
 from .dataset import IMAGE_EXTENSIONS, LabelledImage
 from .extract import Extractor, ImageFaces, run
 
@@ -76,18 +78,37 @@ def _pct(x: np.ndarray, q: list[float]) -> list[float]:
     return [float(v) for v in np.percentile(x, q)] if x.size else []
 
 
+def production_det_size() -> int:
+    """The detector size the app runs with (``FACE_EMBEDDING_DET_WIDTH/HEIGHT``)."""
+    w, h = settings.FACE_EMBEDDING_DET_WIDTH, settings.FACE_EMBEDDING_DET_HEIGHT
+    if w != h:
+        raise SystemExit(f"non-square production detector size {w}x{h} not supported")
+    return int(w)
+
+
+def det_sizes(arg: str, prod: int) -> list[int]:
+    """Production size first, then the other requested sizes, no duplicates."""
+    others = [int(x) for x in arg.split(",") if x.strip()]
+    return [prod] + [d for d in dict.fromkeys(others) if d != prod]
+
+
 def cmd_stats(args: argparse.Namespace) -> int:  # noqa: C901
     images = _images(args.data)
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     providers = args.providers.split(",") if args.providers else None
-    dets = [int(x) for x in args.det_sizes.split(",")]
+    prod = production_det_size()
+    dets = det_sizes(args.det_sizes, prod)
     per_det: dict[int, dict[str, ImageFaces]] = {}
     for det in dets:
         _, per_det[det] = _extract(images, args.cache_dir.resolve(), det, providers)
 
-    prod = dets[0]
-    summary: dict = {"photos": len(images), "det_sizes": dets, "per_det_size": {}}
+    summary: dict = {
+        "photos": len(images),
+        "det_sizes": dets,
+        "production_det_size": prod,
+        "per_det_size": {},
+    }
     for det in dets:
         faces = per_det[det]
         counts = np.array([f.n_faces for f in faces.values()])
@@ -194,7 +215,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument(
         "--det-sizes",
         default="640,1280",
-        help="first = production size; others are compared against it",
+        help="detector sizes to run; the production size (FACE_EMBEDDING_DET_WIDTH) "
+        "is always included and the others are compared against it",
     )
     return cmd_stats(p.parse_args(argv))
 

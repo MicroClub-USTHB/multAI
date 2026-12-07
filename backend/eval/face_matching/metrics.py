@@ -2,8 +2,9 @@
 
 Distance is cosine distance ``1 - a.b / (|a||b|)``, the same as pgvector's
 ``<=>`` used by ``FindClosestUserByEmbedding`` / ``InsertPhotoFaceWithApproval``.
-pgvector does exact search today (no ANN index on ``face_embedding``), so the
-nearest member found here is the one production finds.
+Search here is exact. Production has an HNSW (approximate) index on
+``users.face_embedding``; with small galleries it returns the same nearest
+member, with large ones it may not.
 
 Glossary (also written into every report):
 

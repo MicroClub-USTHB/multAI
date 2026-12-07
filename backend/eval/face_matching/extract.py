@@ -4,8 +4,9 @@ Probes go through ``FaceEmbeddingService.detect_faces`` (what the photo worker
 calls). The service's model is wrapped in a recorder so the raw insightface
 faces (bbox, det_score, embedding, in the order the model returns them) are
 kept too: the enrollment variants need them. Results are cached per image
-(sha256 of the bytes + model name + detector size), so threshold sweeps and
-re-runs never touch the model again.
+(sha256 of the bytes + model name + detector size + the source of the
+production decode/detect code), so threshold sweeps and re-runs never touch
+the model again, and a change to production preprocessing invalidates it.
 
 ``parity_check`` then calls the real ``compute_average_embedding`` on a sample
 of identities and asserts the cached ``current`` strategy reproduces it, so
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +35,22 @@ from app.service.face_embedding import (
 from .dataset import LabelledImage
 
 CACHE_VERSION = 1
+
+
+def _code_fingerprint() -> str:
+    """Hash of the production code that turns image bytes into faces.
+
+    Part of the cache key, so editing decoding or preprocessing (for example
+    the BGR->RGB conversion) can't silently reuse stale embeddings.
+    """
+    src = "".join(
+        inspect.getsource(fn)
+        for fn in (
+            FaceEmbeddingService.detect_faces,
+            FaceEmbeddingService._decode_image,
+        )
+    )
+    return hashlib.sha256(src.encode()).hexdigest()[:12]
 
 
 @dataclass(frozen=True)
@@ -106,7 +124,8 @@ class Extractor:
         self.providers_used = list(probe.providers)
         self._key_suffix = (
             f"v{CACHE_VERSION}|{self.model_name}|"
-            f"{self.det_size_used[0]}x{self.det_size_used[1]}"
+            f"{self.det_size_used[0]}x{self.det_size_used[1]}|"
+            f"{_code_fingerprint()}"
         )
         self._mem: dict[str, ImageFaces] = {}
         self.model_calls = 0

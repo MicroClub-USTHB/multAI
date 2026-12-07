@@ -7,7 +7,7 @@ symlinked into it.
 Optional ``labels.csv`` (``path,identity,x1,y1,x2,y2[,role]``, path relative
 to root) says which face in a multi-face photo is the labelled person. Without
 a box the face nearest the image centre is used (public datasets are centred
-crops). ``role`` is ``enroll`` (a selfie, used to build the template, like the
+crops); a ``probe`` photo with several faces and no box is an error. ``role`` is ``enroll`` (a selfie, used to build the template, like the
 app's enrollment) or ``probe`` (an event photo, searched). When an identity has
 roles, they replace the random K-image split for that identity.
 """

@@ -7,3 +7,8 @@ data/
 *.csv
 *.json
 report.md
+# Hand-written templates and test fixtures may be committed.
+!*.template.csv
+!*.template.json
+!fixtures/
+!fixtures/**
