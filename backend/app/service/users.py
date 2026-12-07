@@ -35,8 +35,16 @@ from db.generated.models import User, UserDevice, RefreshToken
 from db.generated import refresh_token as refresh_token_queries
 from app.core.logger import logger
 from app.service.face_embedding import FaceImagePayload, FaceEmbeddingService
+from app.schema.internal.mcid_member import McidMember
+from app.service.mcdi_roles import NO_EMAIL_DOMAIN
 from app.schema.internal.single_face_match import ClosestUserMatch
 from app.service.session import SessionService
+
+
+def mcid_placeholder_email(discord_id: str) -> str:
+    """The address an MCID account without an email is stored under. The
+    .invalid domain is reserved (RFC 2606): it can never receive mail."""
+    return f"mcid-{discord_id}@{NO_EMAIL_DOMAIN}"
 
 
 class AuthService:
@@ -155,6 +163,104 @@ class AuthService:
             is_new_user=False,
         )
 
+    async def mcid_login(
+        self,
+        redis: RedisClient,
+        member: McidMember,
+        device: Any,
+    ) -> MobileAuthResponse:
+        """Sign a Micro Club member in with their MCID identity: no password,
+        no OTP, MCID already checked who they are."""
+        if not member.is_club_member:
+            logger.warning("mcid login: not_a_club_member")
+            raise AppException.forbidden("MCID sign-in is for Micro Club members")
+
+        try:
+            user, is_new_user = await self._find_or_create_mcid_user(member)
+        except SQLAlchemyError as exc:
+            logger.error("mcid login: could not save the member: %s", exc)
+            raise DBException.handle(exc)
+
+        locked_user = await self.user_querier.get_user_by_id_for_update(id=user.id)
+        if locked_user is None:
+            raise AppException.unauthorized("User not found")
+        if locked_user.blocked:
+            logger.warning("mcid login: user_blocked user_id=%s", locked_user.id)
+            raise AppException.forbidden("User is blocked")
+
+        logger.info("mcid login success user_id=%s", locked_user.id)
+        return await self._create_mobile_session(
+            redis=redis,
+            user=locked_user,
+            req=device,
+            is_new_user=is_new_user,
+        )
+
+    async def _find_or_create_mcid_user(self, member: McidMember) -> tuple[User, bool]:
+        """The member's account, and whether it was just created. Found by
+        Discord id, then by email (an account made with email and password is
+        the same person, so it is linked to the Discord id), or created."""
+        user = await self.user_querier.get_user_by_discord_id(
+            discord_id=member.discord_id
+        )
+        if user is not None:
+            return user, False
+
+        if member.email is None:
+            # MCID's email is optional (Discord does not always share one).
+            # The account is then known by its Discord id only, stored under a
+            # placeholder address that can never receive mail; it cannot be
+            # linked to an account made with email and password.
+            user = await self.user_querier.create_user(
+                email=mcid_placeholder_email(member.discord_id),
+                hashed_password=None,
+                discord_id=member.discord_id,
+            )
+            if user is None:
+                raise AppException.internal_error("Failed to save the member")
+            logger.info("mcid login: created without email user_id=%s", user.id)
+            return await self._name_from_mcid(user, member), True
+
+        is_new_user = False
+        user = await self.user_querier.get_user_by_email(email=member.email)
+        if user is not None:
+            if user.discord_id and user.discord_id != member.discord_id:
+                logger.warning(
+                    "mcid login: email_linked_to_other_member user_id=%s", user.id
+                )
+                raise AppException.conflict(
+                    "This email is already linked to another Micro Club account"
+                )
+            user = await self.user_querier.update_user_discord_id(
+                discord_id=member.discord_id, id=user.id
+            )
+        else:
+            user = await self.user_querier.create_user(
+                email=member.email,
+                hashed_password=None,
+                discord_id=member.discord_id,
+            )
+            is_new_user = True
+        if user is None:
+            raise AppException.internal_error("Failed to save the member")
+        logger.info(
+            "mcid login: %s user_id=%s", "created" if is_new_user else "linked", user.id
+        )
+
+        return await self._name_from_mcid(user, member), is_new_user
+
+    async def _name_from_mcid(self, user: User, member: McidMember) -> User:
+        """Gives a member without a display name the one MCID knows."""
+        if member.name and not user.display_name:
+            named = await self.user_querier.update_user(
+                email=user.email,
+                display_name=member.name,
+                blocked=user.blocked,
+                id=user.id,
+            )
+            user = named or user
+        return user
+
     async def mobile_register(
         self,
         redis: RedisClient,
@@ -208,22 +314,36 @@ class AuthService:
         # Save in Redis for 10 minutes (600 seconds)
         await redis.set(pending_key, json.dumps(pending_data), expire=600)
 
-        if settings.environment == "dev":
-            otp = settings.DEV_OTP_BYPASS_CODE
-            await redis.set(f"otp:{req.email}", otp, expire=600)
-            logger.info("dev OTP bypass active, otp=%s email=%s", otp, req.email)
-        else:
-            otp = "".join(secrets.choice("0123456789") for _ in range(6))
-            await redis.set(f"otp:{req.email}", otp, expire=600)
-            # Send to NATS
-            await NatsClient.js_publish(
-                "email.send_otp",
-                json.dumps({"email": req.email, "otp": otp}).encode("utf-8"),
-            )
+        await self._issue_register_otp(redis, req.email)
 
         logger.info("register success, OTP sent")
         return RegisterPendingResponse(
             message="OTP sent to email", status="pending_verification", email=req.email
+        )
+
+    @staticmethod
+    def _fixed_register_otp() -> str | None:
+        """The code every registration gets instead of a random one, if any:
+        OTP_FIXED_CODE (any environment), else DEV_OTP_BYPASS_CODE in dev."""
+        if settings.OTP_FIXED_CODE:
+            return settings.OTP_FIXED_CODE
+        if settings.environment == "dev":
+            return settings.DEV_OTP_BYPASS_CODE
+        return None
+
+    async def _issue_register_otp(self, redis: RedisClient, email: str) -> None:
+        """Store a registration OTP for 10 minutes and email it, unless a fixed
+        code is configured (then nothing is sent)."""
+        fixed = self._fixed_register_otp()
+        if fixed is not None:
+            await redis.set(f"otp:{email}", fixed, expire=600)
+            logger.warning("fixed registration OTP in use, no email sent to %s", email)
+            return
+        otp = "".join(secrets.choice("0123456789") for _ in range(6))
+        await redis.set(f"otp:{email}", otp, expire=600)
+        await NatsClient.js_publish(
+            "email.send_otp",
+            json.dumps({"email": email, "otp": otp}).encode("utf-8"),
         )
 
     async def mobile_register_resend_otp(
@@ -255,19 +375,8 @@ class AuthService:
         if not raw_data:
             raise AppException.not_found("No pending registration found for this email")
 
-        if settings.environment == "dev":
-            otp = settings.DEV_OTP_BYPASS_CODE
-            await redis.set(f"otp:{email}", otp, expire=600)
-            logger.info("dev OTP bypass active, otp=%s email=%s", otp, email)
-        else:
-            otp = "".join(secrets.choice("0123456789") for _ in range(6))
-            # Regenerate OTP with 10 mins TTL, without touching the pending_user TTL
-            await redis.set(f"otp:{email}", otp, expire=600)
-            # Send to NATS
-            await NatsClient.js_publish(
-                "email.send_otp",
-                json.dumps({"email": email, "otp": otp}).encode("utf-8"),
-            )
+        # New OTP with a 10 min TTL, without touching the pending_user TTL.
+        await self._issue_register_otp(redis, email)
 
         logger.info("resend_otp success, new OTP sent to %s", email)
         return RegisterPendingResponse(
@@ -518,13 +627,17 @@ class AuthService:
         self,
         user_id: uuid.UUID,
         image_payloads: AsyncIterable[FaceImagePayload],
+        *,
+        replace: bool = False,
     ) -> User:
+        """Sets the member's face from their photos. With replace, a face they
+        already have is replaced (retaking it); without, that is refused."""
         logger.info("Generating face embeddings for user %s", user_id)
 
         existing = await self.user_querier.get_user_by_id(id=user_id)
         if not existing:
             raise AppException.not_found("User not found")
-        if existing.face_embedding is not None:
+        if existing.face_embedding is not None and not replace:
             raise AppException.conflict(
                 "User already has an active face enrollment. "
                 "Delete the existing enrollment before re-enrolling."
@@ -538,7 +651,7 @@ class AuthService:
         locked_existing = await self.user_querier.get_user_by_id_for_update(id=user_id)
         if not locked_existing:
             raise AppException.not_found("User not found")
-        if locked_existing.face_embedding is not None:
+        if locked_existing.face_embedding is not None and not replace:
             raise AppException.conflict(
                 "User already has an active face enrollment. "
                 "Delete the existing enrollment before re-enrolling."
@@ -753,10 +866,12 @@ class AuthService:
             raise DBException.handle(exc)
 
     async def find_closest_user(
-        self, *, embedding_literal: str
+        self, *, embedding_literal: str, photo_id: uuid.UUID
     ) -> ClosestUserMatch | None:
-        row = await self.user_querier.find_closest_user_by_embedding(
-            dollar_1=embedding_literal,
+        """The closest enrolled member among those who joined the photo's event."""
+        row = await self.user_querier.find_closest_participant_by_embedding(
+            embedding=embedding_literal,
+            photo_id=photo_id,
         )
         if row is None or row.distance is None:
             return None

@@ -21,7 +21,17 @@ LEFT JOIN face_matches fm ON fm.photo_face_id = pf.id AND fm.user_id = :p1
 LEFT JOIN photo_approvals pa ON pa.photo_id = p.id AND pa.user_id = :p1
 WHERE p.event_id = :p2
   AND p.status = 'approved'
-  AND (p.visibility = 'public' OR fm.user_id = :p1 OR pa.user_id = :p1)
+  AND (
+    fm.user_id = :p1
+    OR pa.user_id = :p1
+    OR (
+      NOT EXISTS (SELECT 1 FROM photo_faces nf WHERE nf.photo_id = p.id)
+      AND EXISTS (
+        SELECT 1 FROM event_participants ep
+        WHERE ep.event_id = p.event_id AND ep.user_id = :p1
+      )
+    )
+  )
 """
 
 
@@ -70,7 +80,13 @@ FROM photos p
 WHERE p.event_id = :p2
 AND p.status = 'approved'
 AND (
-  p.visibility = 'public'
+  (
+    NOT EXISTS (SELECT 1 FROM photo_faces nf WHERE nf.photo_id = p.id)
+    AND EXISTS (
+      SELECT 1 FROM event_participants ep
+      WHERE ep.event_id = p.event_id AND ep.user_id = :p1
+    )
+  )
   OR EXISTS (
     SELECT 1 FROM photo_faces pf
     JOIN face_matches fm ON fm.photo_face_id = pf.id
@@ -245,6 +261,19 @@ UPDATE photos
 SET visibility = :p2
 WHERE id = :p1
 RETURNING id, event_id, uploaded_by, storage_key, taken_at, day_number, visibility, status, created_at, drive_file_id, drive_synced_at, source, storage_cleaned_at
+"""
+
+
+IS_EVENT_PHOTO_FOR_MEMBER = """-- name: is_event_photo_for_member \\:one
+SELECT EXISTS (
+    SELECT 1
+    FROM photos p
+    JOIN event_participants ep
+      ON ep.event_id = p.event_id AND ep.user_id = :p1
+    WHERE p.id = :p2
+      AND p.status = 'approved'
+      AND NOT EXISTS (SELECT 1 FROM photo_faces pf WHERE pf.photo_id = p.id)
+)
 """
 
 
@@ -487,3 +516,9 @@ class AsyncQuerier:
             source=row[11],
             storage_cleaned_at=row[12],
         )
+
+    async def is_event_photo_for_member(self, *, user_id: uuid.UUID, photo_id: uuid.UUID) -> Optional[bool]:
+        row = (await self._conn.execute(sqlalchemy.text(IS_EVENT_PHOTO_FOR_MEMBER), {"p1": user_id, "p2": photo_id})).first()
+        if row is None:
+            return None
+        return row[0]

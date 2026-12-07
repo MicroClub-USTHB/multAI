@@ -6,6 +6,7 @@ from app.core.constant import AuditEventType
 from app.core.exceptions import AppException
 from app.core.logger import logger
 from app.service.audit import AuditService
+from app.service.photo_variants import PhotoVariantService
 from app.service.staged_upload_storage import StagedUploadStorageService
 from db.generated import photo_approvals as photo_approval_queries
 from db.generated import photos as photo_queries
@@ -19,11 +20,13 @@ class PhotoApprovalService:
         photo_querier: photo_queries.AsyncQuerier,
         storage_service: StagedUploadStorageService,
         audit_service: AuditService | None = None,
+        variant_service: PhotoVariantService | None = None,
     ) -> None:
         self._approval_querier = photo_approval_querier
         self._photo_querier = photo_querier
         self._storage_service = storage_service
         self._audit_service = audit_service
+        self._variant_service = variant_service or PhotoVariantService()
 
     async def decide(
         self,
@@ -92,3 +95,4 @@ class PhotoApprovalService:
             logger.info("Deleted storage for rejected photo %s", photo_id)
         except Exception as exc:
             logger.warning("Failed to delete storage for photo %s: %s", photo_id, exc)
+        await self._variant_service.delete(photo_id)

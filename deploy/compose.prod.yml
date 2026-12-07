@@ -11,7 +11,8 @@
 #             it (API: MCDI + Google OAuth; email/notification/drive/upload
 #             workers: email API, FCM, Google Drive). A host port can only be
 #             published from a non-internal network, so the API and web are here too.
-# Published ports, all on 127.0.0.1 only: 18000 (API), 13000 (web), 19000 (MinIO S3 API).
+# Published ports, all on 127.0.0.1 only: 18000 (API), 13000 (web), 13300 (member PWA),
+# 19000 (MinIO S3 API).
 # Host Caddy fronts them
 # (deploy/multai.caddy) and HR-Events reaches /internal/events through the
 # host loopback (http://host.docker.internal:18000), never through Caddy.
@@ -272,6 +273,39 @@ services:
     depends_on:
       api: {condition: service_healthy}
 
+  # The member PWA (pwa/): static files only, served by an unprivileged nginx. Caddy
+  # serves it under https://<MULTAI_HOST>/app/ (multai.caddy), next to the staff app and
+  # the API; it talks to no container. Remove this service and the /app routes in
+  # multai.caddy once the store apps replace it. 14000 is taken by hr-events on this server.
+  pwa:
+    image: ghcr.io/microclub-usthb/multai-pwa:${MULTAI_PWA_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:13300:8080"
+    networks: [egress]
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.25
+    pids_limit: 32
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
   # ---- workers (same image, one process each) ------------------------------
   # Staging ran 6 of the 9 workers; `make run-workers` (the source of truth)
   # runs all 9. event-lifecycle, upload-reconciler and drive-sync are added
@@ -299,6 +333,12 @@ services:
     <<: *worker
     networks: [backend, egress]
     command: ["python", "-m", "app.worker.upload_group_worker.main"]
+    # Container() builds the face-embedding service, so this worker loads
+    # buffalo_l like the photo worker (192m made it crash-loop).
+    cpus: 1.0
+    mem_limit: 1152m
+    volumes:
+      - insightface_models:/home/app/.insightface
     depends_on:
       postgres: {condition: service_healthy}
       nats: {condition: service_healthy}

@@ -12,6 +12,7 @@ import { UploadDropzone } from '@/features/multi/media-upload/components/upload-
 import { UploadList } from '@/features/multi/media-upload/components/upload-list'
 import { UploadSummary } from '@/features/multi/media-upload/components/upload-summary'
 import { useBulkUpload } from '@/features/multi/media-upload/hooks'
+import { EventProcessing } from '@/features/multi/processing/components/event-processing'
 import { Button, Skeleton } from '@/shared/ui'
 
 export const Route = createFileRoute('/multi/events_/$eventId')({
@@ -66,6 +67,8 @@ function RouteComponent() {
         <ArrowLeft className="size-4" />
         All events
       </Link>
+
+      <EventProcessing eventId={eventId} />
 
       <section className="space-y-3">
         <h2 className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">

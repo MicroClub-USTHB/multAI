@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from enum import Enum
 
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -23,6 +26,7 @@ from app.service.face_embedding import (
     FaceImagePayload,
 )
 from app.service.face_match import SingleFaceMatchService
+from app.service.photo_variants import PhotoVariantService
 from app.service.user_notification import UserNotificationService
 from app.worker.photo_worker.schema.event import PhotoProcessEvent
 from app.worker.photo_worker.settings import settings as worker_settings
@@ -37,6 +41,19 @@ class PhotoApprovalDecision(str, Enum):
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
+
+
+class PhotoNotFound(Exception):
+    """The photo of a message is not visible (yet): retry the message."""
+
+    def __init__(self, photo_id: uuid.UUID) -> None:
+        super().__init__(f"Photo {photo_id} not found (not committed yet, or deleted)")
+
+
+@dataclass(frozen=True)
+class AnalyzedPhoto:
+    event: PhotoProcessEvent
+    faces: list[DetectedFace]
 
 
 class PhotoWorker:
@@ -59,20 +76,68 @@ class PhotoWorker:
         self._pj_querier = processing_job_querier
 
     async def handle_message(self, data: bytes) -> None:
-        event = self._parse_event(data)
-        if event is None:
-            return
+        analyzed = await self.analyze(
+            data, face_service=self._face_service, load_image=self._load_image
+        )
+        if analyzed is not None:
+            await self.persist(analyzed)
 
+    @staticmethod
+    async def still_needs_analysis(
+        photo_id: uuid.UUID,
+        *,
+        photo_querier: photo_queries.AsyncQuerier,
+        processing_job_querier: processing_job_queries.AsyncQuerier,
+    ) -> bool:
+        """False when the photo was already analysed and this is a
+        redelivery.
+
+        A photo that cannot be found raises PhotoNotFound, so the message is
+        retried later instead of dropped: it is usually one whose approval
+        has not committed yet (a large import publishes while its
+        transaction is still open). One that was really deleted is given up
+        on after the retries."""
+        if await photo_querier.get_photo_by_id(id=photo_id) is None:
+            raise PhotoNotFound(photo_id)
+        job = await processing_job_querier.get_processing_job_by_photo_id(
+            photo_id=photo_id
+        )
+        if job is not None and job.status == models.ProcessingJobStatus.COMPLETED:
+            logger.info("Photo %s was already analysed, skipping", photo_id)
+            return False
+        return True
+
+    @classmethod
+    async def analyze(
+        cls,
+        data: bytes,
+        *,
+        face_service: FaceEmbeddingService,
+        load_image: Callable[[str], Awaitable[FaceImagePayload]] | None = None,
+        variant_service: PhotoVariantService | None = None,
+    ) -> AnalyzedPhoto | None:
+        """Download the photo, run face detection and store its smaller
+        copies. Touches no database, so run_worker calls it before opening a
+        transaction: a pooled connection is no longer held idle through
+        seconds of inference."""
+        event = cls._parse_event(data)
+        if event is None:
+            return None
+        payload = await (load_image or cls._load_image)(event.image_ref)
+        faces = await face_service.detect_faces(payload)
+        if variant_service is not None:
+            # Before persist: once matched, the photo shows up in galleries,
+            # which ask for the thumbnail.
+            await variant_service.store(event.photo_id, payload["bytes"])
+        return AnalyzedPhoto(event=event, faces=faces)
+
+    async def persist(self, analyzed: AnalyzedPhoto) -> None:
         # The transaction is owned by run_worker, which opens a fresh
         # engine.begin() per message. DB errors are allowed to propagate so that
         # transaction rolls back cleanly instead of being committed half-applied.
+        event, faces = analyzed.event, analyzed.faces
         job = await self._create_job(event)
-
-        payload = await self._load_image(event.image_ref)
-
         await self._update_job(job, "running")
-
-        faces = await self._face_service.detect_faces(payload)
 
         if not faces:
             logger.info(
@@ -239,8 +304,9 @@ class PhotoWorker:
             logger.warning("Failed to parse photo process event: %s", exc)
             return None
 
-    async def _load_image(self, image_ref: str) -> FaceImagePayload:
-        bucket_name, object_name = self._parse_minio_ref(image_ref)
+    @classmethod
+    async def _load_image(cls, image_ref: str) -> FaceImagePayload:
+        bucket_name, object_name = cls._parse_minio_ref(image_ref)
         bucket = Bucket(bucket_name, "")
 
         last_exc: Exception | None = None
@@ -292,7 +358,8 @@ async def run_worker() -> None:
     )
 
     # Load the embedding model once; it is a process-wide singleton.
-    get_face_embedding_service()
+    face_service = get_face_embedding_service()
+    variant_service = PhotoVariantService()
 
     async def handle(data: bytes) -> None:
         # Fresh connection and transaction per message. engine.begin() commits on
@@ -301,6 +368,23 @@ async def run_worker() -> None:
         # pool_pre_ping the connection is also revalidated on checkout, so a
         # Postgres restart is recovered automatically. Errors are logged here so a
         # single bad message does not tear down the subscription.
+        event = PhotoWorker._parse_event(data)
+        if event is None:
+            return
+        # Checked before the seconds of inference, on a connection of its own
+        # so none is held idle meanwhile.
+        async with engine.connect() as conn:
+            if not await PhotoWorker.still_needs_analysis(
+                event.photo_id,
+                photo_querier=photo_queries.AsyncQuerier(conn),
+                processing_job_querier=processing_job_queries.AsyncQuerier(conn),
+            ):
+                return
+        analyzed = await PhotoWorker.analyze(
+            data, face_service=face_service, variant_service=variant_service
+        )
+        if analyzed is None:
+            return
         async with engine.begin() as conn:
             container = Container(conn)
             single_face_service = SingleFaceMatchService(
@@ -319,13 +403,16 @@ async def run_worker() -> None:
                 photo_querier=container.photo_querier,
                 processing_job_querier=container.processing_job_querier,
             )
-            await worker.handle_message(data)
+            await worker.persist(analyzed)
 
     await NatsClient.js_subscribe(
         subject=NatsSubjects.PHOTO_PROCESS,
         callback=handle,
         stream_name=worker_settings.stream_name,
         durable_name=worker_settings.durable_name,
+        max_ack_pending=worker_settings.max_in_flight,
+        ack_wait_seconds=worker_settings.ack_wait_seconds,
+        max_deliver=worker_settings.max_deliver,
     )
 
     logger.info(

@@ -29,6 +29,11 @@ _USER_AGENT = "multai-drive-import/1.0"
 _RETRY_DELAYS_SECONDS = (3, 10, 30, 60, 120)
 _API_KEY_DOWNLOAD_PAUSE_SECONDS = 0.4
 
+# Files shared "anyone with the link" download from drive.usercontent without
+# spending the API key's quota, which Google throttles hard on big folders.
+GOOGLE_DRIVE_USERCONTENT_URL = "https://drive.usercontent.google.com/download"
+_USERCONTENT_PAUSE_SECONDS = 0.1
+
 
 def _is_retryable(status: int, body: str) -> bool:
     if status in (408, 429) or status >= 500:
@@ -385,22 +390,50 @@ class GoogleDriveClient:
         *,
         access_token: str,
         file_id: str,
+        metadata: GoogleDriveFileMetadata | None = None,
     ) -> GoogleDriveFileDownload:
-        metadata = await GoogleDriveClient.get_file_metadata(
-            access_token=access_token,
-            file_id=file_id,
-        )
+        """Download a file. Pass its ``metadata`` when the caller already has it
+        (from a folder listing) to save one Drive API call per file."""
+        if metadata is None:
+            metadata = await GoogleDriveClient.get_file_metadata(
+                access_token=access_token,
+                file_id=file_id,
+            )
+        if access_token.startswith(API_KEY_CREDENTIAL_PREFIX):
+            content = await GoogleDriveClient._download_public_file(file_id)
+            if content is not None:
+                return GoogleDriveFileDownload(metadata=metadata, content=content)
+            await asyncio.sleep(_API_KEY_DOWNLOAD_PAUSE_SECONDS)
         headers, params = GoogleDriveClient._credentials(
             access_token, {"alt": "media", "supportsAllDrives": "true"}
         )
-        if access_token.startswith(API_KEY_CREDENTIAL_PREFIX):
-            await asyncio.sleep(_API_KEY_DOWNLOAD_PAUSE_SECONDS)
         content, _, _ = await GoogleDriveClient._get_bytes(
             GOOGLE_DRIVE_FILES_URL.format(file_id=urllib.parse.quote(file_id, safe="")),
             headers=headers,
             query_params=params,
         )
         return GoogleDriveFileDownload(metadata=metadata, content=content)
+
+    @staticmethod
+    async def _download_public_file(file_id: str) -> bytes | None:
+        """Download a link-shared file from drive.usercontent, or None to fall
+        back to the Drive API (not public, or Google answered with an HTML page)."""
+        await asyncio.sleep(_USERCONTENT_PAUSE_SECONDS)
+        try:
+            content, content_type, _ = await GoogleDriveClient._get_bytes(
+                GOOGLE_DRIVE_USERCONTENT_URL,
+                query_params={"id": file_id, "export": "download", "confirm": "t"},
+            )
+        except Exception as exc:
+            logger.warning(
+                "drive.usercontent download failed for %s (%s), falling back to Drive API",
+                file_id,
+                exc,
+            )
+            return None
+        if not content or content_type.lower().startswith("text/html"):
+            return None
+        return content
 
     @staticmethod
     async def list_folder_files(

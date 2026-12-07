@@ -31,6 +31,7 @@ class FakeResponse:
 
 @pytest.fixture
 def configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "bortocall")
     monkeypatch.setattr(settings, "EMAIL_HTTP_API_KEY", KEY)
     monkeypatch.setattr(settings, "EMAIL_HTTP_BASE_URL", "https://email-api.test/v1/")
     monkeypatch.setattr(settings, "EMAIL_FROM", "microclub <noreply@bortocall.com>")
@@ -150,3 +151,70 @@ async def test_a_suppressed_recipient_counts_as_not_sent(
     )
 
     assert await EmailSender.send_otp_email("person@example.com", OTP) is False
+
+
+@pytest.fixture
+def resend(configured: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "resend")
+    monkeypatch.setattr(settings, "EMAIL_FROM", "multAI <noreply@multai.test>")
+
+
+async def test_resend_gets_its_own_endpoint_and_body(
+    resend: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[Any] = []
+
+    def fake_urlopen(request: Any, timeout: float = 0) -> FakeResponse:
+        seen.append(request)
+        return FakeResponse(200, {"id": "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"})
+
+    monkeypatch.setattr(email_module.urllib.request, "urlopen", fake_urlopen)
+
+    assert await EmailSender.send_otp_email("person@example.com", OTP) is True
+
+    (request,) = seen
+    assert request.full_url == "https://api.resend.com/emails"
+    assert request.get_header("Authorization") == f"Bearer {KEY}"
+    assert request.get_header("User-agent") == "multAI-Backend/1.0"
+    body = json.loads(request.data)
+    assert body["from"] == "multAI <noreply@multai.test>"
+    assert body["to"] == ["person@example.com"]
+    assert OTP in body["html"]
+    assert "category" not in body  # not a Resend field
+
+
+async def test_resend_without_a_message_id_counts_as_not_sent(
+    resend: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        email_module.urllib.request,
+        "urlopen",
+        lambda request, timeout=0: FakeResponse(200, {}),
+    )
+
+    assert await EmailSender.send_otp_email("person@example.com", OTP) is False
+
+
+async def test_a_resend_error_logs_its_name_but_not_the_address(
+    resend: None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def refuse(request: Any, timeout: float = 0) -> Any:
+        raise urllib.error.HTTPError(
+            request.full_url,
+            403,
+            "Forbidden",
+            {},  # type: ignore[arg-type]
+            io.BytesIO(
+                b'{"statusCode": 403, "name": "validation_error",'
+                b' "message": "person@example.com: domain is not verified"}'
+            ),
+        )
+
+    monkeypatch.setattr(email_module.urllib.request, "urlopen", refuse)
+
+    with caplog.at_level(logging.DEBUG):
+        assert await EmailSender.send_otp_email("person@example.com", OTP) is False
+
+    assert "403" in caplog.text and "validation_error" in caplog.text
+    assert "person@example.com" not in caplog.text
+    assert KEY not in caplog.text

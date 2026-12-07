@@ -1,8 +1,9 @@
+import dataclasses
 from enum import Enum
 from typing import Any, Callable, Optional
 from nats.aio.client import Client as NATS
 from nats.js.client import JetStreamContext
-from nats.js.api import DeliverPolicy, AckPolicy, StreamConfig
+from nats.js.api import ConsumerConfig, DeliverPolicy, AckPolicy, StreamConfig
 from nats.js.errors import NotFoundError
 from nats.aio.msg import Msg
 from pydantic import BaseModel
@@ -18,6 +19,18 @@ from app.core.constant import (
     UPLOAD_GROUP_IMPORT_SUBJECT,
 )
 from app.core.logger import logger
+
+
+# A message that keeps failing is retried this many times in all, with a
+# growing delay (5 s, 10 s, 20 s ... capped at 5 min: about 20 min end to
+# end), then dropped. Long enough to ride out a database or storage restart.
+MAX_DELIVERIES = 10
+RETRY_BASE_SECONDS = 5
+RETRY_MAX_SECONDS = 300
+
+
+def retry_delay_seconds(delivered: int) -> int:
+    return min(RETRY_BASE_SECONDS * 2 ** max(delivered - 1, 0), RETRY_MAX_SECONDS)
 
 
 class Message(BaseModel):
@@ -149,7 +162,21 @@ class NatsClient:
         stream_name: str | None = None,
         durable_name: str | None = None,
         ack_policy: AckPolicy = AckPolicy.EXPLICIT,
+        max_ack_pending: int | None = None,
+        ack_wait_seconds: float | None = None,
+        max_deliver: int | None = None,
     ) -> None:
+        """Push-subscribe a durable consumer.
+
+        max_ack_pending, ack_wait_seconds and max_deliver, when given, are
+        applied to the consumer on the server, including one that already
+        exists (nats-py would otherwise keep its old settings). A callback
+        that handles one message at a time needs the first two: few messages
+        handed out at once, and enough time for each before the server
+        redelivers it. max_deliver stops a message that kills the process
+        (out of memory) from being redelivered forever: a crash raises no
+        exception, so the retry limit of the wrapper never sees it.
+        """
         if NatsClient._js is None:
             await NatsClient.connect()
 
@@ -166,16 +193,23 @@ class NatsClient:
             stream_name=resolved_stream, subjects=[subject_name]
         )
 
+        create_config: ConsumerConfig | None = None
+        if any(v is not None for v in (max_ack_pending, ack_wait_seconds, max_deliver)):
+            create_config = await NatsClient._apply_consumer_limits(
+                stream_name=resolved_stream,
+                durable_name=resolved_durable,
+                max_ack_pending=max_ack_pending,
+                ack_wait_seconds=ack_wait_seconds,
+                max_deliver=max_deliver,
+            )
+
         async def _wrapper(msg: Msg) -> None:
             try:
                 await callback(msg.data)
-                await msg.ack()
             except Exception as exc:
-                logger.error(
-                    f"Error processing message from {subject_name}, NACKing: {exc}"
-                )
-                await msg.nak()
-                raise
+                await NatsClient._settle_failed_message(msg, subject_name, exc)
+                return
+            await msg.ack()
 
         js = NatsClient._js
         assert js is not None
@@ -185,8 +219,85 @@ class NatsClient:
             durable=resolved_durable,
             cb=_wrapper,
             deliver_policy=DeliverPolicy.NEW,
+            config=create_config,
             # ack_policy=ack_policy
         )
+
+    @staticmethod
+    async def _settle_failed_message(
+        msg: Msg, subject_name: str, exc: Exception
+    ) -> None:
+        """Retry a failed message later, then give up on it.
+
+        A bare nak redelivers at once and forever, so one message that can
+        never succeed (a missing enum value, a deleted row) kept a worker and
+        the database busy without end. Retries now wait longer each time, and
+        after MAX_DELIVERIES the message is terminated and logged.
+        """
+        try:
+            delivered = msg.metadata.num_delivered
+        except Exception:
+            delivered = 1
+        if delivered >= MAX_DELIVERIES:
+            logger.error(
+                "Giving up on a message from %s after %d deliveries: %s",
+                subject_name,
+                delivered,
+                exc,
+                exc_info=exc,
+            )
+            await msg.term()
+            return
+        delay = retry_delay_seconds(delivered)
+        logger.warning(
+            "Message from %s failed (delivery %d of %d), retrying in %ds: %s",
+            subject_name,
+            delivered,
+            MAX_DELIVERIES,
+            delay,
+            exc,
+        )
+        await msg.nak(delay=delay)
+
+    @staticmethod
+    async def _apply_consumer_limits(
+        *,
+        stream_name: str,
+        durable_name: str,
+        max_ack_pending: int | None,
+        ack_wait_seconds: float | None,
+        max_deliver: int | None = None,
+    ) -> ConsumerConfig | None:
+        """Update an existing durable consumer to these limits and return None,
+        or return them as the config to create it with. All are settings the
+        server lets a live consumer change, so no pending message is lost."""
+        limits: dict[str, Any] = {}
+        if max_ack_pending is not None:
+            limits["max_ack_pending"] = max_ack_pending
+        if ack_wait_seconds is not None:
+            limits["ack_wait"] = ack_wait_seconds
+        if max_deliver is not None:
+            limits["max_deliver"] = max_deliver
+
+        js = NatsClient._js
+        assert js is not None
+        try:
+            info = await js.consumer_info(stream_name, durable_name)
+        except NotFoundError:
+            return ConsumerConfig(**limits)
+
+        current = info.config
+        if any(getattr(current, key) != value for key, value in limits.items()):
+            await js.add_consumer(
+                stream_name, config=dataclasses.replace(current, **limits)
+            )
+            logger.info(
+                "Updated consumer %s/%s: %s",
+                stream_name,
+                durable_name,
+                ", ".join(f"{key}={value}" for key, value in limits.items()),
+            )
+        return None
 
     @staticmethod
     async def ensure_stream(*, stream_name: str, subjects: list[str]) -> None:

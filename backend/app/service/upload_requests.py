@@ -1,7 +1,8 @@
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import asyncio
 import json
 from typing import Literal
 import uuid
@@ -39,6 +40,15 @@ from app.worker.upload_group_worker.schema.event import UploadGroupImportRequest
 
 
 @dataclass
+class _StagedDrivePhoto:
+    """A Drive photo downloaded and stored in staging, not yet in the database."""
+
+    photo: UploadPhotoInput
+    metadata: GoogleDriveFileMetadata
+    storage_key: str
+
+
+@dataclass
 class UploadRequestDetails:
     request: UploadRequest
     photos: list[UploadRequestPhoto]
@@ -54,6 +64,7 @@ class UploadRequestsService:
     _allowed_mime_types = {"image/jpeg", "image/png", "image/webp"}
     _max_photo_size_bytes = 20 * 1024 * 1024
     _max_request_batch_size = 20
+    _promote_concurrency = 8
     _import_finished_statuses = {"completed", "failed"}
 
     def __init__(
@@ -75,6 +86,9 @@ class UploadRequestsService:
         self.staff_drive_service = staff_drive_service
         self.staff_notifications_service = staff_notifications_service
         self.audit_service = audit_service
+        # Events held back until the caller commits (see defer_events).
+        self._deferred_events: list[tuple[NatsSubjects, dict[str, object]]] | None
+        self._deferred_events = None
 
     @staticmethod
     def _status_value(status: object) -> str:
@@ -212,6 +226,25 @@ class UploadRequestsService:
                     exc,
                 )
 
+    async def _list_group_requests(
+        self, group_id: uuid.UUID
+    ) -> list[UploadRequestDetails]:
+        requests = [
+            request
+            async for request in self.upload_request_querier.list_upload_requests_by_group_id(
+                group_id=group_id
+            )
+        ]
+        photos_by_request_id = await self._list_request_photos_by_request_ids(
+            [request.id for request in requests]
+        )
+        return [
+            UploadRequestDetails(
+                request=request, photos=photos_by_request_id.get(request.id, [])
+            )
+            for request in requests
+        ]
+
     async def _list_request_photos_by_request_ids(
         self,
         request_ids: Sequence[uuid.UUID],
@@ -229,16 +262,19 @@ class UploadRequestsService:
 
         return photos_by_request_id
 
-    async def _create_staged_photo(
+    async def _download_and_stage_photo(
         self,
         *,
         upload_request_id: uuid.UUID,
         photo: UploadPhotoInput,
         access_token: str,
-    ) -> UploadRequestPhoto:
+        metadata: GoogleDriveFileMetadata | None = None,
+    ) -> _StagedDrivePhoto:
+        """Download one Drive file and put it in staging storage (no database)."""
         downloaded_photo = await GoogleDriveClient.download_file(
             access_token=access_token,
             file_id=photo.drive_file_id,
+            metadata=metadata,
         )
         self._validate_downloaded_photo(downloaded_photo)
 
@@ -249,17 +285,73 @@ class UploadRequestsService:
             content_type=downloaded_photo.metadata.mime_type,
             data=downloaded_photo.content,
         )
+        return _StagedDrivePhoto(
+            photo=photo,
+            metadata=downloaded_photo.metadata,
+            storage_key=stored_object.storage_key,
+        )
 
+    async def _download_and_stage_photos(
+        self,
+        *,
+        upload_request_id: uuid.UUID,
+        photos: Sequence[UploadPhotoInput],
+        access_token: str,
+        metadata_by_file_id: Mapping[str, GoogleDriveFileMetadata],
+    ) -> list[_StagedDrivePhoto]:
+        """Download and stage ``photos`` a few at a time, in input order.
+
+        Downloads are network-bound (each runs in a thread), so they overlap
+        well. If any fails, the ones that were stored are deleted and the first
+        error is raised.
+        """
+        semaphore = asyncio.Semaphore(max(1, settings.DRIVE_IMPORT_CONCURRENCY))
+
+        async def stage(photo: UploadPhotoInput) -> _StagedDrivePhoto:
+            async with semaphore:
+                return await self._download_and_stage_photo(
+                    upload_request_id=upload_request_id,
+                    photo=photo,
+                    access_token=access_token,
+                    metadata=metadata_by_file_id.get(photo.drive_file_id),
+                )
+
+        results = await asyncio.gather(
+            *(stage(photo) for photo in photos), return_exceptions=True
+        )
+        staged = [r for r in results if isinstance(r, _StagedDrivePhoto)]
+        error = next((r for r in results if isinstance(r, BaseException)), None)
+        if error is not None:
+            await self._delete_staged_keys_best_effort(
+                [item.storage_key for item in staged]
+            )
+            raise error
+        return staged
+
+    async def _delete_staged_keys_best_effort(self, storage_keys: Sequence[str]) -> None:
+        for storage_key in storage_keys:
+            try:
+                await self.staged_upload_storage.delete_storage_key(storage_key)
+            except Exception:
+                logger.warning("Failed to clean staged object %s", storage_key)
+
+    async def _insert_staged_photo(
+        self,
+        *,
+        upload_request_id: uuid.UUID,
+        staged: _StagedDrivePhoto,
+    ) -> UploadRequestPhoto:
+        photo = staged.photo
         try:
             created_photo = (
                 await self.upload_request_photo_querier.create_upload_request_photo(
                     upload_request_photo_queries.CreateUploadRequestPhotoParams(
                         upload_request_id=upload_request_id,
                         drive_file_id=photo.drive_file_id,
-                        file_name=downloaded_photo.metadata.name,
-                        mime_type=downloaded_photo.metadata.mime_type,
-                        size_bytes=downloaded_photo.metadata.size_bytes,
-                        staging_storage_key=stored_object.storage_key,
+                        file_name=staged.metadata.name,
+                        mime_type=staged.metadata.mime_type,
+                        size_bytes=staged.metadata.size_bytes,
+                        staging_storage_key=staged.storage_key,
                         taken_at=photo.taken_at,
                         day_number=photo.day_number,
                         visibility=photo.visibility,
@@ -268,27 +360,11 @@ class UploadRequestsService:
                 )
             )
         except IntegrityError:
-            try:
-                await self.staged_upload_storage.delete_storage_key(
-                    stored_object.storage_key
-                )
-            except Exception:
-                logger.warning(
-                    "Failed to clean staged object %s after photo insert conflict",
-                    stored_object.storage_key,
-                )
+            await self._delete_staged_keys_best_effort([staged.storage_key])
             raise
 
         if created_photo is None:
-            try:
-                await self.staged_upload_storage.delete_storage_key(
-                    stored_object.storage_key
-                )
-            except Exception:
-                logger.warning(
-                    "Failed to clean staged object %s after empty photo insert result",
-                    stored_object.storage_key,
-                )
+            await self._delete_staged_keys_best_effort([staged.storage_key])
             raise AppException.internal_error("Failed to create staged upload photo")
 
         return created_photo
@@ -302,6 +378,7 @@ class UploadRequestsService:
         access_token: str,
         group_id: uuid.UUID | None = None,
         publish_event: bool = True,
+        metadata_by_file_id: Mapping[str, GoogleDriveFileMetadata] | None = None,
     ) -> UploadRequestDetails:
         self._validate_create_request_inputs(photos)
         upload_request = None
@@ -321,21 +398,31 @@ class UploadRequestsService:
         if upload_request is None:
             raise AppException.internal_error("Failed to create upload request")
 
+        # Downloads run in parallel; database writes stay one at a time (the
+        # connection cannot run two statements at once).
+        staged_photos = await self._download_and_stage_photos(
+            upload_request_id=upload_request.id,
+            photos=photos,
+            access_token=access_token,
+            metadata_by_file_id=metadata_by_file_id or {},
+        )
         created_photos: list[UploadRequestPhoto] = []
         try:
-            for photo in photos:
+            for staged in staged_photos:
                 created_photos.append(
-                    await self._create_staged_photo(
+                    await self._insert_staged_photo(
                         upload_request_id=upload_request.id,
-                        photo=photo,
-                        access_token=access_token,
+                        staged=staged,
                     )
                 )
-        except IntegrityError as exc:
+        except Exception as exc:
+            # The failing insert already removed its own object.
+            await self._delete_staged_keys_best_effort(
+                [s.storage_key for s in staged_photos[len(created_photos) + 1 :]]
+            )
             await self._cleanup_created_photos(created_photos)
-            self._raise_integrity_error(exc)
-        except Exception:
-            await self._cleanup_created_photos(created_photos)
+            if isinstance(exc, IntegrityError):
+                self._raise_integrity_error(exc)
             raise
 
         if publish_event:
@@ -386,14 +473,12 @@ class UploadRequestsService:
         finalized_storage_keys: list[str] = []
         created_photos: list[Photo] = []
         try:
-            for staged_photo in staged_photos:
-                final_storage_key = await self.staged_upload_storage.promote_to_final(
-                    event_id=existing.event_id,
-                    photo_id=staged_photo.id,
-                    file_name=staged_photo.file_name,
-                    staging_storage_key=staged_photo.staging_storage_key,
-                )
-                finalized_storage_keys.append(final_storage_key)
+            final_keys = await self._promote_all_to_final(
+                event_id=existing.event_id,
+                staged_photos=staged_photos,
+                finalized_storage_keys=finalized_storage_keys,
+            )
+            for staged_photo, final_storage_key in zip(staged_photos, final_keys):
                 created_photo = await self.photo_querier.create_photo(
                     photo_queries.CreatePhotoParams(
                         event_id=existing.event_id,
@@ -428,6 +513,43 @@ class UploadRequestsService:
             raise
 
         return upload_request, staged_photos, finalized_storage_keys, created_photos
+
+    async def _promote_all_to_final(
+        self,
+        *,
+        event_id: uuid.UUID,
+        staged_photos: Sequence[UploadRequestPhoto],
+        finalized_storage_keys: list[str],
+    ) -> list[str]:
+        """Copy staged objects to their final keys, several at a time.
+
+        One-by-one copies made approving a few hundred photos take tens of
+        seconds inside a single request. S3 copies are independent, so they
+        run concurrently; DB writes stay sequential on the request's
+        connection. Every key that was copied is appended to
+        ``finalized_storage_keys``, in input order (even when another copy
+        fails), so the caller's cleanup still removes it.
+        """
+        semaphore = asyncio.Semaphore(self._promote_concurrency)
+
+        async def promote(staged_photo: UploadRequestPhoto) -> str:
+            async with semaphore:
+                return await self.staged_upload_storage.promote_to_final(
+                    event_id=event_id,
+                    photo_id=staged_photo.id,
+                    file_name=staged_photo.file_name,
+                    staging_storage_key=staged_photo.staging_storage_key,
+                )
+
+        results = await asyncio.gather(
+            *(promote(p) for p in staged_photos), return_exceptions=True
+        )
+        keys = [r for r in results if isinstance(r, str)]
+        finalized_storage_keys.extend(keys)
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+        return keys
 
     async def _reject_request_without_side_effects(
         self,
@@ -525,12 +647,28 @@ class UploadRequestsService:
                     "Upload request group contains non-pending requests"
                 )
 
+    def defer_events(self) -> None:
+        """Hold the events published from now on until
+        publish_deferred_events. For a caller that commits later: a worker
+        reading an event (photo.process) must find the rows it names, so the
+        event can only go out once they are committed."""
+        self._deferred_events = []
+
+    async def publish_deferred_events(self) -> None:
+        """Send the held events, after the caller committed."""
+        events, self._deferred_events = self._deferred_events or [], None
+        for subject, payload in events:
+            await self._publish_event(subject=subject, payload=payload)
+
     async def _publish_event(
         self,
         *,
         subject: NatsSubjects,
         payload: dict[str, object],
     ) -> None:
+        if self._deferred_events is not None:
+            self._deferred_events.append((subject, payload))
+            return
         try:
             await NatsClient.js_publish(subject, json.dumps(payload).encode("utf-8"))
         except Exception as exc:
@@ -972,7 +1110,22 @@ class UploadRequestsService:
         day_number: int | None,
         recursive: bool = False,
         use_api_key: bool = False,
+        checkpoint: Callable[[], Awaitable[None]] | None = None,
     ) -> UploadRequestGroupDetails | None:
+        """Import a Drive folder into the group, one request per batch of photos.
+
+        ``checkpoint`` commits the work so far. The worker passes one, so each
+        batch is saved as soon as it is staged: progress shows while the import
+        runs, and a restart resumes after the last saved batch instead of
+        starting over (a group left "running" is picked up again, skipping the
+        files it already has). Without it everything stays in the caller's
+        transaction.
+        """
+
+        async def save() -> None:
+            if checkpoint is not None:
+                await checkpoint()
+
         upload_group = await self.upload_request_group_querier.start_upload_request_group_processing(
             id=group_id
         )
@@ -1009,6 +1162,8 @@ class UploadRequestsService:
                 error_message="Staff user not found for upload group import",
             )
             return None
+
+        await save()  # the group shows as "running" right away
 
         created_requests: list[UploadRequestDetails] = []
         photo_inputs: list[UploadPhotoInput] = []
@@ -1057,20 +1212,46 @@ class UploadRequestsService:
                     current_staff_user=requested_by,
                 )
 
+            # Batches saved by an earlier, interrupted run of this import.
+            created_requests = await self._list_group_requests(group_id)
+            already_imported = {
+                photo.drive_file_id
+                for details in created_requests
+                for photo in details.photos
+                if photo.drive_file_id is not None
+            }
+            if created_requests:
+                logger.info(
+                    "Resuming import of upload group %s: %d photo(s) already saved",
+                    group_id,
+                    len(already_imported),
+                )
+            # The listing already carries name, type and size: no need to ask
+            # Drive again for each file.
+            metadata_by_file_id = {file.id: file for file in folder_files}
+            remaining_inputs = [
+                photo
+                for photo in photo_inputs
+                if photo.drive_file_id not in already_imported
+            ]
             photo_batches = self._chunk_photo_inputs(
-                photo_inputs, self._max_request_batch_size
+                remaining_inputs, self._max_request_batch_size
+            )
+            batch_count = len(created_requests) + len(photo_batches)
+            processed_photo_count = sum(
+                len(details.photos) for details in created_requests
             )
             await self.upload_request_group_querier.update_upload_request_group_import_progress(
                 upload_request_group_queries.UpdateUploadRequestGroupImportProgressParams(
                     id=group_id,
                     total_photo_count=len(photo_inputs),
-                    batch_count=len(photo_batches),
-                    processed_photo_count=0,
+                    batch_count=batch_count,
+                    processed_photo_count=processed_photo_count,
                     failed_photo_count=0,
                 )
             )
+            await save()
 
-            processed_photo_count = 0
             for batch in photo_batches:
                 request_details = await self._create_request_with_access_token(
                     event_id=upload_group.event_id,
@@ -1079,6 +1260,7 @@ class UploadRequestsService:
                     access_token=access_token,
                     group_id=upload_group.id,
                     publish_event=False,
+                    metadata_by_file_id=metadata_by_file_id,
                 )
                 created_requests.append(request_details)
                 processed_photo_count += len(batch)
@@ -1086,17 +1268,18 @@ class UploadRequestsService:
                     upload_request_group_queries.UpdateUploadRequestGroupImportProgressParams(
                         id=group_id,
                         total_photo_count=len(photo_inputs),
-                        batch_count=len(photo_batches),
+                        batch_count=batch_count,
                         processed_photo_count=processed_photo_count,
                         failed_photo_count=0,
                     )
                 )
+                await save()
 
             completed_group = await self.upload_request_group_querier.complete_upload_request_group_processing(
                 upload_request_group_queries.CompleteUploadRequestGroupProcessingParams(
                     id=group_id,
                     total_photo_count=len(photo_inputs),
-                    batch_count=len(photo_batches),
+                    batch_count=batch_count,
                     processed_photo_count=processed_photo_count,
                     failed_photo_count=0,
                 )

@@ -29,7 +29,7 @@ function PhotoTile({ eventId, photo }: { eventId: string; photo: EventPhoto }) {
         </div>
       ) : (
         <img
-          src={eventPhotoImageUrl(eventId, photo.id)}
+          src={eventPhotoImageUrl(eventId, photo.id, 'thumb')}
           alt=""
           loading="lazy"
           decoding="async"

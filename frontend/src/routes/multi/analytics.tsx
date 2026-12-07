@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
 import { StatsCard } from '@/features/common/components/stats-card';
 import { useAnalytics } from '@/features/multi/analytics/use-analytics';
+import { ProcessingOverview } from '@/features/multi/processing/components/processing-overview';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/ui';
 import {
   ChartContainer,
@@ -39,6 +40,8 @@ function RouteComponent() {
         title='Analytics'
         description='Live numbers from your events and imports. Nothing here is a sample.'
       />
+
+      <ProcessingOverview />
 
       <div className='grid grid-cols-2 gap-4 lg:grid-cols-4'>
         <StatsCard

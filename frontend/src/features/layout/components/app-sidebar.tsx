@@ -29,7 +29,10 @@ export function AppSidebar({
   const [searchOpen, setSearchOpen] = React.useState(false);
   const { user } = useAuth();
 
-  const userLabel = user?.email?.trim() || 'Multi member';
+  // Without an MCID email the backend stores a placeholder address: hide it.
+  const email = user?.email?.trim();
+  const userLabel =
+    email && !email.endsWith('@mcid.invalid') ? email : 'MCID account';
 
   const userSubtitle =
     user?.role === 'admin'

@@ -25,18 +25,22 @@ WHERE id = :p1
 """
 
 
-FIND_CLOSEST_USER_BY_EMBEDDING = """-- name: find_closest_user_by_embedding \\:one
-SELECT id,
-       (face_embedding <=> :p1\\:\\:vector) AS distance
-FROM users
-WHERE face_embedding IS NOT NULL
+FIND_CLOSEST_PARTICIPANT_BY_EMBEDDING = """-- name: find_closest_participant_by_embedding \\:one
+SELECT u.id,
+       (u.face_embedding <=> :p1\\:\\:vector) AS distance
+FROM users u
+JOIN event_participants ep ON ep.user_id = u.id
+JOIN photos p ON p.event_id = ep.event_id
+WHERE p.id = :p2
+  AND u.face_embedding IS NOT NULL
+  AND u.deleted_at IS NULL
 ORDER BY distance ASC
 LIMIT 1
 """
 
 
 @dataclasses.dataclass()
-class FindClosestUserByEmbeddingRow:
+class FindClosestParticipantByEmbeddingRow:
     id: uuid.UUID
     distance: Optional[Any]
 
@@ -173,11 +177,11 @@ class AsyncQuerier:
     async def delete_user(self, *, id: uuid.UUID) -> None:
         await self._conn.execute(sqlalchemy.text(DELETE_USER), {"p1": id})
 
-    async def find_closest_user_by_embedding(self, *, dollar_1: Any) -> Optional[FindClosestUserByEmbeddingRow]:
-        row = (await self._conn.execute(sqlalchemy.text(FIND_CLOSEST_USER_BY_EMBEDDING), {"p1": dollar_1})).first()
+    async def find_closest_participant_by_embedding(self, *, embedding: Any, photo_id: uuid.UUID) -> Optional[FindClosestParticipantByEmbeddingRow]:
+        row = (await self._conn.execute(sqlalchemy.text(FIND_CLOSEST_PARTICIPANT_BY_EMBEDDING), {"p1": embedding, "p2": photo_id})).first()
         if row is None:
             return None
-        return FindClosestUserByEmbeddingRow(
+        return FindClosestParticipantByEmbeddingRow(
             id=row[0],
             distance=row[1],
         )

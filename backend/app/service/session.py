@@ -3,7 +3,7 @@ from app.core.exceptions import AppException, DBExceptionImpl
 from db.generated import session as session_queries
 import uuid
 from db.generated.models import UserSession
-from datetime import datetime
+from datetime import datetime, timezone
 from app.infra.redis import RedisClient
 from app.core.constant import RedisKey
 from app.core.logger import logger
@@ -104,3 +104,27 @@ class SessionService:
             return count
         except Exception as e:
             raise DBExceptionImpl.handle(e)
+
+    async def signed_in_device_ids(
+        self, user_id: uuid.UUID, now: datetime | None = None
+    ) -> set[uuid.UUID]:
+        """Devices of the user that still hold a live session."""
+        sessions = [
+            session
+            async for session in self.session_querier.list_sessions_by_user(
+                user_id=user_id
+            )
+        ]
+        return live_session_device_ids(sessions, now or datetime.now(timezone.utc))
+
+
+def live_session_device_ids(
+    sessions: list[UserSession], now: datetime
+) -> set[uuid.UUID]:
+    """A session is live until its idle or absolute expiry, whichever comes first.
+    Evicted or revoked sessions are deleted, so they never show up here."""
+    return {
+        s.device_id
+        for s in sessions
+        if s.idle_expires_at > now and s.absolute_expires_at > now
+    }

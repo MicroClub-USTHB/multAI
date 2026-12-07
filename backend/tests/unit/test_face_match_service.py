@@ -31,6 +31,7 @@ def photo_face_querier() -> AsyncMock:
     )  # truthy → photo exists
     q.photo_faces_match_exists_for_photo = AsyncMock(return_value=None)  # no duplicate
     q.photo_faces_ensure_face_match = AsyncMock()
+    q.upsert_photo_face = AsyncMock()
     return q
 
 
@@ -180,6 +181,39 @@ class TestAutoApproveDistanceThreshold:
         await service.process_detected_face(job, _make_embedding(), bbox=None)
 
         photo_face_querier.photo_faces_ensure_face_match.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("closest", ["nobody", "too_far"])
+    async def test_an_unmatched_face_is_kept_for_later_enrolments(
+        self,
+        service: SingleFaceMatchService,
+        job: SingleFaceMatchJob,
+        bbox: BBoxPayload,
+        photo_face_querier: AsyncMock,
+        user_match_service: AsyncMock,
+        closest: str,
+    ) -> None:
+        from app.worker.photo_worker.settings import settings as worker_settings
+
+        user_match_service.find_closest_user.return_value = (
+            None
+            if closest == "nobody"
+            else _closest_match(distance=worker_settings.similarity_threshold + 0.01)
+        )
+
+        await service.process_detected_face(job, _make_embedding(0.25), bbox=bbox)
+
+        photo_face_querier.upsert_photo_face.assert_awaited_once()
+        kwargs = photo_face_querier.upsert_photo_face.call_args.kwargs
+        assert kwargs["photo_id"] == job.photo_id
+        assert kwargs["face_index"] == 0
+        assert kwargs["dollar_3"].startswith("[0.25,")
+        assert json.loads(kwargs["bbox"]) == {
+            "x1": 10.0,
+            "y1": 20.0,
+            "x2": 100.0,
+            "y2": 200.0,
+        }
 
 
 # ===========================================================================

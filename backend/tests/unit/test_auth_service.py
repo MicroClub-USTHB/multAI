@@ -664,9 +664,11 @@ class TestFindClosestUser:
         auth_service: AuthService,
         user_querier: AsyncMock,
     ) -> None:
-        user_querier.find_closest_user_by_embedding.return_value = None
+        user_querier.find_closest_participant_by_embedding.return_value = None
 
-        result = await auth_service.find_closest_user(embedding_literal="[0.1, 0.2]")
+        result = await auth_service.find_closest_user(
+            embedding_literal="[0.1, 0.2]", photo_id=uuid.uuid4()
+        )
 
         assert result is None
 
@@ -679,10 +681,16 @@ class TestFindClosestUser:
         row = MagicMock()
         row.id = uuid.uuid4()
         row.distance = 0.25
-        user_querier.find_closest_user_by_embedding.return_value = row
+        user_querier.find_closest_participant_by_embedding.return_value = row
+        photo_id = uuid.uuid4()
 
-        result = await auth_service.find_closest_user(embedding_literal="[0.1, 0.2]")
+        result = await auth_service.find_closest_user(
+            embedding_literal="[0.1, 0.2]", photo_id=photo_id
+        )
 
+        user_querier.find_closest_participant_by_embedding.assert_awaited_once_with(
+            embedding="[0.1, 0.2]", photo_id=photo_id
+        )
         assert result is not None
         assert result.user_id == row.id
         assert result.distance == 0.25

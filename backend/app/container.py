@@ -14,9 +14,11 @@ from app.service.staff_user import StaffUserService
 
 from app.service.audit import AuditService
 from app.service.photo_approval import PhotoApprovalService
+from app.service.photo_variants import PhotoVariantService
 from app.service.user_photo import UserPhotoService
 from app.service.upload_requests import UploadRequestsService
 from app.service.users import AuthService
+from app.service.past_photo_match import PastPhotoMatchService
 from app.service.user_notification import UserNotificationService
 from app.service.mcdi import McdiService
 from db.generated import devices as device_queries
@@ -53,6 +55,7 @@ class Container:
         face_embedding_service: FaceEmbeddingService | None = None,
     ):
         # infrastructure
+        self.conn = conn
         self.redis = RedisClient.get_instance()
         self.face_embedding_service = (
             face_embedding_service or get_face_embedding_service()
@@ -154,11 +157,20 @@ class Container:
             staff_drive_service=self.staff_drive_service,
         )
 
+        self.photo_variant_service = PhotoVariantService()
         self.photo_approval_service = PhotoApprovalService(
             photo_approval_querier=self.photo_approval_querier,
             photo_querier=self.photo_querier,
             storage_service=self.staged_upload_storage_service,
             audit_service=self.audit_service,
+            variant_service=self.photo_variant_service,
+        )
+
+        self.past_photo_match_service = PastPhotoMatchService(
+            photo_face_querier=self.photo_face_querier,
+            photo_approval_querier=self.photo_approval_querier,
+            photo_querier=self.photo_querier,
+            notification_service=self.user_notifications_service,
         )
 
         self.user_photo_service = UserPhotoService(

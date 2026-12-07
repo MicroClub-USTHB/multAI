@@ -1,12 +1,15 @@
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
 from app.container import Container, get_container
+from app.core.http_cache import MEMBER_PHOTO_CACHE_CONTROL
 from app.deps.token_auth import MobileUserSchema, require_onboarded_mobile_user
 from app.deps.rate_limit import RateLimiter
+from app.router.photo_image import photo_image_response
+from app.service.photo_variants import PhotoSize
 
 router = APIRouter(prefix="/photos")
 
@@ -83,15 +86,25 @@ async def list_event_photos(
 @router.get("/{photo_id}/image")
 async def get_photo_image(
     photo_id: UUID,
+    request: Request,
+    size: Annotated[
+        PhotoSize,
+        Query(description="thumb (grids), medium (one photo) or original (download)."),
+    ] = PhotoSize.ORIGINAL,
     current_user: MobileUserSchema = Depends(require_onboarded_mobile_user),
     container: Container = Depends(get_container),
 ) -> Response:
-    data, filename, content_type = await container.user_photo_service.get_photo_bytes(
-        user_id=current_user.user_id,
-        photo_id=photo_id,
+    photos = container.user_photo_service
+    # Access is checked on every request, cached copy or not.
+    photo = await photos.get_viewable_photo(
+        user_id=current_user.user_id, photo_id=photo_id
     )
-    return Response(
-        content=data,
-        media_type=content_type,
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    return await photo_image_response(
+        request=request,
+        photo_id=photo.id,
+        storage_key=photo.storage_key,
+        size=size,
+        cache_control=MEMBER_PHOTO_CACHE_CONTROL,
+        read_variant=lambda s: container.photo_variant_service.read(photo.id, s),
+        read_original=lambda: photos.read_photo(photo),
     )
