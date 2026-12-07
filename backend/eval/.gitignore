@@ -1,0 +1,14 @@
+# Never commit face images, embeddings or eval output.
+results/
+cache/
+data/
+*.npz
+*.png
+*.csv
+*.json
+report.md
+# Hand-written templates and test fixtures may be committed.
+!*.template.csv
+!*.template.json
+!fixtures/
+!fixtures/**
