@@ -13,14 +13,14 @@ The protocol, repeated over `--seeds` random splits:
 1. Identities with at least K+1 images can be enrolled. Each is enrolled from K images (K defaults to `MIN_ENROLL_IMAGES` = 3), and its other images are probes.
 2. For each gallery size N, N enrollable identities are sampled as the enrolled members.
 3. **Mated probes** are the probe images of those N members. **Non-mated probes** (strangers) are every image of the other identities: identities with fewer than K+1 images, and enrollable identities not sampled into this gallery.
-4. Every probe is searched against the gallery by exact cosine distance (pgvector `<=>`, `1 − a·b/(|a||b|)`) and matches when the distance is ≤ the threshold. pgvector has no ANN index on `face_embedding` today, so this search finds the same nearest member that production finds.
+4. Every probe is searched against the gallery by exact cosine distance (pgvector `<=>`, `1 − a·b/(|a||b|)`) and matches when the distance is ≤ the threshold. The harness searches exactly. Production has an HNSW index on `users.face_embedding` (migration `9ec59aeb192b`), which is approximate: with a few hundred members it likely returns the same nearest member (not measured), but with larger galleries it can miss it, which the harness doesn't model.
 
 ### It runs the production code
 
 - Probes go through `FaceEmbeddingService.detect_faces`, the method the photo worker calls. Production's own `FaceEmbedding` settings (model `buffalo_l`, detector 640×640) apply unless you override `--providers`.
 - The service's insightface model is wrapped in a recorder, so the harness also keeps the raw faces (bbox, `det_score`, embedding, in the model's order). The enrollment variants need them.
 - **Parity check:** before computing any metric, the harness re-enrolls `--parity-samples` identities through the real `compute_average_embedding` and checks that its own `current` strategy gives the same vector (it also checks that both reject the same enrollments). If they differ, the run aborts.
-- Results are cached per image (sha256 of the bytes + model + detector size), so re-runs and threshold sweeps don't run the model again.
+- Results are cached per image (sha256 of the bytes + model + detector size + a hash of the production decode/detect code, so editing that code forces re-extraction), so re-runs and threshold sweeps don't run the model again.
 
 ### Probe face selection
 
@@ -157,7 +157,7 @@ uv run python -m eval.face_matching --data ~/face-eval/data/extracted/lfw \
 | gallery | threshold | FPIR | misID | FNIR | note |
 |---|---|---|---|---|---|
 | 50 | 0.5 (production) | 0% | 0% | 1.44% | |
-| 238 | 0.5 (production) | 0.008% (1 face in ~12,000; 95% CI 0.001–0.047%) | 0% | 1.35% | see below |
+| 238 | 0.5 (production) | 0.008% (1 face in ~12,000; pooled 95% CI 0.001–0.047%, too narrow because seeds reuse the same images) | 0% | 1.35% | see below |
 | 238 | 0.6 | 0.075% | 0% | 0.34% | |
 | 238 | 0.612 (FPIR ≤ 0.1%) | 0.083% | 0% | 0.29% | |
 | 238 | 0.712 (FPIR ≤ 1%) | 1.0% | 0% | 0.10% | |
@@ -190,7 +190,7 @@ uv run python -m eval.face_matching.photos stats --data "<photos>/Cam 250D" \
 | faces 16–24 px at the detector | 113 (9%) | 106 (8%) |
 | det_score p5 / median | 0.57 / 0.83 | 0.59 / 0.78 |
 
-- **The production detector size misses 8.7% of faces** (121 of the 1,392 found at 1280). These are mostly small faces in crowd shots: median width 94 px in the original photo. Those people never get their photo.
+- **The production detector size misses 8.7% of the faces found at 1280** (121 of 1,392). This is measured against the 1280 detections, not against hand-checked faces, so some of the 121 may be false detections and the true miss rate is likely somewhat lower. These are mostly small faces in crowd shots: median width 94 px in the original photo. Those people never get their photo.
 - **Photos are shrunk about 9× before detection** (6000 px → 640 px). At 640, 23% of detected faces are under 24 px wide. Embeddings from faces that small are unreliable, and on these photos they are the most likely source of wrong matches. A labelled set is needed to measure it.
 - **55% of photos have exactly one face,** so production auto-approves them and notifies the matched member with no review. Running the detector at 1280 would move only 4 photos from the single-face path to the group path.
 
