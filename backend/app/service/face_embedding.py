@@ -279,5 +279,61 @@ class FaceEmbeddingService:
 
         return detected
 
+    async def check_enrollment_photo(self, payload: FaceImagePayload) -> "PhotoCheck":
+        """Issue #148: is this one photo good enough to enrol with? Nothing is
+        stored. Same model as enrolment."""
+        return await asyncio.to_thread(self._check_enrollment_photo_sync, payload)
+
+    def _check_enrollment_photo_sync(self, payload: FaceImagePayload) -> "PhotoCheck":
+        image = self._decode_image(payload)
+        if self.face_embedding.model is None:
+            raise RuntimeError("Model is not initialized")
+        faces: list[FaceStub] = self.face_embedding.model.get(image)  # type: ignore
+        boxes = [tuple(float(v) for v in face.bbox) for face in faces if face.embedding is not None]
+        return assess_enrollment_photo(image, boxes)  # type: ignore[arg-type]
+
     def _decode_image(self, payload: FaceImagePayload) -> np.ndarray:
         return decode_image(payload)
+
+
+@dataclass
+class PhotoCheck:
+    ok: bool
+    reason: str | None = None
+
+
+# A face must fill at least this share of the photo's shorter side.
+MIN_FACE_SHARE = 0.12
+# Mean brightness (0-255) of the face below which the photo is too dark.
+MIN_FACE_BRIGHTNESS = 45.0
+# Variance of the Laplacian of the face below which it is blurry.
+MIN_FACE_SHARPNESS = 25.0
+
+
+def assess_enrollment_photo(
+    image: np.ndarray, boxes: Sequence[Tuple[float, float, float, float]]
+) -> PhotoCheck:
+    """The rules behind the enrolment photo check, apart from the model so they
+    can be tested: exactly one face, big enough, lit enough and sharp enough."""
+    if not boxes:
+        return PhotoCheck(ok=False, reason="no_face")
+    if len(boxes) > 1:
+        return PhotoCheck(ok=False, reason="multiple_faces")
+
+    height, width = image.shape[:2]
+    x1, y1, x2, y2 = boxes[0]
+    face_side = min(x2 - x1, y2 - y1)
+    if face_side < MIN_FACE_SHARE * min(width, height):
+        return PhotoCheck(ok=False, reason="face_too_small")
+
+    left, top = max(int(x1), 0), max(int(y1), 0)
+    right, bottom = min(int(x2), width), min(int(y2), height)
+    crop = image[top:bottom, left:right]
+    if crop.size == 0:
+        return PhotoCheck(ok=False, reason="face_too_small")
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+    if float(gray.mean()) < MIN_FACE_BRIGHTNESS:
+        return PhotoCheck(ok=False, reason="too_dark")
+    if float(cv2.Laplacian(gray, cv2.CV_64F).var()) < MIN_FACE_SHARPNESS:
+        return PhotoCheck(ok=False, reason="blurry")
+    return PhotoCheck(ok=True)
