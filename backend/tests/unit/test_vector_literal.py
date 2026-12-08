@@ -11,6 +11,14 @@ def test_keeps_short_values_readable() -> None:
     assert vector_literal([0.1, -0.2, 1.0]) == "[0.1, -0.2, 1.0]"
 
 
+def test_rejects_non_finite_values() -> None:
+    import pytest
+
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError):
+            vector_literal([0.1, bad])
+
+
 def test_is_much_smaller_than_the_full_repr() -> None:
     import math
 
