@@ -1,9 +1,9 @@
 name: CD
 
-# Builds the backend and web images (linux/amd64) on every push to main/develop and
+# Builds the backend, web and PWA images (linux/amd64) on every push to main/develop and
 # pushes them to GHCR. Nothing deploys from here: Watchtower on the VPS pulls the new
 # image of each running container and recreates it (see deploy/README.md).
-# One commit builds BOTH images, so sha-<commit> exists for the backend and the web.
+# One commit builds ALL images, so sha-<commit> exists for each of them.
 #
 # Tags: sha-<commit> always, plus `latest` (main) or the branch name (develop, ...).
 #
@@ -11,11 +11,12 @@ name: CD
 # renaming this repository does not move the images or break the server:
 #   ghcr.io/microclub-usthb/multai-back   (backend/)
 #   ghcr.io/microclub-usthb/multai-front  (frontend/)
+#   ghcr.io/microclub-usthb/multai-pwa    (pwa/, the member app for browsers)
 #
 # Repository variables for the web build (all optional): VITE_API_BASE_URL (default /api),
 # VITE_APP_TITLE (default MultAI), MULTAI_PUBLIC_URL.
 #
-# The two GHCR packages (multai-back, multai-front) must allow this repository to
+# The GHCR packages (multai-back, multai-front, multai-pwa) must allow this repository to
 # write: Package settings > Manage Actions access > add this repository (Write).
 
 on:
@@ -37,7 +38,7 @@ jobs:
       contents: read
       packages: write
     strategy:
-      # One image failing to push (for example a missing package permission) must not cancel the other.
+      # One image failing to push (for example a missing package permission) must not cancel the others.
       fail-fast: false
       matrix:
         include:
@@ -47,6 +48,9 @@ jobs:
           - app: frontend
             context: frontend
             image: ghcr.io/microclub-usthb/multai-front
+          - app: pwa
+            context: pwa
+            image: ghcr.io/microclub-usthb/multai-pwa
     steps:
       - uses: actions/checkout@v4
 

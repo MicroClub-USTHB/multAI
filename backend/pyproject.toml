@@ -77,6 +77,8 @@ dev = [
 ]
 [tool.pytest.ini_options]
 pythonpath = ["."]
+# scripts/test_routes.py is a manual smoke test that needs a running MinIO.
+testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
     "e2e: tests that require a running backend and infrastructure services",

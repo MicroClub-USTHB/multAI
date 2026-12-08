@@ -264,3 +264,20 @@ async def test_mcdi_callback_invalid_state() -> None:
 
     assert exc_info.value.status_code == 401
     assert "Invalid state" in exc_info.value.detail
+
+
+def test_staff_identity_prefers_the_email_then_the_mcid_id() -> None:
+    from app.service.mcdi_roles import resolve_staff_identity
+
+    assert (
+        resolve_staff_identity({"member": {"id": "42", "email": " Lead@Club.info "}})
+        == "lead@club.info"
+    )
+    assert resolve_staff_identity({"member": {"id": "42", "email": None}}) == (
+        "mcid-42@mcid.invalid"
+    )
+    assert resolve_staff_identity({"member": {"id": "42", "email": ""}}) == (
+        "mcid-42@mcid.invalid"
+    )
+    assert resolve_staff_identity({"member": {}}) is None
+    assert resolve_staff_identity({}) is None

@@ -12,8 +12,16 @@ export function listEventPhotos(eventId: string, offset: number) {
   })
 }
 
-/** Same-origin URL, so the staff cookie authorises the <img> request. */
-export function eventPhotoImageUrl(eventId: string, photoId: string) {
+/**
+ * Same-origin URL, so the staff cookie authorises the <img> request. `thumb`
+ * (480 px) fits a grid tile; a photo with no smaller copy comes back as its
+ * original.
+ */
+export function eventPhotoImageUrl(
+  eventId: string,
+  photoId: string,
+  size: 'medium' | 'original' | 'thumb' = 'original',
+) {
   const base = env.VITE_API_BASE_URL.replace(/\/+$/, '')
-  return `${base}/staff/events/${eventId}/photos/${photoId}/image`
+  return `${base}/staff/events/${eventId}/photos/${photoId}/image?size=${size}`
 }

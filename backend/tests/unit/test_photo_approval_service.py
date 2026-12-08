@@ -83,12 +83,14 @@ def _make_service(
     photo_querier: AsyncMock,
     storage_service: AsyncMock,
     audit_service: AsyncMock | None = None,
+    variant_service: AsyncMock | None = None,
 ) -> PhotoApprovalService:
     return PhotoApprovalService(
         photo_approval_querier=approval_querier,
         photo_querier=photo_querier,
         storage_service=storage_service,
         audit_service=audit_service,
+        variant_service=variant_service or AsyncMock(),
     )
 
 
@@ -218,6 +220,32 @@ class TestRejectDecision:
         approval_querier.delete_photo_approvals_by_photo_id.assert_awaited_once_with(
             photo_id=photo_id
         )
+
+    @pytest.mark.asyncio
+    async def test_rejection_deletes_the_smaller_copies_too(
+        self,
+        approval_querier: AsyncMock,
+        photo_querier: AsyncMock,
+        storage_service: AsyncMock,
+    ) -> None:
+        photo_id = uuid.uuid4()
+        photo_querier.get_photo_by_id.return_value = _make_photo(
+            storage_key="photos/reject-me.jpg"
+        )
+        approval_querier.update_photo_approval_decision.return_value = MagicMock()
+        approval_querier.get_photo_approvals_by_photo_id.return_value = (
+            _mock_async_iter([_make_approval("rejected")])
+        )
+        variants = AsyncMock()
+
+        service = _make_service(
+            approval_querier, photo_querier, storage_service, variant_service=variants
+        )
+        await service.decide(
+            photo_id=photo_id, user_id=uuid.uuid4(), decision="rejected"
+        )
+
+        variants.delete.assert_awaited_once_with(photo_id)
 
     @pytest.mark.asyncio
     async def test_storage_deletion_failure_does_not_raise(

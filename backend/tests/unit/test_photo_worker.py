@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, patch, MagicMock
 import pytest
 
 from app.service.face_embedding import DetectedFace, FaceImagePayload
-from app.worker.photo_worker.main import PhotoWorker
+from app.worker.photo_worker.main import PhotoNotFound, PhotoWorker
 from app.worker.photo_worker.schema.event import PhotoProcessEvent
 from db.generated import models
 
@@ -232,3 +232,68 @@ async def test_minio_retry_logic(photo_worker):
         assert payload["bytes"] == b"image_data"
         assert mock_bucket_get.call_count == 3
         assert mock_sleep.call_count == 2
+
+
+def _job(status: str) -> MagicMock:
+    return MagicMock(status=status)
+
+
+@pytest.mark.asyncio
+async def test_a_photo_not_found_is_retried_not_dropped() -> None:
+    # An approval publishes before its transaction commits: the photo is not
+    # visible yet, and dropping the message would lose its analysis for good.
+    photos, jobs = AsyncMock(), AsyncMock()
+    photos.get_photo_by_id.return_value = None
+
+    with pytest.raises(PhotoNotFound):
+        await PhotoWorker.still_needs_analysis(
+            uuid.uuid4(), photo_querier=photos, processing_job_querier=jobs
+        )
+    jobs.get_processing_job_by_photo_id.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_already_analysed_photo_is_skipped() -> None:
+    photos, jobs = AsyncMock(), AsyncMock()
+    photos.get_photo_by_id.return_value = MagicMock()
+    jobs.get_processing_job_by_photo_id.return_value = _job("completed")
+
+    assert not await PhotoWorker.still_needs_analysis(
+        uuid.uuid4(), photo_querier=photos, processing_job_querier=jobs
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("job", [None, _job("failed")])
+async def test_a_photo_not_analysed_yet_is_processed(job: MagicMock | None) -> None:
+    photos, jobs = AsyncMock(), AsyncMock()
+    photos.get_photo_by_id.return_value = MagicMock()
+    jobs.get_processing_job_by_photo_id.return_value = job
+
+    assert await PhotoWorker.still_needs_analysis(
+        uuid.uuid4(), photo_querier=photos, processing_job_querier=jobs
+    )
+
+
+@pytest.mark.asyncio
+async def test_analyse_stores_the_smaller_copies_of_the_photo(
+    sample_event, mock_face_service
+):
+    variants = MagicMock()
+    variants.store = AsyncMock(return_value=True)
+    mock_face_service.detect_faces.return_value = []
+    load_image = AsyncMock(
+        return_value=FaceImagePayload(
+            filename="test.jpg", content_type="image/jpeg", bytes=b"jpeg-bytes"
+        )
+    )
+
+    analyzed = await PhotoWorker.analyze(
+        sample_event.model_dump_json().encode(),
+        face_service=mock_face_service,
+        load_image=load_image,
+        variant_service=variants,
+    )
+
+    assert analyzed is not None
+    variants.store.assert_awaited_once_with(sample_event.photo_id, b"jpeg-bytes")

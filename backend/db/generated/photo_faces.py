@@ -3,7 +3,7 @@
 #   sqlc v1.31.1
 # source: photo_faces.sql
 import dataclasses
-from typing import Any, Optional
+from typing import Any, AsyncIterator, List, Optional
 import uuid
 
 import sqlalchemy
@@ -12,23 +12,105 @@ import sqlalchemy.ext.asyncio
 from db.generated import models
 
 
-INSERT_PHOTO_FACE_WITH_APPROVAL = """-- name: insert_photo_face_with_approval \\:one
-WITH matched_user AS (
-    SELECT id AS user_id
-    FROM users
-    WHERE face_embedding IS NOT NULL
-      AND deleted_at IS NULL
-      AND face_embedding <=> :p3\\:\\:vector <= :p4
-    ORDER BY face_embedding <=> :p3\\:\\:vector ASC
-    LIMIT 1
+CREATE_FACE_MATCH = """-- name: create_face_match \\:one
+INSERT INTO face_matches (photo_face_id, user_id, confidence)
+VALUES (:p1, :p2, :p3)
+RETURNING id, photo_face_id, user_id, confidence, created_at
+"""
+
+
+DELETE_FACE_MATCHES_FOR_USER = """-- name: delete_face_matches_for_user \\:many
+DELETE FROM face_matches WHERE user_id = :p1
+RETURNING photo_face_id
+"""
+
+
+FIND_PAST_FACES_FOR_USER = """-- name: find_past_faces_for_user \\:many
+WITH me AS MATERIALIZED (
+    SELECT u.id AS member_id, u.face_embedding
+    FROM users u
+    WHERE u.id = :p2 AND u.face_embedding IS NOT NULL
 ),
-insert_face AS (
+nearest AS MATERIALIZED (
+    SELECT pf.id AS face_id,
+           pf.photo_id,
+           ph.event_id,
+           pf.embedding,
+           pf.embedding <=> (SELECT face_embedding FROM me) AS distance
+    FROM photo_faces pf
+    JOIN photos ph ON ph.id = pf.photo_id
+    WHERE ph.event_id IN (
+        SELECT ep.event_id FROM event_participants ep
+        WHERE ep.user_id = :p2
+    )
+      AND (:p3\\:\\:uuid IS NULL OR ph.event_id = :p3)
+    ORDER BY pf.embedding <=> (SELECT face_embedding FROM me)
+    LIMIT :p4
+)
+SELECT DISTINCT ON (n.photo_id)
+       n.face_id AS photo_face_id,
+       n.photo_id,
+       n.distance\\:\\:float8 AS distance,
+       (SELECT COUNT(*) FROM photo_faces all_faces
+        WHERE all_faces.photo_id = n.photo_id)\\:\\:int AS faces_on_photo
+FROM nearest n
+CROSS JOIN me
+JOIN photos p ON p.id = n.photo_id
+WHERE n.distance <= :p1\\:\\:float8
+  AND p.status <> 'rejected'
+  AND NOT EXISTS (
+      SELECT 1 FROM face_matches fm WHERE fm.photo_face_id = n.face_id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM face_matches fm
+      JOIN photo_faces linked ON linked.id = fm.photo_face_id
+      WHERE linked.photo_id = n.photo_id AND fm.user_id = me.member_id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM photo_approvals pa
+      WHERE pa.photo_id = n.photo_id AND pa.user_id = me.member_id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM users other
+      JOIN event_participants oep
+        ON oep.user_id = other.id AND oep.event_id = n.event_id
+      WHERE other.id <> me.member_id
+        AND other.face_embedding IS NOT NULL
+        AND other.deleted_at IS NULL
+        AND other.face_embedding <=> n.embedding < n.distance
+  )
+ORDER BY n.photo_id, n.distance
+"""
+
+
+@dataclasses.dataclass()
+class FindPastFacesForUserRow:
+    photo_face_id: uuid.UUID
+    photo_id: uuid.UUID
+    distance: float
+    faces_on_photo: int
+
+
+INSERT_PHOTO_FACE_WITH_APPROVAL = """-- name: insert_photo_face_with_approval \\:one
+WITH insert_face AS (
     INSERT INTO photo_faces (photo_id, face_index, embedding, bbox)
     VALUES (:p1, :p2, :p3\\:\\:vector, :p5)
     ON CONFLICT (photo_id, face_index)
     DO UPDATE SET embedding = EXCLUDED.embedding,
                   bbox = EXCLUDED.bbox
     RETURNING id, photo_id, face_index
+),
+matched_user AS (
+    SELECT u.id AS user_id
+    FROM insert_face f
+    JOIN photos p ON p.id = f.photo_id
+    JOIN event_participants ep ON ep.event_id = p.event_id
+    JOIN users u ON u.id = ep.user_id
+    WHERE u.face_embedding IS NOT NULL
+      AND u.deleted_at IS NULL
+      AND u.face_embedding <=> :p3\\:\\:vector <= :p4
+    ORDER BY u.face_embedding <=> :p3\\:\\:vector ASC
+    LIMIT 1
 ),
 matched AS (
     SELECT insert_face.photo_id, matched_user.user_id
@@ -50,6 +132,60 @@ class InsertPhotoFaceWithApprovalParams:
     face_embedding: Optional[Any]
     bbox: Optional[str]
     decision: str
+
+
+LIST_FACE_BOXES_FOR_MEMBER = """-- name: list_face_boxes_for_member \\:many
+SELECT pf.photo_id,
+       pf.bbox,
+       EXISTS (
+           SELECT 1 FROM face_matches fm
+           WHERE fm.photo_face_id = pf.id AND fm.user_id = :p1
+       ) AS is_linked,
+       EXISTS (
+           SELECT 1 FROM photo_approvals pa
+           WHERE pa.photo_id = pf.photo_id AND pa.user_id = :p1
+       ) AS was_asked,
+       -- 2 is the largest cosine distance\\: a member with no face matches none.
+       COALESCE(
+           pf.embedding <=> (
+               SELECT u.face_embedding FROM users u WHERE u.id = :p1
+           ),
+           2
+       )\\:\\:float8 AS distance
+FROM photo_faces pf
+WHERE pf.photo_id = ANY(:p2\\:\\:uuid[])
+ORDER BY pf.photo_id, pf.face_index
+"""
+
+
+@dataclasses.dataclass()
+class ListFaceBoxesForMemberRow:
+    photo_id: uuid.UUID
+    bbox: Optional[str]
+    is_linked: bool
+    was_asked: bool
+    distance: float
+
+
+LIST_FACE_BOXES_FOR_PHOTOS = """-- name: list_face_boxes_for_photos \\:many
+SELECT photo_id, bbox
+FROM photo_faces
+WHERE photo_id = ANY(:p1\\:\\:uuid[])
+ORDER BY photo_id, face_index
+"""
+
+
+@dataclasses.dataclass()
+class ListFaceBoxesForPhotosRow:
+    photo_id: uuid.UUID
+    bbox: Optional[str]
+
+
+LIST_PHOTOS_MISSING_FACE_IMAGE_SIZE = """-- name: list_photos_missing_face_image_size \\:many
+SELECT DISTINCT photo_id
+FROM photo_faces
+WHERE bbox IS NOT NULL AND bbox\\:\\:jsonb -> 'image_width' IS NULL
+"""
 
 
 PHOTO_FACES_ENSURE_FACE_MATCH = """-- name: photo_faces_ensure_face_match \\:one
@@ -147,6 +283,18 @@ LIMIT 1
 """
 
 
+SET_FACE_IMAGE_SIZE = """-- name: set_face_image_size \\:exec
+UPDATE photo_faces
+SET bbox = (
+    bbox\\:\\:jsonb || jsonb_build_object(
+        'image_width', :p1\\:\\:int,
+        'image_height', :p2\\:\\:int
+    )
+)\\:\\:text
+WHERE photo_id = :p3 AND bbox IS NOT NULL
+"""
+
+
 UPSERT_PHOTO_FACE = """-- name: upsert_photo_face \\:one
 INSERT INTO photo_faces (
     photo_id,
@@ -172,9 +320,53 @@ LIMIT 1
 """
 
 
+WIDEN_FACE_SEARCH = """-- name: widen_face_search \\:exec
+SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true),
+       set_config('hnsw.ef_search', '200', true)
+"""
+
+
+@dataclasses.dataclass()
+class WidenFaceSearchRow:
+    set_config: str
+    set_config_2: str
+
+
 class AsyncQuerier:
     def __init__(self, conn: sqlalchemy.ext.asyncio.AsyncConnection):
         self._conn = conn
+
+    async def create_face_match(self, *, photo_face_id: uuid.UUID, user_id: uuid.UUID, confidence: float) -> Optional[models.FaceMatch]:
+        row = (await self._conn.execute(sqlalchemy.text(CREATE_FACE_MATCH), {"p1": photo_face_id, "p2": user_id, "p3": confidence})).first()
+        if row is None:
+            return None
+        return models.FaceMatch(
+            id=row[0],
+            photo_face_id=row[1],
+            user_id=row[2],
+            confidence=row[3],
+            created_at=row[4],
+        )
+
+    async def delete_face_matches_for_user(self, *, user_id: uuid.UUID) -> AsyncIterator[uuid.UUID]:
+        result = await self._conn.stream(sqlalchemy.text(DELETE_FACE_MATCHES_FOR_USER), {"p1": user_id})
+        async for row in result:
+            yield row[0]
+
+    async def find_past_faces_for_user(self, *, max_distance: float, user_id: uuid.UUID, event_id: Optional[uuid.UUID], max_faces: int) -> AsyncIterator[FindPastFacesForUserRow]:
+        result = await self._conn.stream(sqlalchemy.text(FIND_PAST_FACES_FOR_USER), {
+            "p1": max_distance,
+            "p2": user_id,
+            "p3": event_id,
+            "p4": max_faces,
+        })
+        async for row in result:
+            yield FindPastFacesForUserRow(
+                photo_face_id=row[0],
+                photo_id=row[1],
+                distance=row[2],
+                faces_on_photo=row[3],
+            )
 
     async def insert_photo_face_with_approval(self, arg: InsertPhotoFaceWithApprovalParams) -> Optional[models.PhotoApproval]:
         row = (await self._conn.execute(sqlalchemy.text(INSERT_PHOTO_FACE_WITH_APPROVAL), {
@@ -194,6 +386,30 @@ class AsyncQuerier:
             decision=row[3],
             decided_at=row[4],
         )
+
+    async def list_face_boxes_for_member(self, *, user_id: uuid.UUID, photo_ids: List[uuid.UUID]) -> AsyncIterator[ListFaceBoxesForMemberRow]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_FACE_BOXES_FOR_MEMBER), {"p1": user_id, "p2": photo_ids})
+        async for row in result:
+            yield ListFaceBoxesForMemberRow(
+                photo_id=row[0],
+                bbox=row[1],
+                is_linked=row[2],
+                was_asked=row[3],
+                distance=row[4],
+            )
+
+    async def list_face_boxes_for_photos(self, *, photo_ids: List[uuid.UUID]) -> AsyncIterator[ListFaceBoxesForPhotosRow]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_FACE_BOXES_FOR_PHOTOS), {"p1": photo_ids})
+        async for row in result:
+            yield ListFaceBoxesForPhotosRow(
+                photo_id=row[0],
+                bbox=row[1],
+            )
+
+    async def list_photos_missing_face_image_size(self) -> AsyncIterator[uuid.UUID]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_PHOTOS_MISSING_FACE_IMAGE_SIZE))
+        async for row in result:
+            yield row[0]
 
     async def photo_faces_ensure_face_match(self, arg: PhotoFacesEnsureFaceMatchParams) -> Optional[PhotoFacesEnsureFaceMatchRow]:
         row = (await self._conn.execute(sqlalchemy.text(PHOTO_FACES_ENSURE_FACE_MATCH), {
@@ -238,6 +454,9 @@ class AsyncQuerier:
             return None
         return row[0]
 
+    async def set_face_image_size(self, *, image_width: int, image_height: int, photo_id: uuid.UUID) -> None:
+        await self._conn.execute(sqlalchemy.text(SET_FACE_IMAGE_SIZE), {"p1": image_width, "p2": image_height, "p3": photo_id})
+
     async def upsert_photo_face(self, *, photo_id: uuid.UUID, face_index: int, dollar_3: Any, bbox: Optional[str]) -> Optional[models.PhotoFace]:
         row = (await self._conn.execute(sqlalchemy.text(UPSERT_PHOTO_FACE), {
             "p1": photo_id,
@@ -261,3 +480,6 @@ class AsyncQuerier:
         if row is None:
             return None
         return row[0]
+
+    async def widen_face_search(self) -> None:
+        await self._conn.execute(sqlalchemy.text(WIDEN_FACE_SEARCH))

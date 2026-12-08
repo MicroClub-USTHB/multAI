@@ -10,7 +10,7 @@ from app.core.config import settings
 from app.core.exceptions import AppException
 from app.deps.cookie_auth import get_current_staff_user
 from app.schema.response.web.staff_user import StaffUserSchema
-from app.service.mcdi_roles import resolve_staff_role
+from app.service.mcdi_roles import resolve_staff_identity, resolve_staff_role
 from db.generated.models import StaffUser
 
 logger = logging.getLogger(__name__)
@@ -71,12 +71,10 @@ async def mcdi_callback(
         redirect_uri=settings.MCDI_REDIRECT_URI_WEB,
     )
 
-    # Extract email and verify staff access
-    email = mcdi_data.get("member", {}).get("email")
-    if not email:
-        raise AppException.unauthorized("No email provided by MCDI")
-
-    normalized_email = email.strip().lower()
+    # Who it is (email, or MCID id when MCID shares no email) and their access.
+    normalized_email = resolve_staff_identity(mcdi_data)
+    if normalized_email is None:
+        raise AppException.unauthorized("No member returned by MCDI")
     role = resolve_staff_role(mcdi_data)
     if role is None:
         raise AppException.forbidden(

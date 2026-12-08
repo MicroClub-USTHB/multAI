@@ -2,7 +2,7 @@ from typing import Annotated
 from fastapi import Cookie, Depends
 from app.container import Container, get_container
 from app.core.exceptions import AppException
-from app.service.mcdi_roles import resolve_staff_role
+from app.service.mcdi_roles import resolve_staff_identity, resolve_staff_role
 from db.generated.models import StaffRole, StaffUser
 
 
@@ -27,15 +27,14 @@ async def get_current_staff_user(
     except Exception:
         raise AppException.unauthorized("MCDI session invalid or expired")
 
-    email = mcdi_data.get("member", {}).get("email")
-    if not email:
-        raise AppException.unauthorized("Invalid MCDI payload: missing email")
+    normalized_email = resolve_staff_identity(mcdi_data)
+    if normalized_email is None:
+        raise AppException.unauthorized("Invalid MCDI payload: missing member")
 
     role = resolve_staff_role(mcdi_data)
     if role is None:
         raise AppException.forbidden("Multimedia or Development role required")
 
-    normalized_email = email.strip().lower()
     # Access comes from MCDI roles; the table is only a profile row for FKs.
     staff_user = await container.staff_user_querier.get_staff_user_by_email(
         email=normalized_email

@@ -1,5 +1,6 @@
 import base64
 import binascii
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import field_validator
@@ -78,6 +79,12 @@ class Settings(BaseSettings):
     MOBILE_REFRESH_TOKEN_REUSE_GRACE_SECONDS: int = 30
     MOBILE_SESSION_ABSOLUTE_DAYS: int = 30
 
+    # Member PWA (pwa/): the refresh token lives in an httpOnly cookie instead of
+    # the JSON body. The path is the one the browser sees, so it keeps Caddy's /api
+    # prefix: the cookie is only ever sent to the /user/auth/web/* routes.
+    WEB_REFRESH_COOKIE_NAME: str = "multai_member_rt"
+    WEB_REFRESH_COOKIE_PATH: str = "/api/user/auth/web"
+
     # Mobile auth validation defaults
     MOBILE_AUTH_PASSWORD_MIN_LEN: int = 8
     MOBILE_AUTH_PASSWORD_MAX_LEN: int = 128
@@ -89,6 +96,10 @@ class Settings(BaseSettings):
     # In dev env, registration OTPs are fixed to this value and the email/NATS
     # send is skipped, so mobile devs can verify without a real inbox.
     DEV_OTP_BYPASS_CODE: str = "000000"
+    # Temporary, any environment: when set (6 digits), every registration OTP is
+    # this code and no email is sent. For testing while OTP emails are not
+    # reliable; leave empty in normal operation.
+    OTP_FIXED_CODE: str = ""
     # When false, mobile registration skips the OTP verification step entirely
     # and creates the user + session directly (pre-OTP-feature behavior).
     OTP_ACTIVATED: bool = True
@@ -133,8 +144,11 @@ class Settings(BaseSettings):
     FACE_ENCRYPTION_KEY: str
     FIREBASE_CREDENTIALS_PATH: str
 
-    # Transactional email over an HTTP API (POST {base}/messages, bearer key).
-    # EMAIL_FROM must be on a domain verified with the email provider.
+    # Transactional email over an HTTP API, with a bearer key. EMAIL_PROVIDER
+    # picks the API: "bortocall" (POST {EMAIL_HTTP_BASE_URL}/messages) or
+    # "resend" (POST https://api.resend.com/emails). EMAIL_FROM must be on a
+    # domain verified with that provider.
+    EMAIL_PROVIDER: Literal["bortocall", "resend"] = "bortocall"
     EMAIL_HTTP_API_KEY: str = ""
     EMAIL_HTTP_BASE_URL: str = "https://app.bortocall.org/v1"
     EMAIL_FROM: str = ""
@@ -145,6 +159,13 @@ class Settings(BaseSettings):
     MCDI_BASE_URL: str = "https://mcid-api.microclub.info/api"
     MCDI_SERVER_ID: str = ""
     MCDI_REDIRECT_URI_WEB: str = ""
+    # Member sign-in from the PWA. MCID only redirects to URIs whitelisted for
+    # the project, so this one has to be added there next to the staff one,
+    # e.g. https://multai.microclub.info/api/user/auth/web/mcdi/callback.
+    MCDI_REDIRECT_URI_MEMBER: str = ""
+    # Where the PWA lives; members land there after signing in with MCID.
+    # Empty means FRONTEND_URL + "/app".
+    PWA_URL: str = ""
     # MCDI (Discord) role names -> staff role. Matching is case-insensitive.
     # Highest wins: admin > multi_team_lead > multi. No match = no access.
     MCDI_ADMIN_ROLES: list[str] = [
@@ -183,6 +204,14 @@ class Settings(BaseSettings):
                 'python -c "import secrets, base64; '
                 'print(base64.b64encode(secrets.token_bytes(32)).decode())"'
             )
+        return value
+
+    @field_validator("OTP_FIXED_CODE")
+    @classmethod
+    def _validate_otp_fixed_code(cls, value: str) -> str:
+        value = value.strip()
+        if value and not (len(value) == 6 and value.isdigit()):
+            raise ValueError("OTP_FIXED_CODE must be empty or 6 digits")
         return value
 
     @field_validator("debug", mode="before")

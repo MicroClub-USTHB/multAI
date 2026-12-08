@@ -78,11 +78,17 @@ SET face_embedding = $1::vector,
 WHERE id = $2
 RETURNING *;
 
--- name: FindClosestUserByEmbedding :one
-SELECT id,
-       (face_embedding <=> $1::vector) AS distance
-FROM users
-WHERE face_embedding IS NOT NULL
+-- name: FindClosestParticipantByEmbedding :one
+-- The enrolled member who looks most like this face, among those who joined
+-- the event of the photo: a member is only recognised in events they joined.
+SELECT u.id,
+       (u.face_embedding <=> sqlc.arg(embedding)::vector) AS distance
+FROM users u
+JOIN event_participants ep ON ep.user_id = u.id
+JOIN photos p ON p.event_id = ep.event_id
+WHERE p.id = sqlc.arg(photo_id)
+  AND u.face_embedding IS NOT NULL
+  AND u.deleted_at IS NULL
 ORDER BY distance ASC
 LIMIT 1;
 -- name: ListUsersWithEmbedding :many

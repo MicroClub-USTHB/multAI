@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-import json
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import Enum
@@ -25,6 +25,7 @@ from app.service.face_embedding import (
     FaceImagePayload,
 )
 from app.service.face_match import SingleFaceMatchService
+from app.service.photo_variants import PhotoVariantService
 from app.service.user_notification import UserNotificationService
 from app.worker.photo_worker.schema.event import PhotoProcessEvent
 from app.worker.photo_worker.settings import settings as worker_settings
@@ -39,6 +40,13 @@ class PhotoApprovalDecision(str, Enum):
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
+
+
+class PhotoNotFound(Exception):
+    """The photo of a message is not visible (yet): retry the message."""
+
+    def __init__(self, photo_id: uuid.UUID) -> None:
+        super().__init__(f"Photo {photo_id} not found (not committed yet, or deleted)")
 
 
 @dataclass(frozen=True)
@@ -73,6 +81,31 @@ class PhotoWorker:
         if analyzed is not None:
             await self.persist(analyzed)
 
+    @staticmethod
+    async def still_needs_analysis(
+        photo_id: uuid.UUID,
+        *,
+        photo_querier: photo_queries.AsyncQuerier,
+        processing_job_querier: processing_job_queries.AsyncQuerier,
+    ) -> bool:
+        """False when the photo was already analysed and this is a
+        redelivery.
+
+        A photo that cannot be found raises PhotoNotFound, so the message is
+        retried later instead of dropped: it is usually one whose approval
+        has not committed yet (a large import publishes while its
+        transaction is still open). One that was really deleted is given up
+        on after the retries."""
+        if await photo_querier.get_photo_by_id(id=photo_id) is None:
+            raise PhotoNotFound(photo_id)
+        job = await processing_job_querier.get_processing_job_by_photo_id(
+            photo_id=photo_id
+        )
+        if job is not None and job.status == models.ProcessingJobStatus.COMPLETED:
+            logger.info("Photo %s was already analysed, skipping", photo_id)
+            return False
+        return True
+
     @classmethod
     async def analyze(
         cls,
@@ -80,15 +113,21 @@ class PhotoWorker:
         *,
         face_service: FaceEmbeddingService,
         load_image: Callable[[str], Awaitable[FaceImagePayload]] | None = None,
+        variant_service: PhotoVariantService | None = None,
     ) -> AnalyzedPhoto | None:
-        """Download the photo and run face detection. Touches no database,
-        so run_worker calls it before opening a transaction: a pooled
-        connection is no longer held idle through seconds of inference."""
+        """Download the photo, run face detection and store its smaller
+        copies. Touches no database, so run_worker calls it before opening a
+        transaction: a pooled connection is no longer held idle through
+        seconds of inference."""
         event = cls._parse_event(data)
         if event is None:
             return None
         payload = await (load_image or cls._load_image)(event.image_ref)
         faces = await face_service.detect_faces(payload)
+        if variant_service is not None:
+            # Before persist: once matched, the photo shows up in galleries,
+            # which ask for the thumbnail.
+            await variant_service.store(event.photo_id, payload["bytes"])
         return AnalyzedPhoto(event=event, faces=faces)
 
     async def persist(self, analyzed: AnalyzedPhoto) -> None:
@@ -125,12 +164,7 @@ class PhotoWorker:
     ) -> None:
         from app.schema.internal.single_face_match import SingleFaceMatchJob
 
-        bbox = BBoxPayload(
-            x1=float(face.bbox[0]),
-            y1=float(face.bbox[1]),
-            x2=float(face.bbox[2]),
-            y2=float(face.bbox[3]),
-        )
+        bbox = self._bbox_of(face)
 
         job = SingleFaceMatchJob(
             photo_id=event.photo_id,
@@ -159,14 +193,7 @@ class PhotoWorker:
         approvals_created = 0
 
         for face_index, face in enumerate(faces):
-            bbox_json = json.dumps(
-                {
-                    "x1": float(face.bbox[0]),
-                    "y1": float(face.bbox[1]),
-                    "x2": float(face.bbox[2]),
-                    "y2": float(face.bbox[3]),
-                }
-            )
+            bbox_json = self._bbox_of(face).model_dump_json(exclude_none=True)
 
             embedding_literal = "[" + ", ".join(str(x) for x in face.embedding) + "]"
 
@@ -222,6 +249,17 @@ class PhotoWorker:
             logger.info(
                 "No users matched in group photo %s, leaving as pending", event.photo_id
             )
+
+    @staticmethod
+    def _bbox_of(face: DetectedFace) -> BBoxPayload:
+        return BBoxPayload(
+            x1=float(face.bbox[0]),
+            y1=float(face.bbox[1]),
+            x2=float(face.bbox[2]),
+            y2=float(face.bbox[3]),
+            image_width=face.image_width,
+            image_height=face.image_height,
+        )
 
     async def _create_job(
         self, event: PhotoProcessEvent
@@ -319,6 +357,7 @@ async def run_worker() -> None:
 
     # Load the embedding model once; it is a process-wide singleton.
     face_service = get_face_embedding_service()
+    variant_service = PhotoVariantService()
 
     async def handle(data: bytes) -> None:
         # Fresh connection and transaction per message. engine.begin() commits on
@@ -327,7 +366,21 @@ async def run_worker() -> None:
         # pool_pre_ping the connection is also revalidated on checkout, so a
         # Postgres restart is recovered automatically. Errors are logged here so a
         # single bad message does not tear down the subscription.
-        analyzed = await PhotoWorker.analyze(data, face_service=face_service)
+        event = PhotoWorker._parse_event(data)
+        if event is None:
+            return
+        # Checked before the seconds of inference, on a connection of its own
+        # so none is held idle meanwhile.
+        async with engine.connect() as conn:
+            if not await PhotoWorker.still_needs_analysis(
+                event.photo_id,
+                photo_querier=photo_queries.AsyncQuerier(conn),
+                processing_job_querier=processing_job_queries.AsyncQuerier(conn),
+            ):
+                return
+        analyzed = await PhotoWorker.analyze(
+            data, face_service=face_service, variant_service=variant_service
+        )
         if analyzed is None:
             return
         async with engine.begin() as conn:
@@ -355,6 +408,9 @@ async def run_worker() -> None:
         callback=handle,
         stream_name=worker_settings.stream_name,
         durable_name=worker_settings.durable_name,
+        max_ack_pending=worker_settings.max_in_flight,
+        ack_wait_seconds=worker_settings.ack_wait_seconds,
+        max_deliver=worker_settings.max_deliver,
     )
 
     logger.info(

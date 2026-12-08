@@ -34,6 +34,36 @@ class FaceStub:
 class DetectedFace:
     embedding: list[float]
     bbox: Tuple[float, float, float, float]
+    # Size of the image the box was measured on, turned upright.
+    image_width: int | None = None
+    image_height: int | None = None
+
+
+# InsightFace takes images in OpenCV's BGR order, as cv2.imdecode returns them:
+# its detection and recognition models convert to RGB themselves
+# (cv2.dnn.blobFromImage(..., swapRB=True)). Giving them RGB swaps red and blue
+# for the models, which finds fewer faces and gives weaker embeddings.
+
+# Only what matching needs: boxes and landmarks from detection, the embedding
+# from recognition. The model pack also ships 3D landmarks, 2D landmarks and
+# age/gender, which would otherwise run on every face for nothing (~150 MB of
+# weights, and the 3D landmarks alone cost half as much as recognition).
+FACE_MODEL_MODULES = ("detection", "recognition")
+
+
+def decode_image(payload: FaceImagePayload) -> np.ndarray:
+    """The image in BGR order, as the InsightFace models take it, turned
+    upright from its EXIF orientation (OpenCV does that when decoding)."""
+
+    buffer = np.frombuffer(payload["bytes"], dtype=np.uint8)
+    image = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
+
+    if image is None:
+        raise AppException.bad_request(
+            f"Cannot decode uploaded image {payload['filename']}"
+        )
+
+    return image
 
 
 class FaceEmbedding:
@@ -69,6 +99,7 @@ class FaceEmbedding:
         self.model = FaceAnalysis(
             name=self.model_name,
             providers=list(self.providers),
+            allowed_modules=list(FACE_MODEL_MODULES),
         )
         print("[FaceEmbedding] model loaded!")
 
@@ -94,9 +125,7 @@ class FaceEmbedding:
         if self.model is None or not self._initialized:
             raise RuntimeError("Model not ready. Call `prepare()` first.")
 
-        image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-
-        faces: list[FaceStub] = self.model.get(image_rgb)  # type: ignore
+        faces: list[FaceStub] = self.model.get(image)  # type: ignore
 
         if not faces:
             raise ValueError("No faces detected by the model")
@@ -152,13 +181,13 @@ class FaceEmbeddingService:
         async for payload in payloads:
             has_payload = True
             # Decoding a large image takes ~100 ms; keep it off the event loop.
-            image_rgb = await asyncio.to_thread(self._decode_rgb, payload)
+            image = await asyncio.to_thread(self._decode_image, payload)
 
             if self.face_embedding.model is None:
                 raise RuntimeError("Model is not initialized")
             faces: list[FaceStub] = await asyncio.to_thread(  # type: ignore
                 self.face_embedding.model.get,
-                image_rgb,  # type: ignore
+                image,  # type: ignore
             )
 
             if not faces:
@@ -198,13 +227,12 @@ class FaceEmbeddingService:
         for payload in payloads:
             try:
                 image = self._decode_image(payload)
-                image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
 
                 if self.face_embedding.model is None:
                     raise RuntimeError("Model is not initialized")
                 faces: list[FaceStub] = await asyncio.to_thread(  # type: ignore
                     self.face_embedding.model.get,
-                    image_rgb,  # type: ignore
+                    image,  # type: ignore
                 )
 
                 results[payload["filename"]] = [
@@ -228,32 +256,28 @@ class FaceEmbeddingService:
         return await asyncio.to_thread(self._detect_faces_sync, payload)
 
     def _detect_faces_sync(self, payload: FaceImagePayload) -> list[DetectedFace]:
-        image_rgb = self._decode_rgb(payload)
+        image = self._decode_image(payload)
 
         if self.face_embedding.model is None:
             raise RuntimeError("Model is not initialized")
-        faces: list[FaceStub] = self.face_embedding.model.get(image_rgb)  # type: ignore
+        faces: list[FaceStub] = self.face_embedding.model.get(image)  # type: ignore
 
+        height, width = image.shape[:2]
         detected: list[DetectedFace] = []
         for face in faces:
             if face.embedding is None:
                 continue
             embedding = face.embedding.astype(float).flatten().tolist()
-            detected.append(DetectedFace(embedding=embedding, bbox=face.bbox))
+            detected.append(
+                DetectedFace(
+                    embedding=embedding,
+                    bbox=face.bbox,
+                    image_width=width,
+                    image_height=height,
+                )
+            )
 
         return detected
 
-    def _decode_rgb(self, payload: FaceImagePayload) -> np.ndarray:
-        return cv2.cvtColor(self._decode_image(payload), cv2.COLOR_BGR2RGB)
-
     def _decode_image(self, payload: FaceImagePayload) -> np.ndarray:
-
-        buffer = np.frombuffer(payload["bytes"], dtype=np.uint8)
-        image = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
-
-        if image is None:
-            raise AppException.bad_request(
-                f"Cannot decode uploaded image {payload['filename']}"
-            )
-
-        return image
+        return decode_image(payload)

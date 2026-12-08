@@ -3,6 +3,7 @@
 #   sqlc v1.31.1
 # source: stats.sql
 import dataclasses
+import datetime
 from typing import AsyncIterator, Optional
 import uuid
 
@@ -12,9 +13,100 @@ import sqlalchemy.ext.asyncio
 from db.generated import models
 
 
+COUNT_IMPORT_REQUESTS_AWAITING_REVIEW = """-- name: count_import_requests_awaiting_review \\:one
+SELECT COUNT(*)\\:\\:int FROM upload_request_groups WHERE status = 'pending'
+"""
+
+
 GET_ACTIVE_EVENTS_COUNT = """-- name: get_active_events_count \\:one
 SELECT COUNT(*) FROM events WHERE status = 'scheduled'
 """
+
+
+GET_EVENT_PROCESSING_PROGRESS = """-- name: get_event_processing_progress \\:many
+WITH jobs AS (
+    SELECT photo_id,
+           BOOL_OR(status = 'completed') AS analysed,
+           BOOL_OR(status = 'running') AS running,
+           BOOL_OR(status = 'failed') AS failed,
+           MAX(completed_at) FILTER (WHERE status = 'completed') AS analysed_at
+    FROM processing_jobs
+    GROUP BY photo_id
+),
+faces AS (
+    SELECT p.event_id, COUNT(*) AS faces
+    FROM photo_faces pf
+    JOIN photos p ON p.id = pf.photo_id
+    GROUP BY p.event_id
+),
+photo_state AS (
+    SELECT p.event_id,
+           p.status = 'rejected' AS rejected,
+           COALESCE(j.analysed, FALSE) AS analysed,
+           COALESCE(j.running, FALSE) AS running,
+           COALESCE(j.failed, FALSE) AS failed,
+           j.analysed_at
+    FROM photos p
+    LEFT JOIN jobs j ON j.photo_id = p.id
+),
+per_event AS (
+    SELECT event_id,
+           COUNT(*) AS imported,
+           COUNT(*) FILTER (WHERE rejected) AS rejected,
+           COUNT(*) FILTER (WHERE NOT rejected AND analysed) AS analysed,
+           COUNT(*) FILTER (WHERE NOT rejected AND NOT analysed AND running) AS running,
+           COUNT(*) FILTER (
+               WHERE NOT rejected AND NOT analysed AND NOT running AND failed
+           ) AS failed,
+           COUNT(*) FILTER (
+               WHERE analysed_at > NOW() - INTERVAL '10 minutes'
+           ) AS analysed_last_10_min,
+           MAX(analysed_at) AS last_analysed_at
+    FROM photo_state
+    GROUP BY event_id
+),
+importing AS (
+    SELECT event_id,
+           SUM(GREATEST(
+               total_photo_count - processed_photo_count - failed_photo_count, 0
+           )) AS to_import
+    FROM upload_request_groups
+    WHERE status = 'approved' AND processing_status IN ('pending', 'running')
+    GROUP BY event_id
+)
+SELECT e.id AS event_id,
+       e.name,
+       COALESCE(pe.imported, 0)\\:\\:int AS imported,
+       COALESCE(pe.rejected, 0)\\:\\:int AS rejected,
+       COALESCE(pe.analysed, 0)\\:\\:int AS analysed,
+       COALESCE(pe.running, 0)\\:\\:int AS running,
+       COALESCE(pe.failed, 0)\\:\\:int AS failed,
+       COALESCE(f.faces, 0)\\:\\:int AS faces,
+       COALESCE(pe.analysed_last_10_min, 0)\\:\\:int AS analysed_last_10_min,
+       pe.last_analysed_at\\:\\:timestamptz AS last_analysed_at,
+       COALESCE(i.to_import, 0)\\:\\:int AS to_import
+FROM events e
+LEFT JOIN per_event pe ON pe.event_id = e.id
+LEFT JOIN importing i ON i.event_id = e.id
+LEFT JOIN faces f ON f.event_id = e.id
+WHERE pe.event_id IS NOT NULL OR i.event_id IS NOT NULL
+ORDER BY e.event_date DESC, e.name
+"""
+
+
+@dataclasses.dataclass()
+class GetEventProcessingProgressRow:
+    event_id: uuid.UUID
+    name: str
+    imported: int
+    rejected: int
+    analysed: int
+    running: int
+    failed: int
+    faces: int
+    analysed_last_10_min: int
+    last_analysed_at: datetime.datetime
+    to_import: int
 
 
 GET_PROCESSING_JOB_METRICS = """-- name: get_processing_job_metrics \\:one
@@ -60,11 +152,34 @@ class AsyncQuerier:
     def __init__(self, conn: sqlalchemy.ext.asyncio.AsyncConnection):
         self._conn = conn
 
+    async def count_import_requests_awaiting_review(self) -> Optional[int]:
+        row = (await self._conn.execute(sqlalchemy.text(COUNT_IMPORT_REQUESTS_AWAITING_REVIEW))).first()
+        if row is None:
+            return None
+        return row[0]
+
     async def get_active_events_count(self) -> Optional[int]:
         row = (await self._conn.execute(sqlalchemy.text(GET_ACTIVE_EVENTS_COUNT))).first()
         if row is None:
             return None
         return row[0]
+
+    async def get_event_processing_progress(self) -> AsyncIterator[GetEventProcessingProgressRow]:
+        result = await self._conn.stream(sqlalchemy.text(GET_EVENT_PROCESSING_PROGRESS))
+        async for row in result:
+            yield GetEventProcessingProgressRow(
+                event_id=row[0],
+                name=row[1],
+                imported=row[2],
+                rejected=row[3],
+                analysed=row[4],
+                running=row[5],
+                failed=row[6],
+                faces=row[7],
+                analysed_last_10_min=row[8],
+                last_analysed_at=row[9],
+                to_import=row[10],
+            )
 
     async def get_processing_job_metrics(self) -> Optional[GetProcessingJobMetricsRow]:
         row = (await self._conn.execute(sqlalchemy.text(GET_PROCESSING_JOB_METRICS))).first()
