@@ -81,8 +81,11 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
               final path = _mediumPaths[photoId] ?? widget.initialPaths[photoId];
               if (path == null) {
                 return PhotoViewGalleryPageOptions.customChild(
-                  child: const Center(
-                    child: CircularProgressIndicator(color: Colors.white),
+                  child: GestureDetector(
+                    onTap: () => _loadMedium(photoId),
+                    child: const Center(
+                      child: CircularProgressIndicator(color: Colors.white),
+                    ),
                   ),
                   minScale: PhotoViewComputedScale.contained,
                   maxScale: PhotoViewComputedScale.covered * 3,
