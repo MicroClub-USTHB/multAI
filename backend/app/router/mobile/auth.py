@@ -1,5 +1,7 @@
 from typing import Optional
 
+from pydantic import BaseModel
+
 from fastapi import APIRouter, Depends, Request, UploadFile
 from fastapi.responses import Response
 from app.core.image_validation import build_image_payload
@@ -13,6 +15,9 @@ from app.deps.token_auth import MobileUserSchema, get_current_mobile_user
 from app.deps.rate_limit import RateLimiter
 
 from app.schema.request.mobile.auth import (
+    ForgotPasswordRequest,
+    ForgotPasswordVerifyRequest,
+    ResetPasswordRequest,
     MobileLoginRequest,
     MobileRegisterRequest,
     RegisterVerifyRequest,
@@ -326,3 +331,56 @@ async def get_avatar_image(
         media_type=content_type,
         headers={"Content-Disposition": f'inline; filename="{filename}"'},
     )
+
+
+# --- Forgotten password (issue #142) ---
+
+
+class ResetTokenResponse(BaseModel):
+    reset_token: str
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+@router.post(
+    "/forgot-password",
+    response_model=MessageResponse,
+    dependencies=[Depends(RateLimiter(requests=3, window=60))],
+)
+async def forgot_password(
+    req: ForgotPasswordRequest,
+    container: Container = Depends(get_container),
+) -> MessageResponse:
+    """Sends a 6-digit code if the address has a password account. Always the
+    same answer, so it can't tell which addresses exist."""
+    await container.password_reset_service.request_code(req.email)
+    return MessageResponse(message="If this address has an account, a code is on its way.")
+
+
+@router.post(
+    "/forgot-password/verify",
+    response_model=ResetTokenResponse,
+    dependencies=[Depends(RateLimiter(requests=10, window=60))],
+)
+async def forgot_password_verify(
+    req: ForgotPasswordVerifyRequest,
+    container: Container = Depends(get_container),
+) -> ResetTokenResponse:
+    token = await container.password_reset_service.verify_code(req.email, req.otp)
+    return ResetTokenResponse(reset_token=token)
+
+
+@router.post(
+    "/reset-password",
+    response_model=MessageResponse,
+    dependencies=[Depends(RateLimiter(requests=5, window=60))],
+)
+async def reset_password(
+    req: ResetPasswordRequest,
+    container: Container = Depends(get_container),
+) -> MessageResponse:
+    """Sets the new password and signs the member out everywhere."""
+    await container.password_reset_service.reset(req.reset_token, req.new_password)
+    return MessageResponse(message="Password changed. Sign in with your new password.")

@@ -22,6 +22,7 @@ from app.service.users import AuthService
 from app.service.past_photo_match import PastPhotoMatchService
 from app.service.user_notification import UserNotificationService
 from app.service.mcdi import McdiService
+from app.service.password_reset import PasswordResetService
 from db.generated import devices as device_queries
 from db.generated import photo_approvals as photo_approval_queries
 from db.generated import processing_jobs as processing_job_queries
@@ -105,6 +106,13 @@ class Container:
             session_querier=self.session_querier,
             refresh_token_querier=self.refresh_token_querier,
             face_embedding_service=self.face_embedding_service,
+        )
+
+        self.password_reset_service = PasswordResetService(
+            user_querier=self.user_querier,
+            session_querier=self.session_querier,
+            redis=self.redis,
+            fixed_code=AuthService._fixed_register_otp(),
         )
 
         self.staff_drive_service = StaffDriveService(
