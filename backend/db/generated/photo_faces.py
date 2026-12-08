@@ -3,7 +3,7 @@
 #   sqlc v1.31.1
 # source: photo_faces.sql
 import dataclasses
-from typing import Any, AsyncIterator, Optional
+from typing import Any, AsyncIterator, List, Optional
 import uuid
 
 import sqlalchemy
@@ -134,6 +134,60 @@ class InsertPhotoFaceWithApprovalParams:
     decision: str
 
 
+LIST_FACE_BOXES_FOR_MEMBER = """-- name: list_face_boxes_for_member \\:many
+SELECT pf.photo_id,
+       pf.bbox,
+       EXISTS (
+           SELECT 1 FROM face_matches fm
+           WHERE fm.photo_face_id = pf.id AND fm.user_id = :p1
+       ) AS is_linked,
+       EXISTS (
+           SELECT 1 FROM photo_approvals pa
+           WHERE pa.photo_id = pf.photo_id AND pa.user_id = :p1
+       ) AS was_asked,
+       -- 2 is the largest cosine distance\\: a member with no face matches none.
+       COALESCE(
+           pf.embedding <=> (
+               SELECT u.face_embedding FROM users u WHERE u.id = :p1
+           ),
+           2
+       )\\:\\:float8 AS distance
+FROM photo_faces pf
+WHERE pf.photo_id = ANY(:p2\\:\\:uuid[])
+ORDER BY pf.photo_id, pf.face_index
+"""
+
+
+@dataclasses.dataclass()
+class ListFaceBoxesForMemberRow:
+    photo_id: uuid.UUID
+    bbox: Optional[str]
+    is_linked: bool
+    was_asked: bool
+    distance: float
+
+
+LIST_FACE_BOXES_FOR_PHOTOS = """-- name: list_face_boxes_for_photos \\:many
+SELECT photo_id, bbox
+FROM photo_faces
+WHERE photo_id = ANY(:p1\\:\\:uuid[])
+ORDER BY photo_id, face_index
+"""
+
+
+@dataclasses.dataclass()
+class ListFaceBoxesForPhotosRow:
+    photo_id: uuid.UUID
+    bbox: Optional[str]
+
+
+LIST_PHOTOS_MISSING_FACE_IMAGE_SIZE = """-- name: list_photos_missing_face_image_size \\:many
+SELECT DISTINCT photo_id
+FROM photo_faces
+WHERE bbox IS NOT NULL AND bbox\\:\\:jsonb -> 'image_width' IS NULL
+"""
+
+
 PHOTO_FACES_ENSURE_FACE_MATCH = """-- name: photo_faces_ensure_face_match \\:one
 WITH upserted_photo_face AS (
     INSERT INTO photo_faces (
@@ -229,6 +283,18 @@ LIMIT 1
 """
 
 
+SET_FACE_IMAGE_SIZE = """-- name: set_face_image_size \\:exec
+UPDATE photo_faces
+SET bbox = (
+    bbox\\:\\:jsonb || jsonb_build_object(
+        'image_width', :p1\\:\\:int,
+        'image_height', :p2\\:\\:int
+    )
+)\\:\\:text
+WHERE photo_id = :p3 AND bbox IS NOT NULL
+"""
+
+
 UPSERT_PHOTO_FACE = """-- name: upsert_photo_face \\:one
 INSERT INTO photo_faces (
     photo_id,
@@ -321,6 +387,30 @@ class AsyncQuerier:
             decided_at=row[4],
         )
 
+    async def list_face_boxes_for_member(self, *, user_id: uuid.UUID, photo_ids: List[uuid.UUID]) -> AsyncIterator[ListFaceBoxesForMemberRow]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_FACE_BOXES_FOR_MEMBER), {"p1": user_id, "p2": photo_ids})
+        async for row in result:
+            yield ListFaceBoxesForMemberRow(
+                photo_id=row[0],
+                bbox=row[1],
+                is_linked=row[2],
+                was_asked=row[3],
+                distance=row[4],
+            )
+
+    async def list_face_boxes_for_photos(self, *, photo_ids: List[uuid.UUID]) -> AsyncIterator[ListFaceBoxesForPhotosRow]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_FACE_BOXES_FOR_PHOTOS), {"p1": photo_ids})
+        async for row in result:
+            yield ListFaceBoxesForPhotosRow(
+                photo_id=row[0],
+                bbox=row[1],
+            )
+
+    async def list_photos_missing_face_image_size(self) -> AsyncIterator[uuid.UUID]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_PHOTOS_MISSING_FACE_IMAGE_SIZE))
+        async for row in result:
+            yield row[0]
+
     async def photo_faces_ensure_face_match(self, arg: PhotoFacesEnsureFaceMatchParams) -> Optional[PhotoFacesEnsureFaceMatchRow]:
         row = (await self._conn.execute(sqlalchemy.text(PHOTO_FACES_ENSURE_FACE_MATCH), {
             "p1": arg.photo_id,
@@ -363,6 +453,9 @@ class AsyncQuerier:
         if row is None:
             return None
         return row[0]
+
+    async def set_face_image_size(self, *, image_width: int, image_height: int, photo_id: uuid.UUID) -> None:
+        await self._conn.execute(sqlalchemy.text(SET_FACE_IMAGE_SIZE), {"p1": image_width, "p2": image_height, "p3": photo_id})
 
     async def upsert_photo_face(self, *, photo_id: uuid.UUID, face_index: int, dollar_3: Any, bbox: Optional[str]) -> Optional[models.PhotoFace]:
         row = (await self._conn.execute(sqlalchemy.text(UPSERT_PHOTO_FACE), {
