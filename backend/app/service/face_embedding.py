@@ -254,18 +254,22 @@ class FaceEmbeddingService:
     async def detect_faces(
         self,
         payload: FaceImagePayload,
+        look_again: bool = True,
     ) -> list[DetectedFace]:
+        """look_again: also try the second look when no face is found."""
         # Decode and inference both run off the event loop (inference already
         # did; decoding used to block it for ~100 ms per large photo).
-        return await asyncio.to_thread(self._detect_faces_sync, payload)
+        return await asyncio.to_thread(self._detect_faces_sync, payload, look_again)
 
-    def _detect_faces_sync(self, payload: FaceImagePayload) -> list[DetectedFace]:
+    def _detect_faces_sync(
+        self, payload: FaceImagePayload, look_again: bool
+    ) -> list[DetectedFace]:
         image = self._decode_image(payload)
 
         if self.face_embedding.model is None:
             raise RuntimeError("Model is not initialized")
         faces: list[FaceStub] = self.face_embedding.model.get(image)  # type: ignore
-        if not faces:
+        if not faces and look_again:
             faces = self.second_look(self.face_embedding.model, image)
 
         height, width = image.shape[:2]

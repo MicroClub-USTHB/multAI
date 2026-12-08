@@ -127,6 +127,15 @@ async def test_no_second_look_when_the_first_finds_a_face() -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_first_check_does_not_look_again() -> None:
+    detector = FakeDetector(close_ups=(CLOSE_UP,))
+    service = _service(detector)
+
+    assert await service.detect_faces(_photo(), look_again=False) == []  # type: ignore[arg-type]
+    assert detector.looks == []
+
+
+@pytest.mark.asyncio
 async def test_a_face_found_on_the_second_look_keeps_the_photo_private() -> None:
     photos, single_face = AsyncMock(), AsyncMock()
     service = _service(FakeDetector(close_ups=(CLOSE_UP,)))
@@ -138,7 +147,9 @@ async def test_a_face_found_on_the_second_look_keeps_the_photo_private() -> None
         photo_face_querier=AsyncMock(),
         photo_querier=photos,
     )
-    event = PhotoProcessEvent(photo_id=uuid.uuid4(), image_ref="minio://images/a.png")
+    event = PhotoProcessEvent(
+        photo_id=uuid.uuid4(), image_ref="minio://images/a.png", check=2
+    )
     worker._publish_audit = AsyncMock()  # type: ignore[method-assign]
 
     analyzed = await PhotoWorker.analyze(

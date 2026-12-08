@@ -58,6 +58,15 @@ async def test_photo_ai_pipeline_detects_0_faces() -> None:
         assert row is not None
         assert row[0] == "approved", f"Expected 'approved', got {row[0]}"
         assert row[1] == "public", f"Expected visibility 'public', got {row[1]}"
+        async with engine.connect() as conn:
+            jobs = (
+                await conn.execute(
+                    text("SELECT job_type FROM processing_jobs WHERE photo_id = :pid"),
+                    {"pid": photo_id},
+                )
+            ).scalars()
+        # Public only after the second check.
+        assert list(jobs) == ["face_recheck"]
     finally:
         async with engine.begin() as conn:
             await _cleanup(conn, photo_id=photo_id, event_id=event_id)
