@@ -52,21 +52,12 @@ class PicturesGrid extends StatelessWidget {
   }
 
   void _openPreview(BuildContext context, int tappedIndex) {
-    final available = <String>[];
-    var initialIndex = 0;
-    for (var i = 0; i < photos.length; i++) {
-      final path = cachedPaths[photos[i].id];
-      if (path == null) continue;
-      if (i == tappedIndex) initialIndex = available.length;
-      available.add(path);
-    }
-    if (available.isEmpty) return;
-
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => PhotoPreviewScreen(
-          localPaths: available,
-          initialIndex: initialIndex,
+          photoIds: photos.map((photo) => photo.id).toList(),
+          initialPaths: cachedPaths,
+          initialIndex: tappedIndex,
         ),
       ),
     );

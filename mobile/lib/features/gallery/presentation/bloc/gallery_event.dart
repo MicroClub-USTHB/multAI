@@ -17,7 +17,11 @@ class LoadEventPhotos extends GalleryEvent {
 
 class LoadPhotoImage extends GalleryEvent {
   final String photoId;
-  LoadPhotoImage({required this.photoId});
+  final PhotoImageSize size;
+  LoadPhotoImage({
+    required this.photoId,
+    this.size = PhotoImageSize.thumb,
+  });
 }
 
 class RefreshGallery extends GalleryEvent {}
