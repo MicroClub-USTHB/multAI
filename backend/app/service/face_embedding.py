@@ -52,6 +52,11 @@ class DetectedFace:
 FACE_MODEL_MODULES = ("detection", "recognition")
 
 
+def _area(bbox: Tuple[float, float, float, float]) -> float:
+    left, top, right, bottom = bbox
+    return float((right - left) * (bottom - top))
+
+
 def decode_image(payload: FaceImagePayload) -> np.ndarray:
     """The image in BGR order, as the InsightFace models take it, turned
     upright from its EXIF orientation (OpenCV does that when decoding)."""
@@ -199,7 +204,9 @@ class FaceEmbeddingService:
                     f"No faces detected in image {payload['filename']}"
                 )
 
-            face = faces[0]
+            # The member is the one in front: somebody behind them can come
+            # first in the detector's list.
+            face = max(faces, key=lambda f: _area(f.bbox))
 
             if face.embedding is None:
                 raise AppException.bad_request(
