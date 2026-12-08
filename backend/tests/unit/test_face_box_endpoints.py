@@ -56,6 +56,7 @@ def _container(photo_with_face: uuid.UUID) -> MagicMock:
     container = MagicMock()
     container.face_querier = querier
     container.face_box_service = FaceBoxService(photo_face_querier=querier)
+    container.user_collections_service.favorite_ids = AsyncMock(return_value=set())
     return container
 
 

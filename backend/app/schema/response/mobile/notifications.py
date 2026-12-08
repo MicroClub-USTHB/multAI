@@ -29,6 +29,7 @@ class NotificationCounts(BaseModel):
     all: int = 0
     unread: int = 0
     approvals: int = 0
+    uploads: int = 0
 
 
 class UserNotificationListResponse(BaseModel):

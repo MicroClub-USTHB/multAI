@@ -102,8 +102,7 @@ async def test_group_photo_approval_lifecycle(
     user_ids = []
     for i in range(3):
         u = await uq.create_user(
-            email=f"approval-{uuid.uuid4()}@test.com", hashed_password="hash"
-        )
+            email=f"approval-{uuid.uuid4()}@test.com", hashed_password="hash", discord_id=None)
         user_ids.append(u.id)
 
     uploader_id, user1_id, user2_id = user_ids
@@ -209,8 +208,7 @@ async def test_group_photo_rejection_deletes_storage(
     user_ids = []
     for i in range(2):
         u = await uq.create_user(
-            email=f"reject-{uuid.uuid4()}@test.com", hashed_password="hash"
-        )
+            email=f"reject-{uuid.uuid4()}@test.com", hashed_password="hash", discord_id=None)
         user_ids.append(u.id)
 
     uploader_id, user1_id = user_ids
@@ -301,8 +299,7 @@ async def test_rejection_removes_photo_from_every_user(
     user_ids = []
     for _ in range(3):
         u = await uq.create_user(
-            email=f"reject-all-{uuid.uuid4()}@test.com", hashed_password="hash"
-        )
+            email=f"reject-all-{uuid.uuid4()}@test.com", hashed_password="hash", discord_id=None)
         user_ids.append(u.id)
 
     uploader_id, rejecter_id, other_id = user_ids
@@ -413,8 +410,7 @@ async def test_list_excludes_rejected_photos_even_with_leftover_rows(
     event_creator_id = staff.id
 
     user = await uq.create_user(
-        email=f"list-rejected-{uuid.uuid4()}@test.com", hashed_password="hash"
-    )
+        email=f"list-rejected-{uuid.uuid4()}@test.com", hashed_password="hash", discord_id=None)
     user_id = user.id
 
     event = await eq.create_event(

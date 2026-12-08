@@ -295,7 +295,7 @@ class AuthService:
         if not settings.OTP_ACTIVATED:
             logger.info("OTP deactivated, creating user directly")
             user = await self.user_querier.create_user(
-                email=req.email, hashed_password=hashed
+                email=req.email, hashed_password=hashed, discord_id=None
             )
             if not user:
                 raise AppException.internal_error("Failed to create user")
@@ -404,7 +404,7 @@ class AuthService:
 
         try:
             user = await self.user_querier.create_user(
-                email=req.email, hashed_password=data["hashed_password"]
+                email=req.email, hashed_password=data["hashed_password"], discord_id=None
             )
             if not user:
                 raise AppException.internal_error("Failed to create user")

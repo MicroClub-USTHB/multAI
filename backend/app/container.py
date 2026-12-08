@@ -45,6 +45,8 @@ from db.generated import stats as stats_queries
 from db.generated import user_preferences as user_preference_queries
 from db.generated import user_collections as user_collection_queries
 from app.service.user_collections import UserCollectionsService
+from app.service.member_uploads import MemberUploadService
+from db.generated import member_uploads as member_upload_queries
 from app.service.user_preferences import UserPreferencesService
 
 from app.service.drive_import import DriveImportService
@@ -202,6 +204,14 @@ class Container:
         self.user_collections_service = UserCollectionsService(
             user_collection_queries.AsyncQuerier(conn),
             self.user_photo_service,
+        )
+
+        self.member_upload_service = MemberUploadService(
+            querier=member_upload_queries.AsyncQuerier(conn),
+            participant_querier=self.participant_querier,
+            photo_querier=self.photo_querier,
+            storage=self.staged_upload_storage_service,
+            notifications=self.user_notifications_service,
         )
 
         self.face_box_service = FaceBoxService(

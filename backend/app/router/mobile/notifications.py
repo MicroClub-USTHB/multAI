@@ -11,6 +11,7 @@ from app.schema.response.mobile.notifications import (
 )
 
 APPROVAL_TYPES = {"photo_approval"}
+UPLOAD_TYPES = {"personal_upload_added", "personal_upload_rejected"}
 
 
 router = APIRouter(prefix="/notifications")
@@ -18,7 +19,7 @@ router = APIRouter(prefix="/notifications")
 
 @router.get("", response_model=UserNotificationListResponse)
 async def get_all_notifications(
-    filter: Literal["all", "unread", "approvals"] = Query(default="all"),
+    filter: Literal["all", "unread", "approvals", "uploads"] = Query(default="all"),
     container: Container = Depends(get_container),
     current_user: MobileUserSchema = Depends(require_onboarded_mobile_user),
 ) -> UserNotificationListResponse:
@@ -30,11 +31,14 @@ async def get_all_notifications(
         all=len(notifications),
         unread=sum(1 for n in notifications if n.read_at is None),
         approvals=sum(1 for n in notifications if n.type in APPROVAL_TYPES),
+        uploads=sum(1 for n in notifications if n.type in UPLOAD_TYPES),
     )
     if filter == "unread":
         notifications = [n for n in notifications if n.read_at is None]
     elif filter == "approvals":
         notifications = [n for n in notifications if n.type in APPROVAL_TYPES]
+    elif filter == "uploads":
+        notifications = [n for n in notifications if n.type in UPLOAD_TYPES]
     response = UserNotificationListResponse.from_models(notifications)
     response.counts = counts
     return response
