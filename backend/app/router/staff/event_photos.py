@@ -11,6 +11,7 @@ from app.core.http_cache import STAFF_PHOTO_CACHE_CONTROL
 from app.deps.cookie_auth import get_current_staff_user
 from app.infra.minio import IMAGES_BUCKET_NAME, Bucket
 from app.router.photo_image import photo_image_response
+from app.schema.response.face_box import FaceBox
 from app.service.photo_variants import PhotoSize
 from db.generated.models import StaffUser
 
@@ -22,6 +23,7 @@ class EventPhotoItem(BaseModel):
     visibility: str
     status: str
     face_count: int
+    faces: list[FaceBox]
     day_number: int | None
     taken_at: str | None
     created_at: str
@@ -44,19 +46,25 @@ async def list_event_photos(
     total = await container.photo_querier.count_event_photos_for_staff(
         event_id=event_id
     )
+    photos = [
+        p
+        async for p in container.photo_querier.list_event_photos_for_staff(
+            event_id=event_id, limit=limit, offset=offset
+        )
+    ]
+    faces = await container.face_box_service.for_staff([p.id for p in photos])
     items = [
         EventPhotoItem(
             id=p.id,
             visibility=p.visibility,
             status=str(getattr(p.status, "value", p.status)),
             face_count=p.face_count,
+            faces=faces.get(p.id, []),
             day_number=p.day_number,
             taken_at=p.taken_at.isoformat() if p.taken_at else None,
             created_at=p.created_at.isoformat(),
         )
-        async for p in container.photo_querier.list_event_photos_for_staff(
-            event_id=event_id, limit=limit, offset=offset
-        )
+        for p in photos
     ]
     return EventPhotosResponse(total=total or 0, items=items)
 

@@ -194,3 +194,49 @@ RETURNING *;
 -- face was matched to, so the new face decides again.
 DELETE FROM face_matches WHERE user_id = $1
 RETURNING photo_face_id;
+
+-- name: ListFaceBoxesForPhotos :many
+-- Where the faces are on each of these photos.
+SELECT photo_id, bbox
+FROM photo_faces
+WHERE photo_id = ANY(sqlc.arg(photo_ids)::uuid[])
+ORDER BY photo_id, face_index;
+
+-- name: ListFaceBoxesForMember :many
+-- The same, with what tells which face is the member's. Only call it with
+-- photos the member may already see.
+SELECT pf.photo_id,
+       pf.bbox,
+       EXISTS (
+           SELECT 1 FROM face_matches fm
+           WHERE fm.photo_face_id = pf.id AND fm.user_id = sqlc.arg(user_id)
+       ) AS is_linked,
+       EXISTS (
+           SELECT 1 FROM photo_approvals pa
+           WHERE pa.photo_id = pf.photo_id AND pa.user_id = sqlc.arg(user_id)
+       ) AS was_asked,
+       -- 2 is the largest cosine distance: a member with no face matches none.
+       COALESCE(
+           pf.embedding <=> (
+               SELECT u.face_embedding FROM users u WHERE u.id = sqlc.arg(user_id)
+           ),
+           2
+       )::float8 AS distance
+FROM photo_faces pf
+WHERE pf.photo_id = ANY(sqlc.arg(photo_ids)::uuid[])
+ORDER BY pf.photo_id, pf.face_index;
+
+-- name: ListPhotosMissingFaceImageSize :many
+SELECT DISTINCT photo_id
+FROM photo_faces
+WHERE bbox IS NOT NULL AND bbox::jsonb -> 'image_width' IS NULL;
+
+-- name: SetFaceImageSize :exec
+UPDATE photo_faces
+SET bbox = (
+    bbox::jsonb || jsonb_build_object(
+        'image_width', sqlc.arg(image_width)::int,
+        'image_height', sqlc.arg(image_height)::int
+    )
+)::text
+WHERE photo_id = sqlc.arg(photo_id) AND bbox IS NOT NULL;

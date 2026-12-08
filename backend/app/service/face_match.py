@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from uuid import UUID
 
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
@@ -158,4 +157,4 @@ class SingleFaceMatchService:
     def _serialize_bbox(bbox: BBoxPayload | None) -> str | None:
         if bbox is None:
             return None
-        return json.dumps({"x1": bbox.x1, "y1": bbox.y1, "x2": bbox.x2, "y2": bbox.y2})
+        return bbox.model_dump_json(exclude_none=True)

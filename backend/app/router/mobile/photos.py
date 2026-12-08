@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -10,8 +11,36 @@ from app.deps.token_auth import MobileUserSchema, require_onboarded_mobile_user
 from app.deps.rate_limit import RateLimiter
 from app.router.photo_image import photo_image_response
 from app.service.photo_variants import PhotoSize
+from db.generated.photos import ListEventPhotosForUserRow, ListUserPhotosRow
 
 router = APIRouter(prefix="/photos")
+
+
+async def _photo_items(
+    photos: Sequence[ListUserPhotosRow | ListEventPhotosForUserRow],
+    *,
+    user_id: UUID,
+    container: Container,
+) -> list[dict[str, object]]:
+    """The photos as sent to the member who is listing them: each says where
+    its faces are and which one is theirs."""
+    faces = await container.face_box_service.for_member(
+        user_id=user_id, photo_ids=[p.id for p in photos]
+    )
+    return [
+        {
+            "id": str(p.id),
+            "event_id": str(p.event_id),
+            "visibility": p.visibility,
+            "status": str(p.status),
+            "taken_at": p.taken_at.isoformat() if p.taken_at else None,
+            "day_number": p.day_number,
+            "created_at": p.created_at.isoformat(),
+            "face_count": p.face_count,
+            "faces": [box.model_dump() for box in faces.get(p.id, [])],
+        }
+        for p in photos
+    ]
 
 
 @router.get("", dependencies=[Depends(RateLimiter(requests=20, window=60))])
@@ -30,19 +59,9 @@ async def list_my_photos(
         limit=limit,
         offset=offset,
     )
-    return [
-        {
-            "id": str(p.id),
-            "event_id": str(p.event_id),
-            "visibility": p.visibility,
-            "status": str(p.status),
-            "taken_at": p.taken_at.isoformat() if p.taken_at else None,
-            "day_number": p.day_number,
-            "created_at": p.created_at.isoformat(),
-            "face_count": p.face_count,
-        }
-        for p in photos
-    ]
+    return await _photo_items(
+        photos, user_id=current_user.user_id, container=container
+    )
 
 
 @router.get("/event/{event_id}")
@@ -67,19 +86,9 @@ async def list_event_photos(
     )
     return {
         "total": total,
-        "items": [
-            {
-                "id": str(p.id),
-                "event_id": str(p.event_id),
-                "visibility": p.visibility,
-                "status": str(p.status),
-                "taken_at": p.taken_at.isoformat() if p.taken_at else None,
-                "day_number": p.day_number,
-                "created_at": p.created_at.isoformat(),
-                "face_count": p.face_count,
-            }
-            for p in photos
-        ],
+        "items": await _photo_items(
+            photos, user_id=current_user.user_id, container=container
+        ),
     }
 
 

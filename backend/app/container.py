@@ -5,6 +5,7 @@ from app.deps.ai_deps import get_face_embedding_service
 from app.infra.database import get_db
 from app.infra.redis import RedisClient
 from app.service.device import DeviceService
+from app.service.face_boxes import FaceBoxService
 from app.service.face_embedding import FaceEmbeddingService
 from app.service.session import SessionService
 from app.service.staged_upload_storage import StagedUploadStorageService
@@ -178,6 +179,10 @@ class Container:
             photo_face_querier=self.photo_face_querier,
             photo_approval_querier=self.photo_approval_querier,
             staff_drive_service=self.staff_drive_service,
+        )
+
+        self.face_box_service = FaceBoxService(
+            photo_face_querier=self.photo_face_querier,
         )
 
         self.stats_service = StatsService(
