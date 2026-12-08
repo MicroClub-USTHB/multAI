@@ -49,3 +49,45 @@ async def test_a_failure_rolls_back_the_matching_but_not_the_enrolment() -> None
     )
 
     assert container.savepoint.rolled_back
+
+
+def _async_items(items):
+    async def gen():
+        for item in items:
+            yield item
+
+    return gen()
+
+
+@pytest.mark.asyncio
+async def test_an_existing_approval_is_skipped_without_status_or_notification() -> None:
+    from app.service.past_photo_match import PastPhotoMatchService
+
+    face = MagicMock(
+        faces_on_photo=3,
+        photo_face_id=uuid.uuid4(),
+        photo_id=uuid.uuid4(),
+        distance=0.2,
+    )
+    faces = MagicMock()
+    faces.widen_face_search = AsyncMock()
+    faces.find_past_faces_for_user = MagicMock(return_value=_async_items([face]))
+    approvals = MagicMock()
+    approvals.create_photo_approval = AsyncMock(return_value=None)  # already exists
+    photos = MagicMock()
+    photos.update_photo_status = AsyncMock()
+    notifications = MagicMock()
+    notifications.create_notification = AsyncMock()
+
+    service = PastPhotoMatchService(
+        photo_face_querier=faces,
+        photo_approval_querier=approvals,
+        photo_querier=photos,
+        notification_service=notifications,
+    )
+
+    result = await service.match_user(uuid.uuid4())
+
+    photos.update_photo_status.assert_not_awaited()
+    notifications.create_notification.assert_not_awaited()
+    assert result.group_photos == 0

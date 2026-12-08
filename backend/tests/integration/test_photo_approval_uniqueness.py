@@ -27,7 +27,8 @@ EMBEDDING = "[" + ", ".join(["0.1"] * 512) + "]"
 @pytest.fixture(autouse=True)
 async def _fresh_pool():
     # pytest-asyncio gives every test its own event loop; a connection cached
-    # from the previous loop cannot be reused, so start each test with none.
+    # from the previous loop cannot be reused, so start and end with none.
+    await engine.dispose()
     yield
     await engine.dispose()
 
