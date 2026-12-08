@@ -178,6 +178,13 @@ async def test_photo_ai_pipeline_matched_user() -> None:
             ),
             {"uid": matched_user_id, "emb": embedding_literal},
         )
+        # Only members who joined the event are matched.
+        await conn.execute(
+            text(
+                "INSERT INTO event_participants (event_id, user_id) VALUES (:eid, :uid)"
+            ),
+            {"eid": event_id, "uid": matched_user_id},
+        )
 
     payload = {
         "photo_id": str(photo_id),

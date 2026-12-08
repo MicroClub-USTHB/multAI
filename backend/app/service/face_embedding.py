@@ -10,6 +10,7 @@ import numpy as np
 from insightface.app import FaceAnalysis  # type: ignore[import-untyped]
 from app.core.config import settings
 from app.core.exceptions import AppException
+from fastapi import HTTPException
 from app.service.face_second_look import second_look
 
 
@@ -52,6 +53,15 @@ class DetectedFace:
 FACE_MODEL_MODULES = ("detection", "recognition")
 
 
+class UndecodableImage(HTTPException):
+    """Bytes that are not a readable image: trying again changes nothing."""
+
+    def __init__(self, filename: str) -> None:
+        super().__init__(
+            status_code=400, detail=f"Cannot decode uploaded image {filename}"
+        )
+
+
 def _area(bbox: Tuple[float, float, float, float]) -> float:
     left, top, right, bottom = bbox
     return float((right - left) * (bottom - top))
@@ -65,9 +75,7 @@ def decode_image(payload: FaceImagePayload) -> np.ndarray:
     image = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
 
     if image is None:
-        raise AppException.bad_request(
-            f"Cannot decode uploaded image {payload['filename']}"
-        )
+        raise UndecodableImage(payload["filename"])
 
     return image
 
