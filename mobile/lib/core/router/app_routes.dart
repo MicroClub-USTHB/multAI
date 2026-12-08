@@ -5,6 +5,7 @@ abstract class AppRoutes {
   // ── Auth ───────────────────────────────────────────────────────────────────
   static const String login = '/login';
   static const String register = '/register';
+  static const String forgotPassword = '/forgot-password';
 
   // ── Home shell ─────────────────────────────────────────────────────────────
   static const String home = '/home';

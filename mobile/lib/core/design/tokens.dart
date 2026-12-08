@@ -1,0 +1,97 @@
+import 'package:flutter/material.dart';
+
+/// Figma ui (multiai-dev) variables. The single source for the redesigned
+/// screens; same values as pwa/src/styles.css.
+abstract final class MColors {
+  static const primary = Color(0xFF0006B1);
+  static const primaryForeground = Color(0xFFFFFFFF);
+  static const foreground = Color(0xFF000350);
+  static const mutedForeground = Color(0xFF54588B);
+  static const secondary = Color(0xFFE6E9FF);
+  static const secondaryForeground = Color(0xFF000585);
+  static const border = Color(0xFFE6E9FF);
+  static const muted = Color(0xFFF9FAFF);
+  static const input = Color(0xFFF9FAFF);
+  static const ring = Color(0xFFD9DDFF);
+  static const accent = Color(0xFFECFEFF);
+  static const accentForeground = Color(0xFF0092B8);
+  static const destructive = Color(0xFFE7000B);
+  static const success = Color(0xFF10B981);
+  static const background = Color(0xFFFFFFFF);
+  static const card = Color(0xFFFFFFFF);
+  static const blue50 = Color(0xFFFAFAFA);
+}
+
+/// Dark values, the previous palette (Profile's theme switch).
+abstract final class MColorsDark {
+  static const background = Color(0xFF00012C);
+  static const foreground = Color(0xFFF9FAFF);
+  static const card = Color(0xFF0A0B3B);
+  static const primary = Color(0xFFD9DDFF);
+  static const primaryForeground = Color(0xFF00012C);
+  static const secondary = Color(0xFF14165A);
+  static const muted = Color(0xFF0F1048);
+  static const mutedForeground = Color(0xFFA9AED8);
+  static const border = Color(0x1AF9FAFF);
+}
+
+abstract final class MRadius {
+  static const md = 6.0;
+  static const lg = 8.0;
+  static const xl = 12.0;
+  static const xxl = 16.0;
+}
+
+abstract final class MShadows {
+  static const xs = [BoxShadow(color: Color(0x0D0A0D12), offset: Offset(0, 1), blurRadius: 2)];
+  static const sm = [BoxShadow(color: Color(0x14000000), offset: Offset(0, 4), blurRadius: 12, spreadRadius: -4)];
+  static const md = [BoxShadow(color: Color(0x1A000000), offset: Offset(0, 4), blurRadius: 6, spreadRadius: -1)];
+}
+
+/// Figma type scale. `paragraph*` is DM Sans, `header*` is Plus Jakarta Sans
+/// (a variable font: the weight is also set on its `wght` axis).
+abstract final class MText {
+  static const _dm = 'DMSans';
+  static const _jakarta = 'PlusJakartaSans';
+
+  static TextStyle _p(double size, double height, FontWeight weight) => TextStyle(
+    fontFamily: _dm,
+    fontSize: size,
+    height: height / size,
+    fontWeight: weight,
+    color: MColors.foreground,
+    leadingDistribution: TextLeadingDistribution.even,
+  );
+
+  static TextStyle _h(double size, double height, FontWeight weight, {double tracking = 0}) => TextStyle(
+    fontFamily: _jakarta,
+    fontSize: size,
+    height: height / size,
+    fontWeight: weight,
+    fontVariations: [FontVariation('wght', weight.value.toDouble())],
+    letterSpacing: tracking,
+    color: MColors.foreground,
+    leadingDistribution: TextLeadingDistribution.even,
+  );
+
+  // paragraph-*
+  static final xs = _p(12, 18, FontWeight.w400);
+  static final sm = _p(14, 20, FontWeight.w400);
+  static final smMedium = _p(14, 20, FontWeight.w500);
+  static final smSemibold = _p(14, 20, FontWeight.w600);
+  static final md = _p(16, 24, FontWeight.w400);
+  static final mdMedium = _p(16, 24, FontWeight.w500);
+  static final mdSemibold = _p(16, 24, FontWeight.w600);
+  static final lg = _p(18, 28, FontWeight.w400);
+  static final lgMedium = _p(18, 28, FontWeight.w500);
+  static final lgSemibold = _p(18, 28, FontWeight.w600);
+  static final xlMedium = _p(20, 30, FontWeight.w500);
+  static final xlSemibold = _p(20, 30, FontWeight.w600);
+
+  // header-*
+  static final hXsSemibold = _h(24, 32, FontWeight.w600);
+  static final hSmSemibold = _h(30, 38, FontWeight.w600);
+  static final hSmBold = _h(30, 38, FontWeight.w700);
+  static final hMdSemibold = _h(36, 44, FontWeight.w600, tracking: -0.72);
+  static TextStyle jakarta(double size, double height, FontWeight weight) => _h(size, height, weight);
+}

@@ -1,23 +1,25 @@
-import 'dart:math';
-
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:multai_mobile/core/constants/images.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:multai_mobile/core/design/components.dart';
+import 'package:multai_mobile/core/design/mascot.dart';
+import 'package:multai_mobile/core/design/tokens.dart';
 import 'package:multai_mobile/core/router/app_routes.dart';
 import 'package:multai_mobile/features/account/presentation/bloc/account_bloc.dart';
 import 'package:multai_mobile/features/events/presentation/bloc/events_bloc.dart';
 import 'package:multai_mobile/features/gallery/presentation/bloc/gallery_bloc.dart';
 import 'package:multai_mobile/features/notifications/presentation/bloc/notifications_bloc.dart';
+
 import '../../../../../core/extensions/context_extensions.dart';
-import '../../../../../core/extensions/responsive_extensions.dart';
 import '../../../../../core/extensions/snackbar_extensions.dart';
 import '../../blocs/auth_bloc.dart';
-import 'widgets/email_field.dart';
-import 'widgets/password_field.dart';
-import 'widgets/sign_in_button.dart';
-import 'package:multai_mobile/core/theme/app_palette.dart';
 
+/// Figma ui / Login (36:6329): the mascot, "Welcome Back", e-mail and password
+/// in a 375 px column, "Log in", then "Don’t have an account? Sign Up".
+/// The mascot looks down at the e-mail, away from the password, and is sad
+/// after an error.
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -26,23 +28,27 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  bool _obscurePassword = true;
-  late final String _randomImage;
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _emailFocus = FocusNode();
+  final _passwordFocus = FocusNode();
+  String? _emailError;
+  String? _passwordError;
+  bool _failed = false;
 
   @override
   void initState() {
     super.initState();
-    _randomImage = AppImages
-        .onboardingImages[Random().nextInt(AppImages.onboardingImages.length)];
+    _emailFocus.addListener(() => setState(() {}));
+    _passwordFocus.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
+    _email.dispose();
+    _password.dispose();
+    _emailFocus.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -56,22 +62,26 @@ class _LoginPageState extends State<LoginPage> {
     context.read<NotificationBloc>().add(ResetNotifications());
   }
 
-  void _onSignInPressed() {
-    if (!_formKey.currentState!.validate()) return;
+  void _submit() {
+    final email = _email.text.trim();
+    setState(() {
+      _emailError = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email) ? null : 'Enter a valid e-mail.';
+      _passwordError = _password.text.isEmpty ? 'Enter your password.' : null;
+      _failed = _emailError != null || _passwordError != null;
+    });
+    if (_failed) return;
     context.unfocus();
-    context.read<AuthBloc>().add(
-      LoginRequested(
-        email: _emailController.text.trim(),
-        password: _passwordController.text,
-      ),
-    );
+    context.read<AuthBloc>().add(LoginRequested(email: email, password: _password.text));
+  }
+
+  MascotMood get _mood {
+    if (_passwordFocus.hasFocus) return MascotMood.up;
+    if (_emailFocus.hasFocus) return MascotMood.down;
+    return _failed ? MascotMood.sad : MascotMood.idle;
   }
 
   @override
   Widget build(BuildContext context) {
-    final tt = context.textTheme;
-    final screenHeight = context.height;
-
     return BlocConsumer<AuthBloc, AuthState>(
       listener: (context, state) {
         if (state is AuthAuthenticated) {
@@ -82,225 +92,133 @@ class _LoginPageState extends State<LoginPage> {
           context.go(AppRoutes.faceEnrollment);
         }
         if (state is AuthFailure) {
+          setState(() => _failed = true);
           context.showErrorSnackBar(state.message);
         }
       },
-      builder: (context, state) {
-        final isLoading = state is AuthLoading;
-        return Scaffold(
-          backgroundColor: context.colors.background,
-          body: SafeArea(
-            child: Column(
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    physics: const ClampingScrollPhysics(),
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Photo circle composition
-                          _LoginPhotoComposition(
-                            height: screenHeight * 0.35,
-                            imagePath: _randomImage,
-                          ),
-
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              context.hPadding(),
-                              context.heightCalculated(28),
-                              context.hPadding(),
-                              0,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                // Accent bar
-                                Container(
-                                  width: 28,
-                                  height: 2,
-                                  decoration: BoxDecoration(
-                                    color: context.colors.primaryAccent,
-                                    borderRadius: BorderRadius.circular(1),
-                                  ),
-                                ),
-                                SizedBox(height: context.sectionSpacing()),
-                                Text(
-                                  'Welcome back.',
-                                  style: tt.displaySmall?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                    height: 1.1,
-                                    color: context.colors.primaryText,
-                                  ),
-                                ),
-                                SizedBox(height: context.heightCalculated(6)),
-                                Text(
-                                  'Sign in to your account.',
-                                  style: tt.bodyMedium?.copyWith(
-                                    color: context.colors.secondaryText,
-                                    fontSize: 15,
-                                  ),
-                                ),
-                                SizedBox(height: context.heightCalculated(36)),
-
-                                // Email
-                                Text(
-                                  'Email',
-                                  style: tt.labelMedium?.copyWith(
-                                    color: context.colors.neutral200,
-                                  ),
-                                ),
-                                SizedBox(height: context.heightCalculated(8)),
-                                EmailField(controller: _emailController),
-                                SizedBox(height: context.sectionSpacing()),
-
-                                // Password
-                                Text(
-                                  'Password',
-                                  style: tt.labelMedium?.copyWith(
-                                    color: context.colors.neutral200,
-                                  ),
-                                ),
-                                SizedBox(height: context.heightCalculated(8)),
-                                PasswordField(
-                                  controller: _passwordController,
-                                  obscure: _obscurePassword,
-                                  onToggle: () => setState(
-                                    () => _obscurePassword = !_obscurePassword,
-                                  ),
-                                  onSubmit: _onSignInPressed,
-                                ),
-                                SizedBox(height: context.heightCalculated(32)),
-
-                                SignInButton(
-                                  isLoading: isLoading,
-                                  onPressed: _onSignInPressed,
-                                ),
-                                SizedBox(height: context.sectionSpacing()),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-
-                // Register link
-                Padding(
-                  padding: EdgeInsets.symmetric(
-                    vertical: context.heightCalculated(16),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        "Don't have an account? ",
-                        style: tt.bodySmall?.copyWith(
-                          color: context.colors.secondaryText,
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: () => context.go(AppRoutes.register),
-                        child: Text(
-                          'Sign Up',
-                          style: tt.bodySmall?.copyWith(
-                            color: context.colors.primaryAccent,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+      builder: (context, state) => LoginView(
+        email: _email,
+        password: _password,
+        emailFocus: _emailFocus,
+        passwordFocus: _passwordFocus,
+        emailError: _emailError,
+        passwordError: _passwordError,
+        mood: _mood,
+        loading: state is AuthLoading,
+        onSubmit: _submit,
+        onSignUp: () => context.go(AppRoutes.register),
+        onForgotPassword: () => context.push(AppRoutes.forgotPassword),
+      ),
     );
   }
 }
 
-class _LoginPhotoComposition extends StatelessWidget {
-  final double height;
-  final String imagePath;
-  const _LoginPhotoComposition({required this.height, required this.imagePath});
+/// The login layout alone (no bloc), so it can be rendered in golden tests.
+class LoginView extends StatelessWidget {
+  const LoginView({
+    super.key,
+    required this.email,
+    required this.password,
+    this.emailFocus,
+    this.passwordFocus,
+    this.emailError,
+    this.passwordError,
+    this.mood = MascotMood.idle,
+    this.loading = false,
+    required this.onSubmit,
+    required this.onSignUp,
+    required this.onForgotPassword,
+  });
+
+  final TextEditingController email;
+  final TextEditingController password;
+  final FocusNode? emailFocus;
+  final FocusNode? passwordFocus;
+  final String? emailError;
+  final String? passwordError;
+  final MascotMood mood;
+  final bool loading;
+  final VoidCallback onSubmit;
+  final VoidCallback onSignUp;
+  final VoidCallback onForgotPassword;
 
   @override
   Widget build(BuildContext context) {
-    final circleSize = height * 0.76;
-    final photoSize = height * 0.70;
-
-    // Moving the viewport for the keyboard repaints the scroll content every
-    // frame; cache the static circle composition as its own layer.
-    return RepaintBoundary(
-      child: SizedBox(
-        height: height,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            // Large accent circle — top-right, partially off-screen
-            Positioned(
-              top: -(height * 0.13),
-              right: -(height * 0.07),
-              child: Container(
-                width: circleSize,
-                height: circleSize,
-                decoration: BoxDecoration(
-                  color: context.colors.primaryAccent,
-                  shape: BoxShape.circle,
+    return Scaffold(
+      backgroundColor: MColors.background,
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(27, 68, 27, 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 375),
+              child: AutofillGroup(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(child: Mascot(mood: mood)),
+                    const SizedBox(height: 68),
+                    Text('Welcome Back', textAlign: TextAlign.center, style: MText.hSmSemibold.copyWith(color: MColors.primary)),
+                    const SizedBox(height: 8),
+                    Text('Your memories are just a click away', textAlign: TextAlign.center, style: MText.mdMedium),
+                    const SizedBox(height: 32),
+                    MInput(
+                      label: 'Email',
+                      hint: 'you@example.com',
+                      icon: LucideIcons.mail,
+                      controller: email,
+                      focusNode: emailFocus,
+                      error: emailError,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.email],
+                    ),
+                    const SizedBox(height: 16),
+                    MInput(
+                      label: 'Password',
+                      hint: 'enter your password',
+                      controller: password,
+                      focusNode: passwordFocus,
+                      error: passwordError,
+                      obscure: true,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => onSubmit(),
+                      autofillHints: const [AutofillHints.password],
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: onForgotPassword,
+                        style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 8), minimumSize: Size.zero),
+                        child: Text('Forgot password?', style: MText.smMedium.copyWith(color: MColors.accentForeground)),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    MButton(label: 'Log in', loading: loading, onPressed: onSubmit),
+                    const SizedBox(height: 4),
+                    Text.rich(
+                      TextSpan(
+                        style: MText.jakarta(14, 38, FontWeight.w500).copyWith(color: MColors.mutedForeground),
+                        children: [
+                          const TextSpan(text: 'Don’t have an account? '),
+                          TextSpan(
+                            text: 'Sign Up',
+                            style: const TextStyle(color: MColors.accentForeground),
+                            recognizer: TapGestureRecognizer()..onTap = onSignUp,
+                          ),
+                        ],
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
                 ),
               ),
             ),
-            // Main photo circle — left, overlapping the accent circle
-            Positioned(
-              top: height * 0.07,
-              left: 28,
-              child: ClipOval(
-                child: Image.asset(
-                  imagePath,
-                  width: photoSize,
-                  height: photoSize,
-                  fit: BoxFit.cover,
-                  frameBuilder: _fadeInFrame,
-                ),
-              ),
-            ),
-            // Small accent dot — bottom-right
-            Positioned(
-              bottom: height * 0.08,
-              right: context.widthCalculated(56),
-              child: Container(
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: context.colors.primaryAccent.withValues(alpha: 0.28),
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
-    );
-  }
-
-  static Widget _fadeInFrame(
-    BuildContext context,
-    Widget child,
-    int? frame,
-    bool wasSynchronouslyLoaded,
-  ) {
-    if (wasSynchronouslyLoaded) return child;
-    return AnimatedOpacity(
-      opacity: frame == null ? 0 : 1,
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOut,
-      child: child,
     );
   }
 }

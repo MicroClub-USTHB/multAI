@@ -60,6 +60,9 @@ dependencies:
   share_plus: ^10.0.0
   extended_image: ^10.1.0
   image_cropper: ^12.2.1
+  flutter_svg: ^2.3.4
+  path_drawing: ^1.0.1
+  lucide_icons_flutter: ^4.0.5
 
 dev_dependencies:
   flutter_test:
@@ -82,10 +85,27 @@ flutter:
     - assets/images/onboarding/
     - assets/icons/
     - assets/google_fonts/
+    - assets/figma/
     # NOTE: .env is included for development only.
     # Production builds MUST use --dart-define or CI/CD injection for secrets.
     # NEVER commit real credentials to version control.
     - .env
+
+  # Figma ui fonts (multiai-dev): DM Sans for text, Plus Jakarta Sans for headers.
+  fonts:
+    - family: DMSans
+      fonts:
+        - asset: assets/google_fonts/DMSans-Regular.ttf
+          weight: 400
+        - asset: assets/google_fonts/DMSans-Medium.ttf
+          weight: 500
+        - asset: assets/google_fonts/DMSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/google_fonts/DMSans-Bold.ttf
+          weight: 700
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/google_fonts/PlusJakartaSans.ttf
 
   # fonts:
   #   - family: Schyler
