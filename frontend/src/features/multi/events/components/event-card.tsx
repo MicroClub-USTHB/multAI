@@ -19,7 +19,6 @@ import {
 
 import type { MultiEvent } from '../types'
 
-import { exportEventPdf } from '../utils/export-event-pdf'
 import { EventStatusBadge } from './event-status-badge'
 
 const formatDateTime = (value: string) =>
@@ -66,6 +65,7 @@ export function EventCard({ event }: EventCardProps) {
 		setIsExporting(true)
 		setExportError(null)
 		try {
+			const { exportEventPdf } = await import('../utils/export-event-pdf')
 			await exportEventPdf(event)
 		} catch (error) {
 			console.error('Failed to export event PDF', error)
