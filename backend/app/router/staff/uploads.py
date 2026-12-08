@@ -1,11 +1,12 @@
 from typing import Literal
+import hashlib
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
 from app.container import Container, get_container
-from app.core.http_cache import etag_matches, photo_etag
+from app.core.http_cache import etag_matches
 from app.deps.cookie_auth import (
     get_current_staff_user,
     require_multi_team_lead_staff,
@@ -182,7 +183,7 @@ async def preview_upload_request_photo(
         photo_id=photo_id,
         current_staff_user=current_staff_user,
     )
-    etag = photo_etag(photo_id, preview.file_name)
+    etag = f'"{hashlib.sha256(preview.data).hexdigest()[:32]}"'
     headers = {
         "Content-Disposition": f'inline; filename="{preview.file_name}"',
         "Cache-Control": "private, no-cache",

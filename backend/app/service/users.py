@@ -809,7 +809,14 @@ class AuthService:
 
         try:
             with Image.open(io.BytesIO(data)) as opened:
-                img = ImageOps.exif_transpose(opened).convert("RGB")
+                img = ImageOps.exif_transpose(opened)
+                if img.mode in ("RGBA", "LA", "P"):
+                    rgba = img.convert("RGBA")
+                    background = Image.new("RGB", rgba.size, (255, 255, 255))
+                    background.paste(rgba, mask=rgba.split()[-1])
+                    img = background
+                else:
+                    img = img.convert("RGB")
                 img.thumbnail((512, 512))
                 out = io.BytesIO()
                 img.save(out, format="JPEG", quality=85)
