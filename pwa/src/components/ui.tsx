@@ -18,15 +18,12 @@ export function Spinner({ className }: { className?: string }) {
 }
 
 type CtaButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  icon: LucideIcon
+  icon?: LucideIcon
   label: string
   loading?: boolean
 }
 
-/**
- * The main call to action, like "Continue with MCDI" on the web login: a 48px
- * rounded-xl bar, label on the left and an icon chip on the right.
- */
+/** Figma "Button" (primary): full width, 44 px, 8 px radius, centred label. */
 export function CtaButton({
   className,
   disabled,
@@ -39,18 +36,19 @@ export function CtaButton({
   return (
     <button
       className={clsx(
-        'group bg-primary text-primary-foreground flex h-12 w-full items-center justify-between rounded-xl px-5 text-[15px] font-semibold shadow-[0_8px_20px_-8px_rgba(0,1,44,0.6)] transition-all active:scale-[0.99]',
-        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4f46e5] disabled:opacity-60',
+        'group bg-primary border-primary text-primary-foreground relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-lg border px-[18px] text-base font-medium shadow-xs transition-[transform,background-color,opacity] active:scale-[0.98]',
+        'hover:bg-primary/90 focus-visible:ring-ring focus-visible:ring-4 focus-visible:outline-none disabled:opacity-60',
         className,
       )}
       disabled={disabled || loading}
       type={type}
       {...props}
     >
+      {loading ? <Spinner /> : null}
       <span>{label}</span>
-      <span className="bg-primary-foreground/10 ring-primary-foreground/20 flex size-8 items-center justify-center rounded-lg ring-1 transition-transform duration-200 group-active:scale-105">
-        {loading ? <Spinner /> : <IconCmp className="size-4" />}
-      </span>
+      {IconCmp && !loading ? (
+        <IconCmp className="size-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+      ) : null}
     </button>
   )
 }
@@ -73,14 +71,15 @@ export function Button({
   return (
     <button
       className={clsx(
-        'inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md border border-transparent px-3 text-sm font-medium whitespace-nowrap transition-all outline-none select-none',
+        'inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-transparent px-4 text-sm font-medium whitespace-nowrap transition-all outline-none select-none',
         'focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-3 disabled:pointer-events-none disabled:opacity-50',
         variant === 'default' && 'bg-primary text-primary-foreground active:bg-primary/80',
         variant === 'secondary' && 'bg-secondary text-foreground active:bg-secondary/80',
-        variant === 'outline' && 'border-border bg-background active:bg-muted',
+        variant === 'outline' &&
+          'border-border bg-background text-foreground active:bg-muted hover:bg-muted',
         variant === 'ghost' && 'active:bg-muted',
         variant === 'destructive' &&
-          'bg-destructive/15 text-destructive active:bg-destructive/25 focus-visible:ring-destructive/30',
+          'bg-destructive hover:bg-destructive/90 active:bg-destructive/25 focus-visible:ring-destructive/30 text-white',
         className,
       )}
       disabled={disabled || loading}
@@ -95,20 +94,37 @@ export function Button({
 
 type TextInputProps = InputHTMLAttributes<HTMLInputElement> & {
   error?: null | string
+  /** Leading icon inside the field (Figma: mail icon on the e-mail field). */
+  icon?: LucideIcon
   suffix?: ReactNode
 }
 
-export function TextInput({ className, error, id, suffix, ...props }: TextInputProps) {
+/** Figma "Input field": #f9faff fill, 1 px border, 8 px radius, 44 px high. */
+export function TextInput({
+  className,
+  error,
+  icon: LeadIcon,
+  id,
+  suffix,
+  ...props
+}: TextInputProps) {
   return (
     <div className={className}>
       <div className="relative">
+        {LeadIcon ? (
+          <LeadIcon
+            aria-hidden
+            className="text-muted-foreground pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2"
+          />
+        ) : null}
         <input
           aria-describedby={error ? `${id}-error` : undefined}
           aria-invalid={Boolean(error)}
           className={clsx(
-            'bg-card text-foreground placeholder:text-muted-foreground/70 h-12 w-full rounded-xl border px-4 text-[15px] shadow-xs transition-[color,box-shadow] outline-none',
-            'focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-3',
-            error ? 'border-destructive ring-destructive/20 ring-3' : 'border-input',
+            'bg-input text-foreground placeholder:text-muted-foreground h-11 w-full rounded-lg border px-3.5 text-base shadow-xs transition-[border-color,box-shadow] outline-none',
+            'focus-visible:border-primary/50 focus-visible:ring-ring focus-visible:ring-4',
+            error ? 'border-destructive ring-destructive/15 ring-4' : 'border-border',
+            LeadIcon ? 'pl-11' : undefined,
             suffix ? 'pr-12' : undefined,
           )}
           id={id}
@@ -119,7 +135,10 @@ export function TextInput({ className, error, id, suffix, ...props }: TextInputP
         ) : null}
       </div>
       {error ? (
-        <p className="text-destructive mt-1.5 text-[13px]" id={`${id}-error`}>
+        <p
+          className="text-destructive mt-1.5 animate-[fade-in_150ms_ease-out] text-sm"
+          id={`${id}-error`}
+        >
           {error}
         </p>
       ) : null}
@@ -150,7 +169,7 @@ export function PasswordInput(props: Omit<TextInputProps, 'suffix' | 'type'>) {
 
 export function FieldLabel({ children, htmlFor }: { children: ReactNode; htmlFor: string }) {
   return (
-    <label className="text-foreground mb-1.5 block text-sm font-medium" htmlFor={htmlFor}>
+    <label className="text-foreground mb-1.5 block text-base font-medium" htmlFor={htmlFor}>
       {children}
     </label>
   )
@@ -161,7 +180,7 @@ export function ErrorAlert({ children, className }: { children: ReactNode; class
   return (
     <div
       className={clsx(
-        'bg-card text-destructive grid grid-cols-[auto_1fr] gap-x-2.5 rounded-lg border px-4 py-3 text-left text-sm',
+        'bg-destructive/5 border-destructive/20 text-destructive grid animate-[fade-in_150ms_ease-out] grid-cols-[auto_1fr] gap-x-2.5 rounded-lg border px-4 py-3 text-left text-sm',
         className,
       )}
       role="alert"

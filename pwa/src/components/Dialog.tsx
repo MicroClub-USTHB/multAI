@@ -1,23 +1,31 @@
+import type { LucideIcon } from 'lucide-react'
+
+import { clsx } from 'clsx'
 import { type ReactNode, useEffect, useId, useRef } from 'react'
 
 import { Portal } from './Portal'
 
 /**
- * Centered modal (AlertDialog of the web): title, text and actions. Escape and
- * a tap outside close it; focus moves into it and back to where it was.
+ * Figma "Alert Dialog": a white card over a blurred primary veil, an optional
+ * icon before the title, then text and the actions side by side. Escape and a
+ * tap outside close it; focus moves into it and back to where it was.
  */
 export function Dialog({
   children,
   description,
   footer,
+  icon: Icon,
   onClose,
   title,
+  tone = 'default',
 }: {
   children?: ReactNode
   description?: ReactNode
   footer: ReactNode
+  icon?: LucideIcon
   onClose: () => void
   title: string
+  tone?: 'default' | 'destructive' | 'success'
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const titleId = useId()
@@ -40,30 +48,43 @@ export function Dialog({
 
   return (
     <Portal>
-      <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
         <div
           aria-hidden
-          className="absolute inset-0 animate-[fade-in_150ms_ease-out] bg-black/60 backdrop-blur-[2px]"
+          className="absolute inset-0 animate-[fade-in_200ms_ease-out] bg-[#000350]/35 backdrop-blur-[6px]"
           onClick={onClose}
         />
         <div
           aria-describedby={description ? descriptionId : undefined}
           aria-labelledby={titleId}
           aria-modal
-          className="bg-card border-border pb-safe relative w-full max-w-sm animate-[rise-in_200ms_ease-out] rounded-2xl border p-5 shadow-2xl"
+          className="bg-card border-border relative w-full max-w-[375px] animate-[dialog-in_240ms_cubic-bezier(0.2,0.8,0.2,1)] rounded-lg border p-4 shadow-md"
           ref={panel}
           role="dialog"
         >
-          <h2 className="text-lg font-semibold tracking-[-0.01em]" id={titleId}>
+          <h2
+            className="text-foreground flex items-center gap-2 font-sans text-base font-semibold"
+            id={titleId}
+          >
+            {Icon ? (
+              <Icon
+                aria-hidden
+                className={clsx(
+                  'size-5 shrink-0',
+                  tone === 'success' && 'text-success',
+                  tone === 'destructive' && 'text-destructive',
+                )}
+              />
+            ) : null}
             {title}
           </h2>
           {description ? (
-            <p className="text-muted-foreground mt-1.5 text-sm leading-relaxed" id={descriptionId}>
+            <p className="text-muted-foreground mt-2 text-sm" id={descriptionId}>
               {description}
             </p>
           ) : null}
           {children ? <div className="mt-4">{children}</div> : null}
-          <div className="mt-5 grid grid-cols-2 gap-2">{footer}</div>
+          <div className="mt-4 flex gap-2 *:flex-1">{footer}</div>
         </div>
       </div>
     </Portal>

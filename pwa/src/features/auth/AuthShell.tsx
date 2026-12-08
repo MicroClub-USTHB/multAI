@@ -1,72 +1,63 @@
 import type { ReactNode } from 'react'
 
-import { BrandLogoFull, BrandLogoMark } from '../../components/brand/BrandLogo'
-import { Mascot } from '../../components/brand/Mascot'
+import { BrandLogoFull } from '../../components/brand/BrandLogo'
+import { Mascot, type MascotMood } from '../../components/brand/Mascot'
 
 /**
- * The web login (frontend/src/routes/auth/login.tsx): from `lg` a navy brand
- * side next to the form side; below it, the form side alone: light dotted page,
- * logo + pill header, a white card with the mascot peeking over it, and a small
- * footer.
+ * Figma ui / Login and Signup: a white page, the mascot centred at the top,
+ * then a centred title and the form in a 375 px column.
+ *
+ * Desktop (not in Figma): from `lg` a primary brand panel sits on the left with
+ * a large mascot; the form column stays as on the phone.
  */
-export function AuthShell({ children }: { children: ReactNode }) {
+export function AuthShell({ children, mood = 'idle' }: { children: ReactNode; mood?: MascotMood }) {
   return (
-    <div className="bg-navy text-paper grid min-h-dvh lg:grid-cols-[1.25fr_1fr]">
-      <section className="relative hidden overflow-hidden lg:block">
-        <BrandLogoMark className="pointer-events-none absolute -bottom-32 -left-24 h-[760px] w-auto opacity-[0.14]" />
-        <div className="relative flex h-full flex-col justify-between p-16">
-          <BrandLogoFull className="h-12 w-auto self-start" />
-          <div>
-            <p className="text-[clamp(2.75rem,4.6vw,4.5rem)] leading-[1.02] font-semibold tracking-[-0.035em]">
-              Photos find
-              <br />
-              their people.
-            </p>
-            <p className="text-lavender/60 mt-6 max-w-sm text-base leading-relaxed">
-              Your Micro Club event photos, found for you.
-            </p>
-          </div>
+    <div className="bg-background text-foreground grid min-h-dvh lg:grid-cols-[1.1fr_1fr]">
+      <section className="bg-primary text-primary-foreground relative hidden overflow-hidden lg:flex lg:flex-col lg:justify-between lg:p-14">
+        <div
+          aria-hidden
+          className="absolute -top-40 -right-40 size-[520px] rounded-full bg-white/10 blur-3xl"
+        />
+        <div
+          aria-hidden
+          className="absolute -bottom-48 -left-32 size-[460px] rounded-full bg-[#000350]/40 blur-3xl"
+        />
+        <BrandLogoFull className="relative h-10 w-auto self-start" />
+        <Mascot
+          className="relative mx-auto h-64 w-auto drop-shadow-[0_30px_40px_rgba(0,3,80,0.45)]"
+          mood={mood}
+        />
+        <div className="relative">
+          <p className="font-heading text-4xl font-semibold tracking-[-0.02em]">
+            Your memories are just a click away.
+          </p>
+          <p className="text-primary-foreground/70 mt-3 max-w-sm text-lg">
+            Micro Club covers every event. MultiAI finds you in every shot.
+          </p>
         </div>
       </section>
 
-      <section className="light app-dots bg-background text-foreground pt-safe pb-safe flex min-h-dvh flex-col px-6 sm:px-12">
-        <header className="flex items-center justify-between py-6 lg:py-8">
-          <BrandLogoMark className="h-8 w-auto lg:invisible [&_path]:fill-[#00012C]" />
-          <span className="bg-background rounded-full border border-[#00012C]/15 px-3 py-1 text-xs font-medium text-[#00012C]/60">
-            Member app
-          </span>
-        </header>
-
-        <main className="flex flex-1 items-center justify-center pt-20 pb-10">
-          <div className="rise-in relative w-full max-w-[400px] rounded-2xl border border-[#00012C]/10 bg-white p-7 shadow-[0_1px_0_rgba(0,1,44,0.04),0_24px_48px_-24px_rgba(0,1,44,0.25)] sm:p-10">
-            <Mascot className="absolute bottom-full left-1/2 -mb-[3px] h-24 w-auto -translate-x-1/2 drop-shadow-[0_6px_10px_rgba(0,1,44,0.18)]" />
-            {children}
-          </div>
-        </main>
-
-        <footer className="pb-6 text-center text-xs text-[#00012C]/45 lg:pb-8">
-          Having trouble? Contact the Micro Club team.
-        </footer>
-      </section>
+      <main className="pt-safe pb-safe flex min-h-dvh flex-col items-center justify-center px-6 py-10">
+        <div className="w-full max-w-[375px]">
+          <Mascot className="mx-auto mb-12 h-[138px] w-auto lg:hidden" mood={mood} />
+          {children}
+        </div>
+      </main>
     </div>
   )
 }
 
+/** Figma: header-sm semibold in primary, then paragraph-md medium. */
 export function AuthHeading({ subtitle, title }: { subtitle: ReactNode; title: string }) {
   return (
-    <>
-      <h1 className="text-[2rem] leading-tight font-semibold tracking-[-0.03em]">{title}</h1>
-      <p className="mt-2 text-[15px] leading-relaxed text-[#00012C]/60">{subtitle}</p>
-    </>
+    <div className="mb-8 text-center">
+      <h1 className="text-primary text-3xl font-semibold">{title}</h1>
+      <p className="text-foreground mt-2 text-base font-medium">{subtitle}</p>
+    </div>
   )
 }
 
-/** The divider + secondary line under the card's main action. */
+/** Figma: "Don't have an account? Sign Up" under the main button. */
 export function AuthFootnote({ children }: { children: ReactNode }) {
-  return (
-    <>
-      <div className="my-6 h-px bg-[#00012C]/10" />
-      <p className="text-center text-sm text-[#00012C]/60">{children}</p>
-    </>
-  )
+  return <p className="text-muted-foreground mt-1 text-center text-sm leading-[38px]">{children}</p>
 }
