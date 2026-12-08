@@ -5,6 +5,7 @@ import {
   Bell,
   Camera,
   ChevronRight,
+  CloudDownload,
   HardDrive,
   LogOut,
   type LucideIcon,
@@ -27,6 +28,7 @@ import { approvalsQuery } from '../approvals/api'
 import { type Device, fetchMe, meKey } from '../auth/api'
 import { displayEmail } from '../auth/mcid'
 import { useSession } from '../auth/session'
+import { BackupSheet } from '../backup/BackupSheet'
 import { myEventsQuery } from '../events/api'
 import { notificationsQuery, unreadCount } from '../notifications/api'
 import { cachedThumbnailCount, clearThumbnails } from '../photos/thumbnails'
@@ -38,7 +40,7 @@ import { signedInDevices } from './devices'
  * Figma ui / account page ("Profile"): avatar, name, e-mail and the theme
  * switch; the Joined events | Pending Approvals card; then grouped rows and
  * "Log out". Rows that need backend work are left out until it exists:
- * My Albums and Favorites (#144), Auto save, Backup, Auto-approve and the
+ * My Albums and Favorites (#144), Auto save, Auto-approve and the
  * notification switches (#145). Devices, face retake and the photo cache are
  * kept from the previous screen.
  *
@@ -53,6 +55,7 @@ export function AccountPage() {
   const notifications = useQuery(notificationsQuery())
   const [editing, setEditing] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+  const [backingUp, setBackingUp] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   const avatar = useMutation({
@@ -134,6 +137,19 @@ export function AccountPage() {
 
           <Group title="Photos">
             <LinkRow icon={ScanFace} title="Retake your face" to="/retake-face" />
+            <button
+              className="hover:bg-secondary/60 flex w-full items-center gap-2.5 px-5 py-4 text-left transition-colors"
+              onClick={() => setBackingUp(true)}
+              type="button"
+            >
+              <CloudDownload
+                aria-hidden
+                className="text-foreground size-[22px] shrink-0"
+                strokeWidth={1.75}
+              />
+              <span className="text-foreground flex-1 text-lg font-medium">Backup</span>
+              <ChevronRight aria-hidden className="text-foreground size-6" />
+            </button>
             <ClearCacheRow />
           </Group>
 
@@ -193,6 +209,7 @@ export function AccountPage() {
           onClose={() => setEditing(false)}
         />
       ) : null}
+      {backingUp ? <BackupSheet onClose={() => setBackingUp(false)} /> : null}
       {signingOut ? (
         <Dialog
           footer={

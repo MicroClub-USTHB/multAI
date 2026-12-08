@@ -45,8 +45,14 @@ export function OnboardingPage() {
 
   return (
     <div className="bg-primary text-primary-foreground relative flex h-dvh flex-col overflow-hidden">
-      <div aria-hidden className="pointer-events-none absolute -top-32 -right-32 size-[420px] rounded-full bg-white/10 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-40 -left-32 size-[420px] rounded-full bg-[#000350]/40 blur-3xl" />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -top-32 -right-32 size-[420px] rounded-full bg-white/10 blur-3xl"
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -bottom-40 -left-32 size-[420px] rounded-full bg-[#000350]/40 blur-3xl"
+      />
 
       <header className="pt-safe relative flex w-full items-center justify-between px-6 md:mx-auto md:max-w-3xl">
         <div className="flex items-center gap-2 py-6">

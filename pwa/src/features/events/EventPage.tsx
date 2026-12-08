@@ -1,10 +1,13 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link, useParams } from '@tanstack/react-router'
-import { useState } from 'react'
+import { Download } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 
 import { PageHeader } from '../../components/AppShell'
 import { EmptyState } from '../../components/EmptyState'
-import { Button, QueryError, Skeleton } from '../../components/ui'
+import { Button, QueryError, Skeleton, Spinner } from '../../components/ui'
+import { saveBlob } from '../../lib/download'
+import { downloadEventZip } from '../backup/api'
 import { countKinds, isKind, type PhotoKind } from '../photos/api'
 import { PhotoBrowser } from '../photos/PhotoBrowser'
 import { ordered, PhotoFilters, type PhotoOrder } from '../photos/PhotoFilters'
@@ -61,7 +64,12 @@ export function EventPage() {
   return (
     <div className="rise-in">
       <PageHeader
-        action={<PhaseBadge phase={eventPhase(event)} />}
+        action={
+          <>
+            <PhaseBadge phase={eventPhase(event)} />
+            <DownloadAll eventId={event.id} eventName={event.name} />
+          </>
+        }
         back="/events"
         subtitle={`Your favorite moments from ${event.name} are here · ${formatEventDate(event)}`}
         title={event.name}
@@ -141,5 +149,88 @@ function EventPhotos({ eventId, eventName }: { eventId: string; eventName: strin
         />
       )}
     </section>
+  )
+}
+
+/**
+ * "Download all": every photo of the event the member can see, as one zip
+ * (name of the event). A ring shows the progress; tap again to cancel.
+ */
+function DownloadAll({ eventId, eventName }: { eventId: string; eventName: string }) {
+  const [progress, setProgress] = useState<null | number | undefined>(undefined)
+  const [error, setError] = useState<null | string>(null)
+  const abort = useRef<AbortController | null>(null)
+  const busy = progress !== undefined
+
+  useEffect(() => () => abort.current?.abort(), [])
+
+  const start = async () => {
+    if (busy) {
+      abort.current?.abort()
+      setProgress(undefined)
+      return
+    }
+    setError(null)
+    abort.current = new AbortController()
+    setProgress(null)
+    try {
+      const { blob } = await downloadEventZip(eventId, setProgress, abort.current.signal)
+      saveBlob(blob, `${eventName.replace(/[^\w\- ]+/g, '').trim() || 'Event'}.zip`)
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') setError((e as Error).message)
+    } finally {
+      setProgress(undefined)
+    }
+  }
+
+  const pct = typeof progress === 'number' ? progress : 0
+  return (
+    <div className="relative">
+      <button
+        aria-label={busy ? 'Cancel the download' : 'Download all photos of this event'}
+        className="bg-muted border-border text-primary hover:bg-secondary relative flex size-10 items-center justify-center rounded-full border transition-colors"
+        onClick={() => void start()}
+        title={busy ? 'Cancel' : 'Download all'}
+        type="button"
+      >
+        {busy ? (
+          progress === null ? (
+            <Spinner className="size-5" />
+          ) : (
+            <svg aria-hidden className="size-7 -rotate-90" viewBox="0 0 36 36">
+              <circle
+                className="stroke-secondary"
+                cx="18"
+                cy="18"
+                fill="none"
+                r="15"
+                strokeWidth="3"
+              />
+              <circle
+                className="stroke-primary transition-[stroke-dashoffset] duration-200"
+                cx="18"
+                cy="18"
+                fill="none"
+                r="15"
+                strokeDasharray={94.25}
+                strokeDashoffset={94.25 * (1 - pct)}
+                strokeLinecap="round"
+                strokeWidth="3"
+              />
+            </svg>
+          )
+        ) : (
+          <Download className="size-5" />
+        )}
+      </button>
+      {error ? (
+        <p
+          className="bg-card border-destructive/20 text-destructive absolute top-full right-0 z-20 mt-2 w-56 rounded-md border p-2 text-xs shadow-md"
+          role="alert"
+        >
+          {error}
+        </p>
+      ) : null}
+    </div>
   )
 }
