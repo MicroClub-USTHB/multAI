@@ -98,6 +98,21 @@ No secrets and no SSH key: CD only builds and pushes images, using the run's `GI
 A migration that fails keeps the new API container from becoming healthy; check
 `docker logs multai-api-1` and, if needed, pin the previous tag (below).
 
+## Face boxes of older photos (one-off)
+
+Photo lists return where the faces are (`faces`). To place a box the API needs the size of the
+image it was measured on, which the photo worker records since that change. Boxes stored before
+are left out until this has run once, after the new images are deployed:
+
+```bash
+cd /opt/multai
+docker compose --project-name multai -f compose.yml --env-file .env run --rm --no-deps api   python -m app.tasks.backfill_face_image_sizes
+```
+
+It reads each such original from MinIO, or from Drive once storage has been cleaned, which is why
+it runs as the `api` service (it can reach Google). It ends with `Done: N sized, M failed`.
+Running it again only retries what is still missing.
+
 ## Roll back
 
 Watchtower has no health-check rollback. Pin the previous images (a tag that does not move is never
