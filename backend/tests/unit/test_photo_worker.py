@@ -4,7 +4,11 @@ from unittest.mock import AsyncMock, patch, MagicMock
 import pytest
 
 from app.infra.nats import NatsSubjects
-from app.service.face_embedding import DetectedFace, FaceImagePayload
+from app.service.face_embedding import (
+    DetectedFace,
+    FaceImagePayload,
+    decode_image,
+)
 from app.worker.photo_worker.main import PhotoNotFound, PhotoWorker
 from app.worker.photo_worker.schema.event import PhotoProcessEvent
 from db.generated import models
@@ -412,3 +416,23 @@ async def test_analyse_stores_the_smaller_copies_of_the_photo(
 
     assert analyzed is not None
     variants.store.assert_awaited_once_with(sample_event.photo_id, b"jpeg-bytes")
+
+
+@pytest.mark.asyncio
+async def test_a_file_that_is_not_an_image_leaves_a_failed_job_and_stays_hidden(
+    photo_worker, sample_event, mock_face_service, mock_pj_querier, mock_photo_querier
+):
+    # What the real service raises on bytes it cannot decode.
+    mock_face_service.detect_faces.side_effect = lambda *_, **__: decode_image(
+        FaceImagePayload(
+            filename="test.jpg", content_type="image/jpeg", bytes=b"not an image"
+        )
+    )
+
+    publish = await _check(photo_worker, sample_event)
+
+    update = mock_pj_querier.update_processing_job_status.call_args
+    assert update.kwargs["status"] == "failed"
+    mock_photo_querier.update_photo_status.assert_not_called()
+    mock_photo_querier.update_photo_visibility.assert_not_called()
+    publish.assert_not_called()

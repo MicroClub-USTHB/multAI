@@ -23,6 +23,7 @@ from app.service.face_embedding import (
     DetectedFace,
     FaceEmbeddingService,
     FaceImagePayload,
+    UndecodableImage,
 )
 from app.service.face_match import SingleFaceMatchService
 from app.service.photo_variants import PhotoVariantService
@@ -59,6 +60,8 @@ class PhotoNotFound(Exception):
 class AnalyzedPhoto:
     event: PhotoProcessEvent
     faces: list[DetectedFace]
+    # The file is not an image, so there was nothing to look at.
+    unreadable: bool = False
 
 
 class PhotoWorker:
@@ -135,7 +138,10 @@ class PhotoWorker:
         if event is None:
             return None
         payload = await (load_image or cls._load_image)(event.image_ref)
-        faces = await face_service.detect_faces(payload, look_again=event.check > 1)
+        try:
+            faces = await face_service.detect_faces(payload, look_again=event.check > 1)
+        except UndecodableImage:
+            return AnalyzedPhoto(event=event, faces=[], unreadable=True)
         if variant_service is not None and event.check == 1:
             # Before persist: once matched, the photo shows up in galleries,
             # which ask for the thumbnail.
@@ -147,6 +153,11 @@ class PhotoWorker:
         # engine.begin() per message. DB errors are allowed to propagate so that
         # transaction rolls back cleanly instead of being committed half-applied.
         event, faces = analyzed.event, analyzed.faces
+        if analyzed.unreadable:
+            # Left pending and private; the failed job says why.
+            logger.warning("Photo %s is not a readable image", event.photo_id)
+            await self._update_job(await self._job_for(event), "failed")
+            return
         if not faces and event.check == 1:
             await self._queue_recheck(event)
             return

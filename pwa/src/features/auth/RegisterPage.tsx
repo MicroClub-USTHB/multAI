@@ -10,7 +10,7 @@ import { AuthFootnote, AuthHeading, AuthShell } from './AuthShell'
 import { McidButton, OrDivider } from './McidButton'
 import { useSession } from './session'
 import {
-  passwordStrength,
+  strengthBars,
   validateConfirmPassword,
   validateEmail,
   validateNewPassword,
@@ -173,9 +173,8 @@ const STRENGTH = [
 /** 4 bars filled by the number of password rules met, with a one-word label. */
 function PasswordStrength({ value }: { value: string }) {
   if (!value) return null
-  const score = passwordStrength(value)
-  const level = STRENGTH[Math.min(Math.max(score - 1, 0), 3)]
-  const filled = Math.max(1, Math.min(score, 4))
+  const filled = strengthBars(value)
+  const level = STRENGTH[filled - 1]
   return (
     <div aria-live="polite" className="mt-2 flex items-center gap-3">
       <div aria-hidden className="flex flex-1 gap-1">

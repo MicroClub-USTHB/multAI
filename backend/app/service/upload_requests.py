@@ -986,6 +986,24 @@ class UploadRequestsService:
 
         return confirmed
 
+    async def _pending_request_ids(self, group_id: uuid.UUID) -> list[uuid.UUID]:
+        requests = self.upload_request_querier.list_upload_requests_by_group_id(
+            group_id=group_id
+        )
+        return [
+            req.id
+            async for req in requests
+            if self._status_value(req.status) == "pending"
+        ]
+
+    async def _all_uploaded(self, request_ids: list[uuid.UUID]) -> bool:
+        async for photo in self.upload_request_photo_querier.list_upload_request_photos_by_upload_request_ids(
+            dollar_1=request_ids
+        ):
+            if getattr(photo, "transfer_status", "uploaded") != "uploaded":
+                return False
+        return True
+
     async def _maybe_auto_approve_group(
         self,
         *,
@@ -997,32 +1015,44 @@ class UploadRequestsService:
         )
         if upload_request is None or upload_request.group_id is None:
             return
-        if self._status_value(upload_request.status) != "pending":
-            return
-
         group_id = upload_request.group_id
-        request_ids: list[uuid.UUID] = []
-        async for req in self.upload_request_querier.list_upload_requests_by_group_id(
-            group_id=group_id
+        # Files are confirmed several at a time. Without the lock, the last two
+        # would each see the other as missing and neither would approve.
+        group = await self.upload_request_group_querier.lock_upload_request_group(
+            id=group_id
+        )
+        if group is None:
+            return
+        # Read again: whoever held the lock may have approved it.
+        upload_request = await self.upload_request_querier.get_upload_request_by_id(
+            id=upload_request_id
+        )
+        if (
+            upload_request is None
+            or self._status_value(upload_request.status) != "pending"
         ):
-            if self._status_value(req.status) != "pending":
-                continue
-            request_ids.append(req.id)
-        if not request_ids:
             return
 
-        all_uploaded = True
-        async for photo in self.upload_request_photo_querier.list_upload_request_photos_by_upload_request_ids(
-            dollar_1=request_ids
-        ):
-            if getattr(photo, "transfer_status", "uploaded") != "uploaded":
-                all_uploaded = False
-                break
-        if not all_uploaded:
+        # A batch added after the group was approved is approved on its own.
+        late_batch = self._status_value(group.status) == "approved"
+        request_ids = (
+            [upload_request_id]
+            if late_batch
+            else await self._pending_request_ids(group_id)
+        )
+        if not request_ids or not await self._all_uploaded(request_ids):
             return
 
         try:
-            await self.approve_group(group_id=group_id, approved_by=approved_by)
+            if late_batch:
+                self._ensure_group_access(
+                    current_staff_user=approved_by, upload_group=group
+                )
+                await self.approve_request(
+                    request_id=upload_request_id, approved_by=approved_by
+                )
+            else:
+                await self.approve_group(group_id=group_id, approved_by=approved_by)
             logger.info("auto_approve: group %s approved automatically", group_id)
         except Exception:
             logger.exception("auto_approve: failed to auto-approve group %s", group_id)
