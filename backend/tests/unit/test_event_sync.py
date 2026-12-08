@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import datetime as dt
 import uuid
 from typing import Any, Optional
@@ -33,6 +34,7 @@ class FakeEventQuerier:
             external_id=None,
         )
         base.update(overrides)
+        base = {"logo_key": None, "logo_color": None, "description": None, "cover_photo_id": None, "event_type": "internal", **base}
         row = models.Event(**base)
         self.rows.append(row)
         return row
@@ -71,7 +73,8 @@ class FakeEventQuerier:
             created_by=None,
         )
 
-    async def update_synced_event(self, arg: Any) -> Optional[models.Event]:
+    async def update_synced_event(self, **kw: Any) -> Optional[models.Event]:
+        arg = SimpleNamespace(**kw)
         for r in self.rows:
             if r.external_id == arg.external_id:
                 r.name = arg.name

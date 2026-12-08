@@ -46,7 +46,26 @@ SELECT
     e.event_date,
     e.end_date,
     e.status,
-    ep.joined_at
+    ep.joined_at,
+    e.logo_key,
+    e.logo_color,
+    e.description,
+    e.event_type,
+    e.cover_photo_id,
+    (
+      SELECT COUNT(DISTINCT p.id)
+      FROM photos p
+      LEFT JOIN photo_faces pf ON pf.photo_id = p.id
+      LEFT JOIN face_matches fm ON fm.photo_face_id = pf.id AND fm.user_id = ep.user_id
+      LEFT JOIN photo_approvals pa ON pa.photo_id = p.id AND pa.user_id = ep.user_id
+      WHERE p.event_id = e.id
+        AND p.status = 'approved'
+        AND (
+          fm.user_id = ep.user_id
+          OR pa.user_id = ep.user_id
+          OR NOT EXISTS (SELECT 1 FROM photo_faces nf WHERE nf.photo_id = p.id)
+        )
+    )\\:\\:bigint AS photo_count
 FROM events e
 JOIN event_participants ep ON e.id = ep.event_id
 WHERE ep.user_id = :p1
@@ -62,6 +81,12 @@ class GetUserEventsRow:
     end_date: Optional[datetime.datetime]
     status: Any
     joined_at: datetime.datetime
+    logo_key: Optional[str]
+    logo_color: Optional[str]
+    description: Optional[str]
+    event_type: str
+    cover_photo_id: Optional[uuid.UUID]
+    photo_count: int
 
 
 IS_USER_IN_EVENT = """-- name: is_user_in_event \\:one
@@ -169,6 +194,12 @@ class AsyncQuerier:
                 end_date=row[3],
                 status=row[4],
                 joined_at=row[5],
+                logo_key=row[6],
+                logo_color=row[7],
+                description=row[8],
+                event_type=row[9],
+                cover_photo_id=row[10],
+                photo_count=row[11],
             )
 
     async def is_user_in_event(self, *, event_id: uuid.UUID, user_id: uuid.UUID) -> Optional[bool]:
