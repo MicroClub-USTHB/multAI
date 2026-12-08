@@ -24,7 +24,12 @@ describe('photo kinds', () => {
 
   it('counts each tab', () => {
     const photos = [1, 1, 2, 5, 0].map((n) => photo({ face_count: n }))
-    expect(countKinds(photos)).toEqual({ all: 5, group: 2, solo: 2 })
+    expect(countKinds(photos)).toEqual({ all: 5, group: 2, public: 0, solo: 2 })
+  })
+
+  it('keeps public photos under Public', () => {
+    expect(isKind(photo({ visibility: 'public' }), 'public')).toBe(true)
+    expect(isKind(photo({ visibility: 'private' }), 'public')).toBe(false)
   })
 })
 

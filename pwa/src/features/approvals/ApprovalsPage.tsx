@@ -6,8 +6,7 @@ import { useState } from 'react'
 
 import type { Photo } from '../photos/api'
 
-import { PageBanner } from '../../components/AppShell'
-import { BackButton } from '../../components/BackButton'
+import { PageHeader } from '../../components/AppShell'
 import { Dialog } from '../../components/Dialog'
 import { EmptyState } from '../../components/EmptyState'
 import { Button, ErrorAlert, QueryError, Skeleton } from '../../components/ui'
@@ -56,95 +55,84 @@ export function ApprovalsPage() {
     : null
 
   return (
-    <div className="px-6 pb-6">
-      <div className="hidden pt-6 md:block">
-        <PageBanner
-          description={waitingText ?? 'Photos you appear in, waiting for your OK.'}
-          title="Photo approvals"
-        />
-      </div>
-      <div className="md:hidden">
-        <BackButton fallback="/" label="Back" />
-      </div>
-      <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.03em] md:hidden">
-        Photo approvals
-      </h1>
-      <p className="text-muted-foreground mt-1 text-sm md:hidden">{waitingText ?? ' '}</p>
+    <>
+      <PageHeader back="/" subtitle={waitingText ?? undefined} title="Photo approvals" />
+      <div className="px-6 pb-6 md:px-8">
+        <div className="bg-muted border-border text-muted-foreground flex gap-3 rounded-xl border p-3.5 text-[13px] leading-relaxed md:max-w-3xl">
+          <Info className="text-primary mt-0.5 size-4 shrink-0" />
+          <p>
+            Everyone in a photo must accept before it goes public. If anyone rejects it, it&apos;s
+            removed for everyone.
+          </p>
+        </div>
 
-      <div className="bg-secondary/50 border-border text-muted-foreground mt-5 flex gap-3 rounded-xl border p-3.5 text-[13px] leading-relaxed md:max-w-3xl">
-        <Info className="text-lavender mt-0.5 size-4 shrink-0" />
-        <p>
-          Everyone in a photo must accept before it goes public. If anyone rejects it, it&apos;s
-          removed for everyone.
-        </p>
-      </div>
-
-      {done ? (
-        <p
-          aria-live="polite"
-          className="border-success/30 bg-success/10 text-success mt-4 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm md:max-w-3xl"
-          role="status"
-        >
-          <CheckCircle2 className="size-4 shrink-0" />
-          {done}
-        </p>
-      ) : null}
-
-      <section aria-label="Waiting for you" className="mt-5">
-        {pending.isPending ? (
-          <div className={APPROVAL_GRID}>
-            <Skeleton className="aspect-[4/5] rounded-2xl" />
-          </div>
-        ) : pending.isError ? (
-          <QueryError message={pending.error.message} onRetry={() => void pending.refetch()} />
-        ) : items.length === 0 ? (
-          <EmptyState title="All caught up">
-            No photos are waiting for your approval. We&apos;ll notify you when there&apos;s one.
-          </EmptyState>
-        ) : (
-          <ul className={APPROVAL_GRID}>
-            {items.map((approval) => (
-              <li key={approval.id}>
-                <ApprovalCard
-                  approval={approval}
-                  highlight={approval.photo_id === photoId}
-                  onDecided={setDone}
-                  onView={() => setViewing(approval)}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {history.data?.length ? (
-        <section aria-labelledby="recent-decisions" className="mt-8 md:max-w-3xl">
-          <h2
-            className="text-muted-foreground mb-3 flex items-center gap-2 text-xs font-semibold tracking-wider uppercase"
-            id="recent-decisions"
+        {done ? (
+          <p
+            aria-live="polite"
+            className="border-success/30 bg-success/10 text-success mt-4 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm md:max-w-3xl"
+            role="status"
           >
-            <History className="size-3.5" />
-            Recent decisions
-          </h2>
-          <ul className="bg-card border-border divide-border divide-y overflow-hidden rounded-xl border">
-            {history.data.slice(0, 10).map((a) => (
-              <li key={a.id}>
-                <DecisionRow approval={a} onView={() => setViewing(a)} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+            <CheckCircle2 className="size-4 shrink-0" />
+            {done}
+          </p>
+        ) : null}
 
-      {viewing ? (
-        <PhotoViewer
-          index={0}
-          onClose={() => setViewing(null)}
-          onIndexChange={() => {}}
-          photos={[asPhoto(viewing)]}
-        />
-      ) : null}
-    </div>
+        <section aria-label="Waiting for you" className="mt-5">
+          {pending.isPending ? (
+            <div className={APPROVAL_GRID}>
+              <Skeleton className="aspect-[4/5] rounded-2xl" />
+            </div>
+          ) : pending.isError ? (
+            <QueryError message={pending.error.message} onRetry={() => void pending.refetch()} />
+          ) : items.length === 0 ? (
+            <EmptyState title="All caught up">
+              No photos are waiting for your approval. We&apos;ll notify you when there&apos;s one.
+            </EmptyState>
+          ) : (
+            <ul className={APPROVAL_GRID}>
+              {items.map((approval) => (
+                <li key={approval.id}>
+                  <ApprovalCard
+                    approval={approval}
+                    highlight={approval.photo_id === photoId}
+                    onDecided={setDone}
+                    onView={() => setViewing(approval)}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {history.data?.length ? (
+          <section aria-labelledby="recent-decisions" className="mt-8 md:max-w-3xl">
+            <h2
+              className="text-muted-foreground mb-3 flex items-center gap-2 text-xs font-semibold tracking-wider uppercase"
+              id="recent-decisions"
+            >
+              <History className="size-3.5" />
+              Recent decisions
+            </h2>
+            <ul className="bg-card border-border divide-border divide-y overflow-hidden rounded-xl border">
+              {history.data.slice(0, 10).map((a) => (
+                <li key={a.id}>
+                  <DecisionRow approval={a} onView={() => setViewing(a)} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {viewing ? (
+          <PhotoViewer
+            index={0}
+            onClose={() => setViewing(null)}
+            onIndexChange={() => {}}
+            photos={[asPhoto(viewing)]}
+          />
+        ) : null}
+      </div>
+    </>
   )
 }
 
@@ -194,7 +182,7 @@ function ApprovalCard({
     <article
       className={clsx(
         'bg-card overflow-hidden rounded-2xl border',
-        highlight ? 'border-lavender/60 ring-lavender/20 ring-3' : 'border-border',
+        highlight ? 'border-primary/40 ring-ring ring-3' : 'border-border',
       )}
     >
       <button
@@ -206,7 +194,7 @@ function ApprovalCard({
         <PhotoThumb className="aspect-[4/3] w-full" photoId={approval.photo_id} />
       </button>
       <div className="p-4">
-        <p className="text-lavender text-[11px] font-semibold tracking-wider uppercase">
+        <p className="text-primary text-[11px] font-semibold tracking-wider uppercase">
           Photo approval
         </p>
         <h2 className="mt-1 font-semibold">You appear in this photo</h2>

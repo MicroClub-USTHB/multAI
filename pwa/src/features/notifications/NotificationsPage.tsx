@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { clsx } from 'clsx'
-import { CalendarDays, CheckCheck, ChevronRight, Images, Info, ShieldCheck } from 'lucide-react'
+import { CalendarDays, CheckCheck, Images, Info, ShieldCheck } from 'lucide-react'
+import { useState } from 'react'
 
-import { PageBanner } from '../../components/AppShell'
-import { BackButton } from '../../components/BackButton'
+import { PageHeader } from '../../components/AppShell'
 import { EmptyState } from '../../components/EmptyState'
-import { Button, QueryError, Skeleton } from '../../components/ui'
+import { Button, QueryError, SegmentedTabs, Skeleton } from '../../components/ui'
+import { approvalKeys, decide } from '../approvals/api'
+import { photoKeys } from '../photos/api'
 import {
   describeNotification,
   markNotificationsRead,
@@ -18,19 +20,28 @@ import {
   unreadCount,
 } from './api'
 
-const ICONS: Record<NotificationKind, { className: string; icon: typeof Info }> = {
-  approval: { className: 'bg-lavender/15 text-lavender', icon: ShieldCheck },
-  event: { className: 'bg-indigo/20 text-ring', icon: CalendarDays },
-  photo: { className: 'bg-success/15 text-success', icon: Images },
-  system: { className: 'bg-muted text-muted-foreground', icon: Info },
+const ICONS: Record<NotificationKind, typeof Info> = {
+  approval: ShieldCheck,
+  event: CalendarDays,
+  photo: Images,
+  system: Info,
 }
 
-/** Notifications (notifications_screen.dart): newest first, tap to open, mark all read. */
+type Tab = 'all' | 'approvals' | 'unread'
+
+/**
+ * Figma ui / notification: back chevron and "Notifications", the Unread /
+ * Approvals tabs, then one card per notification (event avatar, title, time,
+ * unread dot, text; approval cards carry "View details" and "Approve").
+ * The Figma Uploads tab waits on member uploads (issue #147); event logos and
+ * names wait on richer notifications (issue #146).
+ */
 export function NotificationsPage() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const notifications = useQuery(notificationsQuery())
   const unread = unreadCount(notifications.data)
+  const [tab, setTab] = useState<Tab>('unread')
 
   const markRead = useMutation({
     mutationFn: markNotificationsRead,
@@ -44,6 +55,18 @@ export function NotificationsPage() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: notificationKeys.all }),
   })
 
+  const approve = useMutation({
+    mutationFn: ({ photoId }: { n: MemberNotification; photoId: string }) =>
+      decide(photoId, 'approved'),
+    onSuccess: async (_status, { n }) => {
+      if (!n.read_at) markRead.mutate([n.id])
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: approvalKeys.all }),
+        queryClient.invalidateQueries({ queryKey: photoKeys.all }),
+      ])
+    },
+  })
+
   const open = (n: MemberNotification) => {
     if (!n.read_at) markRead.mutate([n.id])
     const { target } = describeNotification(n)
@@ -55,132 +78,145 @@ export function NotificationsPage() {
     }
   }
 
-  const status = notifications.isSuccess
-    ? unread
-      ? `${unread} unread`
-      : 'You’re all caught up'
-    : undefined
-  const markAll = () =>
-    markRead.mutate(notifications.data?.filter((n) => !n.read_at).map((n) => n.id) ?? [])
+  const items = notifications.data ?? []
+  const approvals = items.filter((n) => describeNotification(n).kind === 'approval')
+  const shown =
+    tab === 'unread' ? items.filter((n) => !n.read_at) : tab === 'approvals' ? approvals : items
+  const markAll = () => markRead.mutate(items.filter((n) => !n.read_at).map((n) => n.id))
 
   return (
-    <div className="px-6 pb-6">
-      <div className="md:hidden">
-        <BackButton fallback="/" label="Home" />
-      </div>
-      <header className="mb-5 flex items-end justify-between gap-4 md:hidden">
-        <div>
-          <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.03em]">
-            Notifications
-          </h1>
-          {status ? <p className="text-muted-foreground mt-1 text-sm">{status}</p> : null}
+    <>
+      <PageHeader
+        action={
+          unread ? (
+            <Button className="px-2.5" onClick={markAll} variant="ghost">
+              <CheckCheck className="size-4" />
+              <span className="hidden sm:inline">Mark all read</span>
+            </Button>
+          ) : null
+        }
+        back="/"
+        title="Notifications"
+      />
+      <div className="px-6 pb-6 md:px-8">
+        <div className="mb-5 md:max-w-md">
+          <SegmentedTabs
+            onChange={setTab}
+            options={[
+              { label: `Unread (${unread})`, value: 'unread' },
+              { label: `Approvals (${approvals.length})`, value: 'approvals' },
+              { label: `All (${items.length})`, value: 'all' },
+            ]}
+            value={tab}
+          />
         </div>
-        {unread ? (
-          <Button className="px-2.5" onClick={markAll} variant="ghost">
-            <CheckCheck className="size-4" />
-            Mark all read
-          </Button>
-        ) : null}
-      </header>
-      <div className="hidden pt-6 pb-6 md:block">
-        <PageBanner
-          actions={
-            unread ? (
-              <Button className="bg-paper text-navy hover:bg-white" onClick={markAll}>
-                <CheckCheck className="size-4" />
-                Mark all read
-              </Button>
-            ) : null
-          }
-          description={status ?? 'Photos you’re in, invitations and news.'}
-          title="Notifications"
-        />
-      </div>
 
-      {notifications.isPending ? (
-        <div className="space-y-2.5">
-          {[0, 1, 2].map((i) => (
-            <Skeleton className="h-[76px] rounded-xl" key={i} />
-          ))}
-        </div>
-      ) : notifications.isError ? (
-        <QueryError
-          message={notifications.error.message}
-          onRetry={() => void notifications.refetch()}
-        />
-      ) : notifications.data.length === 0 ? (
-        <EmptyState title="No notifications yet">
-          We&apos;ll let you know when you&apos;re in new photos or a photo needs your OK.
-        </EmptyState>
-      ) : (
-        <ul className="rise-in space-y-2.5 md:max-w-3xl">
-          {notifications.data.map((n) => (
-            <li key={n.id}>
-              <NotificationRow notification={n} onOpen={() => open(n)} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+        {notifications.isPending ? (
+          <div className="space-y-2.5">
+            {[0, 1, 2].map((i) => (
+              <Skeleton className="h-[76px] rounded-lg" key={i} />
+            ))}
+          </div>
+        ) : notifications.isError ? (
+          <QueryError
+            message={notifications.error.message}
+            onRetry={() => void notifications.refetch()}
+          />
+        ) : shown.length === 0 ? (
+          <EmptyState
+            title={tab === 'unread' ? 'You’re all caught up' : 'No notifications to show here'}
+          />
+        ) : (
+          <ul className="stagger space-y-2.5 md:max-w-2xl" key={tab}>
+            {shown.map((n) => (
+              <li key={n.id}>
+                <NotificationCard
+                  approving={approve.isPending && approve.variables?.n.id === n.id}
+                  notification={n}
+                  onApprove={(photoId) => approve.mutate({ n, photoId })}
+                  onOpen={() => open(n)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </>
   )
 }
 
-function NotificationRow({
+function NotificationCard({
+  approving,
   notification,
+  onApprove,
   onOpen,
 }: {
+  approving: boolean
   notification: MemberNotification
+  onApprove: (photoId: string) => void
   onOpen: () => void
 }) {
   const { body, kind, target, title } = describeNotification(notification)
-  const { className, icon: Icon } = ICONS[kind]
+  const Icon = ICONS[kind]
   const unread = !notification.read_at
+  const eventName =
+    typeof notification.payload.event_name === 'string' ? notification.payload.event_name : null
+  const photoId = target && 'photoId' in target ? target.photoId : undefined
 
   return (
-    <button
+    <article
       className={clsx(
-        'flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-colors',
-        unread ? 'bg-card border-lavender/25' : 'border-border hover:bg-card active:bg-card',
+        'bg-card border-border flex gap-2.5 rounded-lg border p-2.5 transition-shadow hover:shadow-sm',
+        target && 'cursor-pointer',
       )}
-      onClick={onOpen}
-      type="button"
+      onClick={target ? onOpen : undefined}
     >
-      <span
-        className={clsx(
-          'flex size-10 shrink-0 items-center justify-center rounded-full',
-          className,
-        )}
-      >
-        <Icon className="size-[18px]" />
+      <span className="bg-foreground text-primary-foreground flex size-[30px] shrink-0 items-center justify-center rounded-full">
+        <Icon aria-hidden className="size-4" />
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline justify-between gap-2">
-          <span
-            className={clsx(
-              'truncate text-sm',
-              unread ? 'font-semibold' : 'text-foreground/85 font-medium',
-            )}
-          >
-            {title}
-          </span>
-          <span className="text-muted-foreground shrink-0 text-[11px]">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="text-foreground font-sans text-sm leading-5">{title}</h2>
+          <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs leading-5">
             {timeAgo(notification.created_at)}
+            {unread ? (
+              <span aria-label="Unread" className="bg-primary size-2 rounded-full" />
+            ) : null}
           </span>
-        </span>
+        </div>
         {body ? (
-          <span className="text-muted-foreground mt-0.5 line-clamp-2 block text-[13px] leading-snug">
+          <p className="text-muted-foreground mt-0.5 text-xs">
+            {eventName ? <span className="text-primary">{eventName}: </span> : null}
             {body}
-          </span>
+          </p>
         ) : null}
         {kind === 'approval' ? (
-          <span className="text-lavender mt-1.5 block text-xs font-medium">Review photo</span>
+          <div className="mt-2.5 flex justify-end gap-1.5">
+            <Button
+              size="sm"
+              onClick={(e) => {
+                e.stopPropagation()
+                onOpen()
+              }}
+            >
+              View details
+            </Button>
+            {photoId ? (
+              <Button
+                size="sm"
+                loading={approving}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onApprove(photoId)
+                }}
+                variant="secondary"
+              >
+                Approve
+              </Button>
+            ) : null}
+          </div>
         ) : null}
-      </span>
-      {unread ? (
-        <span aria-label="Unread" className="bg-lavender mt-1.5 size-2 shrink-0 rounded-full" />
-      ) : target ? (
-        <ChevronRight className="text-muted-foreground mt-2.5 size-4 shrink-0" />
-      ) : null}
-    </button>
+      </div>
+    </article>
   )
 }

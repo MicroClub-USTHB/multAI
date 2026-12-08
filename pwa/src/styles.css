@@ -327,11 +327,21 @@ body {
 .stagger > * {
   animation: rise-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-.stagger > *:nth-child(2) { animation-delay: 60ms; }
-.stagger > *:nth-child(3) { animation-delay: 120ms; }
-.stagger > *:nth-child(4) { animation-delay: 180ms; }
-.stagger > *:nth-child(5) { animation-delay: 240ms; }
-.stagger > *:nth-child(n + 6) { animation-delay: 300ms; }
+.stagger > *:nth-child(2) {
+  animation-delay: 60ms;
+}
+.stagger > *:nth-child(3) {
+  animation-delay: 120ms;
+}
+.stagger > *:nth-child(4) {
+  animation-delay: 180ms;
+}
+.stagger > *:nth-child(5) {
+  animation-delay: 240ms;
+}
+.stagger > *:nth-child(n + 6) {
+  animation-delay: 300ms;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .mascot-float,
@@ -354,12 +364,49 @@ body {
 
 /* OTP boxes shake on a wrong code. */
 @keyframes shake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-6px); }
-  40% { transform: translateX(5px); }
-  60% { transform: translateX(-3px); }
-  80% { transform: translateX(2px); }
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
 }
 .shake {
   animation: shake 380ms ease-in-out;
+}
+
+/* The mascot's "excited" marks on Home: a little pop every few seconds. */
+.mascot-mark {
+  transform-origin: bottom left;
+  animation: mark-pop 3.2s ease-in-out infinite;
+}
+@keyframes mark-pop {
+  0%,
+  70%,
+  100% {
+    scale: 1;
+    opacity: 1;
+  }
+  78% {
+    scale: 1.25;
+  }
+  86% {
+    scale: 0.9;
+    opacity: 0.7;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascot-mark {
+    animation: none;
+  }
 }

@@ -1,148 +1,45 @@
-import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
-import { CalendarDays, Images, Radio, ShieldCheck } from 'lucide-react'
-import { useState } from 'react'
-
-import { PageBanner } from '../../components/AppShell'
-import { BrandLogoFull } from '../../components/brand/BrandLogo'
-import { EmptyState } from '../../components/EmptyState'
-import { StatsCard } from '../../components/StatsCard'
-import { Button, QueryError, Skeleton } from '../../components/ui'
-import { Avatar } from '../account/Avatar'
-import { approvalsQuery } from '../approvals/api'
+import mark1 from '../../assets/figma/mascot/mark-1.svg'
+import mark2 from '../../assets/figma/mascot/mark-2.svg'
+import { Mascot } from '../../components/brand/Mascot'
 import { PendingApprovalsBanner } from '../approvals/PendingApprovalsBanner'
-import { useSession } from '../auth/session'
 import { NotificationBell } from '../notifications/NotificationBell'
-import { eventPhase, myEventsQuery, splitEvents } from './api'
-import { ArchivedEventRow, EventCard } from './EventCards'
 import { JoinEventCard } from './JoinEventCard'
 
-/** Home tab (events_screen.dart): join an event, then active and archived events. */
+/**
+ * Figma ui / home page: "MultiAi" and the bell on top, a large excited mascot,
+ * and the Join Event card overlapping its lower half. The joined events live on
+ * the Events tab.
+ *
+ * Desktop: the same column, centred, on the page's lavender gradient.
+ */
 export function HomePage() {
-  const { me } = useSession()
-  const events = useQuery(myEventsQuery())
-  const pending = useQuery(approvalsQuery('pending'))
-  const [justJoined, setJustJoined] = useState<null | string>(null)
-  const { active, archived } = splitEvents(events.data ?? [])
-
   return (
-    <div className="px-6">
-      {/* Phones: logo, bell and avatar. Wider screens have them in the sidebar. */}
-      <header className="flex items-center justify-between py-5 md:hidden">
-        <BrandLogoFull className="h-7 w-auto" />
-        <div className="flex items-center gap-2">
-          <NotificationBell />
-          <Link aria-label="Account" className="rounded-full" to="/account">
-            <Avatar className="size-9 text-sm" user={me} />
-          </Link>
-        </div>
+    <div className="from-secondary to-muted min-h-[calc(100dvh-6.5rem)] bg-gradient-to-b px-6 pb-8 md:min-h-full md:rounded-2xl">
+      <header className="flex items-center justify-between pt-6 md:hidden">
+        <p className="text-foreground text-2xl leading-5 font-semibold">MultiAi</p>
+        <NotificationBell />
       </header>
-      <div className="hidden space-y-6 pt-6 pb-8 md:block">
-        <PageBanner
-          actions={
-            <Link to="/gallery">
-              <Button className="bg-paper text-navy hover:bg-white" tabIndex={-1}>
-                <Images className="size-4" />
-                Open your gallery
-              </Button>
-            </Link>
-          }
-          description="Your Micro Club events and every photo you're in, found for you."
-          title={me?.name ? `Welcome back, ${me.name.split(' ')[0]}` : 'Welcome back'}
-        />
-        <div className="grid grid-cols-3 gap-4">
-          <StatsCard
-            icon={CalendarDays}
-            title="Events joined"
-            tone="lavender"
-            value={events.data ? events.data.length : null}
+
+      <div className="mx-auto max-w-[375px] md:max-w-[420px] md:pt-10">
+        <PendingApprovalsBanner />
+
+        <div className="relative mx-auto mt-6 h-[138px] w-[201px]">
+          <Mascot className="absolute top-0 left-0 h-[205px] w-[201px]" />
+          {/* The two "excited" marks next to the mascot's head (Figma 36:4683, 36:4684). */}
+          <img
+            alt=""
+            className="mascot-mark absolute -top-2 left-[calc(50%+81px)] h-[25.4px] w-[16.9px] rotate-[-8deg]"
+            src={mark1}
           />
-          <StatsCard
-            icon={Radio}
-            title="Live or upcoming"
-            tone="periwinkle"
-            value={
-              events.data
-                ? events.data.filter((e) => ['live', 'upcoming'].includes(eventPhase(e))).length
-                : null
-            }
-          />
-          <StatsCard
-            icon={ShieldCheck}
-            title="Photos waiting for your OK"
-            tone="indigo"
-            value={pending.data ? pending.data.length : null}
+          <img
+            alt=""
+            className="mascot-mark absolute top-[9px] left-[calc(50%+99px)] h-[25.4px] w-[17.7px] rotate-[35.6deg] [animation-delay:120ms]"
+            src={mark2}
           />
         </div>
+
+        <JoinEventCard />
       </div>
-
-      <div className="rise-in grid gap-8 pb-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
-        <aside className="space-y-8 lg:sticky lg:top-6 lg:order-last">
-          <PendingApprovalsBanner />
-          <JoinEventCard onJoined={setJustJoined} />
-        </aside>
-
-        <div className="min-w-0 space-y-8">
-          {events.isPending ? (
-            <section className="space-y-3">
-              <Skeleton className="h-5 w-32" />
-              <Skeleton className="h-20" />
-              <Skeleton className="h-20" />
-            </section>
-          ) : events.isError ? (
-            <QueryError message={events.error.message} onRetry={() => void events.refetch()} />
-          ) : events.data.length === 0 ? (
-            <EmptyState title="No events yet">
-              Join your first event with its code or QR code. Your photos will show up here.
-            </EmptyState>
-          ) : (
-            <>
-              <section aria-labelledby="active-events">
-                <SectionTitle count={active.length} id="active-events">
-                  Active events
-                </SectionTitle>
-                {active.length ? (
-                  <ul className="grid gap-2.5 xl:grid-cols-2">
-                    {active.map((event) => (
-                      <li key={event.id}>
-                        <EventCard event={event} highlight={event.id === justJoined} />
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-muted-foreground text-sm">No active events.</p>
-                )}
-              </section>
-
-              {archived.length ? (
-                <section aria-labelledby="archived-events">
-                  <SectionTitle count={archived.length} id="archived-events">
-                    Archived events
-                  </SectionTitle>
-                  <ul className="bg-card border-border divide-border divide-y overflow-hidden rounded-xl border">
-                    {archived.map((event) => (
-                      <li key={event.id}>
-                        <ArchivedEventRow event={event} />
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ) : null}
-            </>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function SectionTitle({ children, count, id }: { children: string; count: number; id: string }) {
-  return (
-    <div className="mb-3 flex items-center justify-between">
-      <h2 className="text-sm font-semibold" id={id}>
-        {children}
-      </h2>
-      <span className="text-muted-foreground text-xs font-medium">{count}</span>
     </div>
   )
 }

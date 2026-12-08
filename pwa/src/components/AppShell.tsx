@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
+import { Link, Outlet, useCanGoBack, useMatchRoute, useRouter } from '@tanstack/react-router'
 import { clsx } from 'clsx'
 import {
   Bell,
+  ChevronLeft,
   ChevronRight,
   ChevronsUpDown,
   CircleUser,
@@ -23,7 +24,7 @@ import { displayEmail } from '../features/auth/mcid'
 import { useSession } from '../features/auth/session'
 import { myEventsQuery } from '../features/events/api'
 import { notificationsQuery, unreadCount } from '../features/notifications/api'
-import { BrandLogoFull, BrandLogoMark } from './brand/BrandLogo'
+import { Mascot } from './brand/Mascot'
 import { Dialog } from './Dialog'
 import { InstallHint } from './InstallHint'
 import { Button } from './ui'
@@ -162,12 +163,8 @@ function Sidebar({ wide }: { wide: boolean }) {
         )}
         to="/"
       >
-        <img
-          alt=""
-          className={clsx('size-8 rounded-lg', wide && 'lg:hidden')}
-          src={`${import.meta.env.BASE_URL}pwa-192x192.png`}
-        />
-        <BrandLogoFull className={clsx('hidden h-7 w-auto px-1', label)} />
+        <Mascot className="h-8 w-auto shrink-0" float={false} />
+        <span className={clsx('text-foreground hidden px-2 text-xl font-semibold', label)}>MultiAi</span>
       </Link>
 
       <nav className="mt-2 flex flex-1 flex-col overflow-y-auto">
@@ -432,7 +429,7 @@ function useBreadcrumbs(): Crumb[] {
   const pages: [To, string][] = [
     ['/gallery', 'Gallery'],
     ['/events', 'Events'],
-    ['/account', 'Account'],
+    ['/account', 'Profile'],
     ['/notifications', 'Notifications'],
     ['/approvals', 'Photo approvals'],
   ]
@@ -441,67 +438,49 @@ function useBreadcrumbs(): Crumb[] {
 }
 
 /**
- * The page banner of every dashboard page (frontend/src/components/PageHeader.tsx):
- * the login screen's navy brand side as a panel. Wider screens only.
+ * Figma page title row (Events, Profile, Notifications, an event): an optional
+ * back chevron, a bold primary title, actions on the right, a muted line under.
+ * The same on phones and desktops.
  */
-export function PageBanner({
-  actions,
-  description,
-  eyebrow = 'Member app',
-  title,
-}: {
-  actions?: ReactNode
-  description?: ReactNode
-  eyebrow?: ReactNode
-  title: string
-}) {
-  return (
-    <section className="relative hidden overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#00012C] via-[#070A4D] to-[#2B31A8] px-8 py-8 text-[#F9FAFF] md:block md:px-10 md:py-10">
-      <BrandLogoMark className="pointer-events-none absolute -right-10 -bottom-16 h-[260px] w-auto opacity-[0.18]" />
-      <div className="relative flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-        <div className="min-w-0 space-y-4">
-          {typeof eyebrow === 'string' ? (
-            <span className="inline-flex rounded-full border border-[#D9DDFF]/20 px-3 py-1 text-xs font-medium text-[#D9DDFF]/70">
-              {eyebrow}
-            </span>
-          ) : (
-            eyebrow
-          )}
-          <h1 className="text-[clamp(1.8rem,3vw,2.5rem)] leading-[1.05] font-semibold tracking-[-0.035em]">
-            {title}
-          </h1>
-          {description ? (
-            <p className="max-w-md text-base leading-relaxed text-[#D9DDFF]/60">{description}</p>
-          ) : null}
-        </div>
-        {actions ? <div className="flex shrink-0 flex-wrap gap-2">{actions}</div> : null}
-      </div>
-    </section>
-  )
-}
-
-/** Title row at the top of a tab on a phone; the dashboard's banner on wider screens. */
 export function PageHeader({
   action,
+  back,
   subtitle,
   title,
 }: {
   action?: ReactNode
-  subtitle?: string
+  /** Where the chevron goes when there is no history to go back to. */
+  back?: To
+  subtitle?: ReactNode
   title: string
 }) {
+  const router = useRouter()
+  const canGoBack = useCanGoBack()
   return (
-    <>
-      <header className="flex items-end justify-between gap-4 px-6 pt-6 pb-4 md:hidden">
-        <div className="min-w-0">
-          <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.03em]">{title}</h1>
-          {subtitle ? <p className="text-muted-foreground mt-1 text-sm">{subtitle}</p> : null}
+    <header className="space-y-2 px-6 pt-6 pb-5 md:px-8">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-1">
+          {back ? (
+            <button
+              aria-label="Back"
+              className={clsx(
+                'text-primary hover:bg-muted -ml-2 flex size-9 shrink-0 items-center justify-center rounded-full transition-colors',
+                // Top-level tabs: the sidebar is the way back on wide screens.
+                back === '/' && 'md:hidden',
+              )}
+              onClick={() =>
+                canGoBack ? router.history.back() : void router.navigate({ to: back })
+              }
+              type="button"
+            >
+              <ChevronLeft className="size-7" strokeWidth={2.25} />
+            </button>
+          ) : null}
+          <h1 className="text-primary truncate text-3xl font-bold">{title}</h1>
         </div>
-        {action}
-      </header>
-      <div className="hidden px-6 pt-6 pb-6 md:block">
-        <PageBanner actions={action} description={subtitle} title={title} />
+        {action ? <div className="flex shrink-0 items-center gap-[7px]">{action}</div> : null}
       </div>
-    </>
+      {subtitle ? <p className="text-muted-foreground text-sm">{subtitle}</p> : null}
+    </header>
   )
 }

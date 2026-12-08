@@ -20,3 +20,29 @@ export function markOnboardingSeen(): void {
     // ignore: the introduction will just show again next time
   }
 }
+
+export type Theme = 'dark' | 'light'
+const THEME_KEY = 'multai.theme'
+
+/** The theme picked on Profile; light (Figma's default) until the member changes it. */
+export function readTheme(): Theme {
+  try {
+    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
+  } catch {
+    return 'light'
+  }
+}
+
+/** Applies the theme to <html> and remembers it. */
+export function applyTheme(theme: Theme, remember = true): void {
+  document.documentElement.classList.toggle('dark', theme === 'dark')
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', theme === 'dark' ? '#00012c' : '#ffffff')
+  if (!remember) return
+  try {
+    localStorage.setItem(THEME_KEY, theme)
+  } catch {
+    // ignore: the theme just won't be remembered
+  }
+}

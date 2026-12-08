@@ -332,7 +332,7 @@ function OtpStep({
             loading={verify.isPending}
             type="submit"
           />
-          <Button className="h-11 w-full text-base" onClick={onBack} variant="secondary">
+          <Button onClick={onBack} size="lg" variant="secondary">
             Change email
           </Button>
         </div>
