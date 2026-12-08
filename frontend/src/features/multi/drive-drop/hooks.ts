@@ -15,7 +15,8 @@ export function useDropProgress(groupId: string | null) {
     queryFn: () => getUploadGroupDetails(groupId as string),
     enabled: groupId !== null,
     refetchInterval: (query) => {
-      if (query.state.status === 'error') return false
+      // A failed refetch still has cached data: retry slowly, never give up.
+      if (query.state.status === 'error') return 15_000
       const group = query.state.data
       if (!group) return 5000
       const finished =

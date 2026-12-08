@@ -18,8 +18,9 @@ export function useProcessingProgress() {
     refetchInterval: (query) => {
       const data = query.state.data;
       const busy =
-        data?.events.some((e) => e.is_analysing || e.to_analyse > 0 || e.to_import > 0) ??
-        true;
+        data?.events.some(
+          (e) => e.is_analysing || e.waiting > 0 || e.to_import > 0,
+        ) ?? true;
       return busy ? 15_000 : 60_000;
     },
   });
