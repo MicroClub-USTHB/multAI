@@ -68,6 +68,7 @@ export function EventCard({ event }: EventCardProps) {
 			const { exportEventPdf } = await import('../utils/export-event-pdf')
 			await exportEventPdf(event)
 		} catch (error) {
+			// The PDF chunk may fail to load (offline, stale deploy).
 			console.error('Failed to export event PDF', error)
 			setExportError('Could not generate the PDF. Please try again.')
 		} finally {
