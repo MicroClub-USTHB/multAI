@@ -19,6 +19,13 @@ def test_rejects_non_finite_values() -> None:
             vector_literal([0.1, bad])
 
 
+def test_rejects_values_that_overflow_float32() -> None:
+    import pytest
+
+    with pytest.raises(ValueError):
+        vector_literal([1e39])
+
+
 def test_is_much_smaller_than_the_full_repr() -> None:
     import math
 

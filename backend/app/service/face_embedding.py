@@ -208,13 +208,23 @@ class FaceEmbeddingService:
 
     @staticmethod
     async def _blocking(fn: Callable[..., T], *args: object) -> T:
-        # to_thread cannot be cancelled: on cancellation, wait for the thread
-        # instead of releasing the inference slot while it still runs.
-        task = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+        # A thread cannot be cancelled. If the caller is cancelled, keep the
+        # inference slot until the thread actually ends: a second cancellation
+        # must not cancel the future we are waiting on.
+        loop = asyncio.get_running_loop()
+        future = loop.run_in_executor(None, fn, *args)
         try:
-            return await asyncio.shield(task)
+            return await asyncio.shield(future)
         except asyncio.CancelledError:
-            await task
+            while not future.done():
+                try:
+                    await asyncio.shield(future)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
+            if future.done() and not future.cancelled():
+                future.exception()  # mark retrieved; cancellation still wins
             raise
 
     async def _run_model(self, image: np.ndarray) -> list[FaceStub]:
