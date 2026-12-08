@@ -87,12 +87,14 @@ async def list_upload_request_groups(
 @router.get("/groups/{group_id}", response_model=UploadRequestGroupSchema)
 async def get_upload_request_group(
     group_id: UUID,
+    include_photos: bool = Query(default=True),
     current_staff_user: StaffUser = Depends(get_current_staff_user),
     container: Container = Depends(get_container),
 ) -> UploadRequestGroupSchema:
     group = await container.upload_requests_service.get_group_details(
         group_id=group_id,
         current_staff_user=current_staff_user,
+        include_photos=include_photos,
     )
     return UploadRequestGroupSchema.from_details(group)
 

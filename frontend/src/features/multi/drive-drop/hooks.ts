@@ -12,7 +12,7 @@ export function useDropDriveFolder() {
 export function useDropProgress(groupId: string | null) {
   return useQuery({
     queryKey: ['multi', 'drive-drop', groupId],
-    queryFn: () => getUploadGroupDetails(groupId as string),
+    queryFn: () => getUploadGroupDetails(groupId as string, { includePhotos: false }),
     enabled: groupId !== null,
     refetchInterval: (query) => {
       // A failed refetch still has cached data: retry slowly, never give up.

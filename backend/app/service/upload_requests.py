@@ -1447,6 +1447,7 @@ class UploadRequestsService:
         *,
         group_id: uuid.UUID,
         current_staff_user: StaffUser,
+        include_photos: bool = True,
     ) -> UploadRequestGroupDetails:
         group = await self.upload_request_group_querier.get_upload_request_group_by_id(
             id=group_id
@@ -1466,8 +1467,12 @@ class UploadRequestsService:
         ):
             requests.append(upload_request)
 
-        photos_by_request_id = await self._list_request_photos_by_request_ids(
-            [upload_request.id for upload_request in requests]
+        photos_by_request_id = (
+            await self._list_request_photos_by_request_ids(
+                [upload_request.id for upload_request in requests]
+            )
+            if include_photos
+            else {}
         )
         return UploadRequestGroupDetails(
             group=group,
