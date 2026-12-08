@@ -16,6 +16,31 @@ const TAKEN = new Intl.DateTimeFormat('en-US', {
 
 type Loaded = { blob: Blob; id: string; url: string }
 
+/** iPhone/iPad, including iPadOS that reports itself as a Mac. */
+const IS_IOS =
+  typeof navigator !== 'undefined' &&
+  (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+
+/** Saves a blob as a file. `<a download>` is ignored by iOS, so it opens there instead. */
+function saveBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob)
+  if (IS_IOS) {
+    window.open(url, '_blank') ?? (window.location.href = url)
+  } else {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = fileName
+    link.rel = 'noopener'
+    link.style.display = 'none'
+    document.body.append(link)
+    link.click()
+    link.remove()
+  }
+  // Give the browser time to start reading the file before it is released.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
 /**
  * The photo on screen, in two steps: the 1600 px copy first, so it shows
  * fast, then the original, which replaces it (full detail for zoom) and is
@@ -71,7 +96,7 @@ function useFullPhoto(photo: Photo | undefined) {
   const screen =
     originalNow && (canDisplay(originalNow.blob.type) || !mediumNow) ? originalNow : mediumNow
 
-  return { error: failed === photo?.id, original: originalNow, screen }
+  return { error: failed === photo?.id, medium: mediumNow, original: originalNow, screen }
 }
 
 /**
@@ -92,7 +117,8 @@ export function PhotoViewer({
   photos: Photo[]
 }) {
   const photo = photos[index]
-  const { error, original: loaded, screen } = useFullPhoto(photo)
+  const { error, medium, original: loaded, screen } = useFullPhoto(photo)
+  const [saving, setSaving] = useState(false)
   const [zoomed, setZoomed] = useState(false)
   const [notice, setNotice] = useState<null | string>(null)
   const touchStart = useRef<null | { x: number; y: number }>(null)
@@ -136,15 +162,44 @@ export function PhotoViewer({
   const placeholder = peekThumbnail(photo.id)
   const name = eventName?.(photo)
 
-  const download = () => {
-    if (!loaded) return
-    const link = document.createElement('a')
-    link.href = loaded.url
-    link.download = fileName
-    document.body.append(link)
-    link.click()
-    link.remove()
+  const download = async () => {
+    if (!photo || saving) return
+    setSaving(true)
     setNotice('Downloading…')
+    try {
+      // The original, if it is already here; otherwise fetch it now, and fall
+      // back to the copy on screen so the button always gives the user a file.
+      let blob = loaded?.blob
+      if (!blob) {
+        try {
+          blob = await fetchPhotoBlob(photo.id, 'original')
+        } catch {
+          blob = medium?.blob
+        }
+      }
+      if (!blob) {
+        setNotice("This photo couldn't be downloaded. Check your connection and try again.")
+        return
+      }
+      // On iPhone, the share sheet is how a photo is saved to Photos.
+      const iosFile = new File([blob], photoFileName(photo, blob.type), { type: blob.type })
+      if (IS_IOS && navigator.canShare?.({ files: [iosFile] })) {
+        try {
+          await navigator.share({ files: [iosFile] })
+          setNotice(null)
+          return
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            setNotice(null)
+            return
+          }
+        }
+      }
+      saveBlob(blob, photoFileName(photo, blob.type))
+      setNotice('Saved to your downloads.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const share = async () => {
@@ -257,7 +312,11 @@ export function PhotoViewer({
                 <Share className="size-4" />
               </ViewerAction>
             ) : null}
-            <ViewerAction disabled={!loaded} label="Download" onClick={download}>
+            <ViewerAction
+              disabled={saving || (!loaded && !medium)}
+              label="Download"
+              onClick={() => void download()}
+            >
               <Download className="size-4" />
             </ViewerAction>
           </div>
