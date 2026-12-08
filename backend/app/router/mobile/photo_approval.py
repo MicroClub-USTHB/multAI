@@ -18,21 +18,28 @@ async def list_my_approvals(
     current_user: MobileUserSchema = Depends(require_onboarded_mobile_user),
     container: Container = Depends(get_container),
 ) -> list[dict[str, object]]:
-    approvals: list[dict[str, object]] = []
-    async for a in container.photo_approval_querier.list_approvals_by_user_and_status(
-        user_id=current_user.user_id,
-        limit=limit,
-        offset=offset,
-        status=status,
-    ):
-        item: dict[str, object] = {
+    approvals = [
+        a
+        async for a in container.photo_approval_querier.list_approvals_by_user_and_status(
+            user_id=current_user.user_id,
+            limit=limit,
+            offset=offset,
+            status=status,
+        )
+    ]
+    faces = await container.face_box_service.for_member(
+        user_id=current_user.user_id, photo_ids=[a.photo_id for a in approvals]
+    )
+    return [
+        {
             "id": str(a.id),
             "photo_id": str(a.photo_id),
             "decision": a.decision,
             "decided_at": a.decided_at.isoformat() if a.decided_at else None,
+            "faces": [box.model_dump() for box in faces.get(a.photo_id, [])],
         }
-        approvals.append(item)
-    return approvals
+        for a in approvals
+    ]
 
 
 @router.post("/{photo_id}/decision")

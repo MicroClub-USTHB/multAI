@@ -34,6 +34,7 @@ async def test_list_event_photos() -> None:
     container = MagicMock()
     container.photo_querier.count_event_photos_for_staff = AsyncMock(return_value=7)
     container.photo_querier.list_event_photos_for_staff = gen
+    container.face_box_service.for_staff = AsyncMock(return_value={})
 
     res = await list_event_photos(
         event_id=event_id, limit=24, offset=0, _staff=MagicMock(), container=container
