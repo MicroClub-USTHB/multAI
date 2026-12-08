@@ -84,7 +84,7 @@ async def _wait_for_jobs(
                         SELECT status, count(*)
                         FROM processing_jobs
                         WHERE photo_id = ANY(:ids)
-                          AND job_type = 'face_detection'
+                          AND job_type IN ('face_detection', 'face_recheck')
                         GROUP BY status
                         """
                     ),

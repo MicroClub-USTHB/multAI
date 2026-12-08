@@ -16,6 +16,7 @@ def _photo(event_id: uuid.UUID) -> MagicMock:
     p.visibility = "private"
     p.status = "approved"
     p.face_count = 2
+    p.checks = 1
     p.day_number = None
     p.taken_at = None
     p.created_at = datetime.datetime(2026, 11, 1, tzinfo=datetime.timezone.utc)
@@ -41,6 +42,7 @@ async def test_list_event_photos() -> None:
     )
     assert res.total == 7
     assert [i.face_count for i in res.items] == [2, 2]
+    assert [i.checks for i in res.items] == [1, 1]
     assert res.items[0].status == "approved"
 
 
