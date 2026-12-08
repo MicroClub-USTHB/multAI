@@ -164,7 +164,9 @@ function Sidebar({ wide }: { wide: boolean }) {
         to="/"
       >
         <Mascot className="h-8 w-auto shrink-0" float={false} />
-        <span className={clsx('text-foreground hidden px-2 text-xl font-semibold', label)}>MultiAi</span>
+        <span className={clsx('text-foreground hidden px-2 text-xl font-semibold', label)}>
+          MultiAi
+        </span>
       </Link>
 
       <nav className="mt-2 flex flex-1 flex-col overflow-y-auto">

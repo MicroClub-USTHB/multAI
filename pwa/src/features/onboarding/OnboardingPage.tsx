@@ -3,7 +3,7 @@ import { clsx } from 'clsx'
 import { ArrowRight, Check } from 'lucide-react'
 import { useRef, useState } from 'react'
 
-import { BrandLogoFull, BrandLogoMark } from '../../components/brand/BrandLogo'
+import { Mascot } from '../../components/brand/Mascot'
 import { CtaButton } from '../../components/ui'
 import { markOnboardingSeen } from '../../lib/prefs'
 
@@ -44,17 +44,19 @@ export function OnboardingPage() {
   }
 
   return (
-    <div className="bg-navy text-paper relative flex h-dvh flex-col overflow-hidden">
-      <BrandLogoMark className="pointer-events-none absolute -bottom-28 -left-24 h-[520px] w-auto opacity-[0.14]" />
+    <div className="bg-primary text-primary-foreground relative flex h-dvh flex-col overflow-hidden">
+      <div aria-hidden className="pointer-events-none absolute -top-32 -right-32 size-[420px] rounded-full bg-white/10 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -bottom-40 -left-32 size-[420px] rounded-full bg-[#000350]/40 blur-3xl" />
 
       <header className="pt-safe relative flex w-full items-center justify-between px-6 md:mx-auto md:max-w-3xl">
-        <div className="py-6">
-          <BrandLogoFull className="h-8 w-auto" />
+        <div className="flex items-center gap-2 py-6">
+          <Mascot className="h-8 w-auto" float={false} />
+          <span className="text-xl font-semibold">MultiAi</span>
         </div>
         <button
           aria-hidden={isLast}
           className={clsx(
-            'border-lavender/15 text-lavender/60 rounded-full border px-3 py-1 text-xs font-medium transition-opacity',
+            'rounded-full border border-white/25 px-3 py-1 text-xs font-medium text-white/80 transition-opacity',
             isLast && 'pointer-events-none opacity-0',
           )}
           onClick={complete}
@@ -64,6 +66,12 @@ export function OnboardingPage() {
           Skip
         </button>
       </header>
+
+      {/* The mascot looks around as the slides change. */}
+      <Mascot
+        className="relative mx-auto mt-[6vh] h-[22vh] max-h-44 w-auto drop-shadow-[0_30px_40px_rgba(0,3,80,0.45)]"
+        mood={page === 1 ? 'down' : page === 2 ? 'up' : 'idle'}
+      />
 
       <div
         className="relative flex w-full flex-1 snap-x snap-mandatory [scrollbar-width:none] overflow-x-auto overscroll-x-contain md:mx-auto md:max-w-3xl [&::-webkit-scrollbar]:hidden"
@@ -81,7 +89,7 @@ export function OnboardingPage() {
             <h1 className="text-[clamp(2.5rem,12vw,3.25rem)] leading-[1.02] font-semibold tracking-[-0.035em] whitespace-pre-line">
               {slide.title}
             </h1>
-            <p className="text-lavender/60 mt-5 max-w-sm text-base leading-relaxed">{slide.text}</p>
+            <p className="mt-5 max-w-sm text-base leading-relaxed text-white/75">{slide.text}</p>
           </section>
         ))}
       </div>
@@ -96,7 +104,7 @@ export function OnboardingPage() {
             <span
               className={clsx(
                 'h-1 rounded-full transition-all duration-300',
-                i === page ? 'bg-lavender w-6' : 'bg-lavender/25 w-1.5',
+                i === page ? 'w-6 bg-white' : 'w-1.5 bg-white/35',
               )}
               key={slide.title}
             />
@@ -104,6 +112,7 @@ export function OnboardingPage() {
         </div>
         <CtaButton
           className="mb-6 md:max-w-xs"
+          inverted
           icon={isLast ? Check : ArrowRight}
           label={isLast ? 'Get started' : 'Next'}
           onClick={next}

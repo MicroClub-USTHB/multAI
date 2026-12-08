@@ -28,6 +28,8 @@ export function Spinner({ className }: { className?: string }) {
 
 type CtaButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   icon?: LucideIcon
+  /** White button on a primary background (onboarding). */
+  inverted?: boolean
   label: string
   loading?: boolean
 }
@@ -37,6 +39,7 @@ export function CtaButton({
   className,
   disabled,
   icon: IconCmp,
+  inverted = false,
   label,
   loading = false,
   type = 'button',
@@ -45,8 +48,11 @@ export function CtaButton({
   return (
     <button
       className={clsx(
-        'group bg-primary border-primary text-primary-foreground relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-lg border px-[18px] text-base font-medium shadow-xs transition-[transform,background-color,opacity] active:scale-[0.98]',
-        'hover:bg-primary/90 focus-visible:ring-ring focus-visible:ring-4 focus-visible:outline-none disabled:opacity-60',
+        'group relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-lg border px-[18px] text-base font-medium shadow-xs transition-[transform,background-color,opacity] active:scale-[0.98]',
+        'focus-visible:ring-ring focus-visible:ring-4 focus-visible:outline-none disabled:opacity-60',
+        inverted
+          ? 'text-primary border-white bg-white hover:bg-white/90'
+          : 'bg-primary border-primary text-primary-foreground hover:bg-primary/90',
         className,
       )}
       disabled={disabled || loading}

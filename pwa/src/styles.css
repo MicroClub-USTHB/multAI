@@ -189,7 +189,7 @@ body {
   height: 0.9rem;
   margin-top: 0.6rem;
   border-radius: 9999px;
-  background: rgba(217, 221, 255, 0.16);
+  background: rgba(0, 6, 177, 0.12);
   animation: splash-shadow 1.5s cubic-bezier(0.33, 0, 0.4, 1) infinite;
 }
 .splash-look {
@@ -408,5 +408,16 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .mascot-mark {
     animation: none;
+  }
+}
+
+/* Enroll intro: the mascot's "?" bobs. */
+@keyframes question-bob {
+  0%,
+  100% {
+    transform: rotate(5.85deg) translateY(0);
+  }
+  50% {
+    transform: rotate(-4deg) translateY(-4px);
   }
 }
