@@ -11,6 +11,10 @@ class BBoxPayload(BaseModel):
     y1: float
     x2: float
     y2: float
+    # The corners are pixels of an image of this size. Unknown on boxes stored
+    # before it was recorded (see app/tasks/backfill_face_image_sizes.py).
+    image_width: int | None = None
+    image_height: int | None = None
 
 
 class SingleFaceMatchJob(BaseModel):

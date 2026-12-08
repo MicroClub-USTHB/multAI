@@ -34,6 +34,9 @@ class FaceStub:
 class DetectedFace:
     embedding: list[float]
     bbox: Tuple[float, float, float, float]
+    # Size of the image the box was measured on, turned upright.
+    image_width: int | None = None
+    image_height: int | None = None
 
 
 # InsightFace takes images in OpenCV's BGR order, as cv2.imdecode returns them:
@@ -46,6 +49,21 @@ class DetectedFace:
 # age/gender, which would otherwise run on every face for nothing (~150 MB of
 # weights, and the 3D landmarks alone cost half as much as recognition).
 FACE_MODEL_MODULES = ("detection", "recognition")
+
+
+def decode_image(payload: FaceImagePayload) -> np.ndarray:
+    """The image in BGR order, as the InsightFace models take it, turned
+    upright from its EXIF orientation (OpenCV does that when decoding)."""
+
+    buffer = np.frombuffer(payload["bytes"], dtype=np.uint8)
+    image = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
+
+    if image is None:
+        raise AppException.bad_request(
+            f"Cannot decode uploaded image {payload['filename']}"
+        )
+
+    return image
 
 
 class FaceEmbedding:
@@ -244,24 +262,22 @@ class FaceEmbeddingService:
             raise RuntimeError("Model is not initialized")
         faces: list[FaceStub] = self.face_embedding.model.get(image)  # type: ignore
 
+        height, width = image.shape[:2]
         detected: list[DetectedFace] = []
         for face in faces:
             if face.embedding is None:
                 continue
             embedding = face.embedding.astype(float).flatten().tolist()
-            detected.append(DetectedFace(embedding=embedding, bbox=face.bbox))
+            detected.append(
+                DetectedFace(
+                    embedding=embedding,
+                    bbox=face.bbox,
+                    image_width=width,
+                    image_height=height,
+                )
+            )
 
         return detected
 
     def _decode_image(self, payload: FaceImagePayload) -> np.ndarray:
-        """The image in BGR order, as the InsightFace models take it."""
-
-        buffer = np.frombuffer(payload["bytes"], dtype=np.uint8)
-        image = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
-
-        if image is None:
-            raise AppException.bad_request(
-                f"Cannot decode uploaded image {payload['filename']}"
-            )
-
-        return image
+        return decode_image(payload)

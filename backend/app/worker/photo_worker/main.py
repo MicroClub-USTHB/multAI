@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -165,12 +164,7 @@ class PhotoWorker:
     ) -> None:
         from app.schema.internal.single_face_match import SingleFaceMatchJob
 
-        bbox = BBoxPayload(
-            x1=float(face.bbox[0]),
-            y1=float(face.bbox[1]),
-            x2=float(face.bbox[2]),
-            y2=float(face.bbox[3]),
-        )
+        bbox = self._bbox_of(face)
 
         job = SingleFaceMatchJob(
             photo_id=event.photo_id,
@@ -199,14 +193,7 @@ class PhotoWorker:
         approvals_created = 0
 
         for face_index, face in enumerate(faces):
-            bbox_json = json.dumps(
-                {
-                    "x1": float(face.bbox[0]),
-                    "y1": float(face.bbox[1]),
-                    "x2": float(face.bbox[2]),
-                    "y2": float(face.bbox[3]),
-                }
-            )
+            bbox_json = self._bbox_of(face).model_dump_json(exclude_none=True)
 
             embedding_literal = "[" + ", ".join(str(x) for x in face.embedding) + "]"
 
@@ -262,6 +249,17 @@ class PhotoWorker:
             logger.info(
                 "No users matched in group photo %s, leaving as pending", event.photo_id
             )
+
+    @staticmethod
+    def _bbox_of(face: DetectedFace) -> BBoxPayload:
+        return BBoxPayload(
+            x1=float(face.bbox[0]),
+            y1=float(face.bbox[1]),
+            x2=float(face.bbox[2]),
+            y2=float(face.bbox[3]),
+            image_width=face.image_width,
+            image_height=face.image_height,
+        )
 
     async def _create_job(
         self, event: PhotoProcessEvent
