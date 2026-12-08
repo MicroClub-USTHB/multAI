@@ -1,14 +1,16 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/inter';
+@import '@fontsource-variable/dm-sans';
+@import '@fontsource-variable/plus-jakarta-sans';
 
 /*
- * Design tokens from the web app (frontend/src/styles.css), so the member PWA
- * and the staff dashboard share one visual identity:
- * - :root is the dashboard's dark theme (its default), used inside the app;
- * - .light is the web light theme, used by the sign-in pages like the web login.
+ * Design tokens from Figma (multiai-dev, page "ui").
+ * - :root is the Figma light theme, the app default.
+ * - .dark keeps the previous dark palette (theme switch on the account page).
+ * - .light forces the light theme inside a dark scope (sign-in pages).
  */
 
-/* Semantic colours resolve where they are used, so a `.light` scope can override them. */
+/* Semantic colours resolve where they are used, so a scope can override them. */
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -19,37 +21,86 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
   --color-sidebar: var(--sidebar);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-border: var(--sidebar-border);
 }
 
 @theme {
-  --font-sans: 'Inter Variable', 'Plus Jakarta Sans', system-ui, sans-serif;
+  /* Figma: DM Sans for paragraphs, Plus Jakarta Sans for headers. */
+  --font-sans: 'DM Sans Variable', 'Inter Variable', system-ui, sans-serif;
+  --font-heading: 'Plus Jakarta Sans Variable', 'DM Sans Variable', system-ui, sans-serif;
 
   /* Brand constants (BrandLogo, Mascot, login page). */
-  --color-navy: #00012c;
-  --color-navy-hover: #12136b;
+  --color-navy: #000350;
+  --color-navy-hover: #0006b1;
   --color-lavender: #d9ddff;
   --color-paper: #f9faff;
-  --color-indigo: #5b63e8;
+  --color-indigo: #0006b1;
 
-  --color-ring: #7b83f2;
-  --color-destructive: oklch(0.6356 0.2082 25.3782);
   --color-success: #10b981;
   --color-warning: #f59e0b;
 
-  /* --radius: 0.75rem and its scale, as in the web @theme inline. */
-  --radius-sm: 0.45rem;
-  --radius-md: 0.6rem;
-  --radius-lg: 0.75rem;
-  --radius-xl: 1.05rem;
-  --radius-2xl: 1.35rem;
+  /* Figma type scale: paragraph-xs..xl (DM Sans), header-xs..md (Plus Jakarta). */
+  --text-xs: 12px;
+  --text-xs--line-height: 18px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 30px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 38px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 44px;
+
+  /* Figma: rounded-md 6, rounded-lg 8. */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+
+  /* Figma effects. */
+  --shadow-xs: 0 1px 2px 0 #0a0d120d;
+  --shadow-sm: 0 4px 12px -4px #00000014;
+  --shadow-md: 0 4px 6px -1px #0000001a;
 }
 
-:root {
+:root,
+.light {
+  --background: #ffffff;
+  --foreground: #000350;
+  --card: #ffffff;
+  --primary: #0006b1;
+  --primary-foreground: #ffffff;
+  --secondary: #e6e9ff;
+  --muted: #f9faff;
+  --muted-foreground: #54588b;
+  --accent: #ecfeff;
+  --accent-foreground: #0092b8;
+  --border: #e6e9ff;
+  --input: #f9faff;
+  --ring: #d9ddff;
+  --destructive: #e7000b;
+  /* Frame around the inset page on wide screens. */
+  --sidebar: #f9faff;
+  --sidebar-accent: #e6e9ff;
+  --sidebar-border: #e6e9ff;
+  color-scheme: light;
+}
+
+.dark {
   --background: #00012c;
   --foreground: #f9faff;
   --card: #0a0b3b;
@@ -59,28 +110,23 @@
   --muted: #0f1048;
   --muted-foreground: #a9aed8;
   --accent: #181a5c;
+  --accent-foreground: #5ee3f7;
   --border: rgb(249 250 255 / 0.1);
   --input: rgb(249 250 255 / 0.14);
-  /* The dashboard's dark sidebar: the frame around the inset page on wide screens. */
+  --ring: #7b83f2;
+  --destructive: oklch(0.6356 0.2082 25.3782);
   --sidebar: #00010f;
   --sidebar-accent: rgb(249 250 255 / 0.08);
   --sidebar-border: rgb(249 250 255 / 0.1);
   color-scheme: dark;
 }
 
-.light {
-  --background: #f9faff;
-  --foreground: #00012c;
-  --card: #ffffff;
-  --primary: #00012c;
-  --primary-foreground: #f9faff;
-  --secondary: #eceeff;
-  --muted: #f0f1fa;
-  --muted-foreground: #595c80;
-  --accent: #e4e7ff;
-  --border: rgb(0 1 44 / 0.1);
-  --input: rgb(0 1 44 / 0.14);
-  color-scheme: light;
+/* Figma headers use Plus Jakarta Sans. */
+h1,
+h2,
+h3,
+.font-heading {
+  font-family: var(--font-heading);
 }
 
 html,
@@ -90,7 +136,6 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
-  letter-spacing: -0.015em;
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior: none;
@@ -144,7 +189,7 @@ body {
   height: 0.9rem;
   margin-top: 0.6rem;
   border-radius: 9999px;
-  background: rgba(217, 221, 255, 0.16);
+  background: rgba(0, 6, 177, 0.12);
   animation: splash-shadow 1.5s cubic-bezier(0.33, 0, 0.4, 1) infinite;
 }
 .splash-look {
@@ -246,5 +291,143 @@ body {
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
+  }
+}
+
+/* Mascot (components/brand/Mascot.tsx): a slow float and a blink every few seconds. */
+.mascot-float {
+  animation: mascot-float 4.5s ease-in-out infinite;
+}
+.mascot-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascot-blink 5s ease-in-out infinite;
+}
+@keyframes mascot-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(-2deg);
+  }
+}
+@keyframes mascot-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.1);
+  }
+}
+
+/* Staggered entrance for stacked blocks: add .stagger to the parent. */
+.stagger > * {
+  animation: rise-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.stagger > *:nth-child(2) {
+  animation-delay: 60ms;
+}
+.stagger > *:nth-child(3) {
+  animation-delay: 120ms;
+}
+.stagger > *:nth-child(4) {
+  animation-delay: 180ms;
+}
+.stagger > *:nth-child(5) {
+  animation-delay: 240ms;
+}
+.stagger > *:nth-child(n + 6) {
+  animation-delay: 300ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mascot-float,
+  .mascot-eyes,
+  .stagger > * {
+    animation: none;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* OTP boxes shake on a wrong code. */
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+.shake {
+  animation: shake 380ms ease-in-out;
+}
+
+/* The mascot's "excited" marks on Home: a little pop every few seconds. */
+.mascot-mark {
+  transform-origin: bottom left;
+  animation: mark-pop 3.2s ease-in-out infinite;
+}
+@keyframes mark-pop {
+  0%,
+  70%,
+  100% {
+    scale: 1;
+    opacity: 1;
+  }
+  78% {
+    scale: 1.25;
+  }
+  86% {
+    scale: 0.9;
+    opacity: 0.7;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascot-mark {
+    animation: none;
+  }
+}
+
+/* Enroll intro: the mascot's "?" bobs. */
+@keyframes question-bob {
+  0%,
+  100% {
+    transform: rotate(5.85deg) translateY(0);
+  }
+  50% {
+    transform: rotate(-4deg) translateY(-4px);
+  }
+}
+
+/* Progress bar while the size is not known yet. */
+@keyframes indeterminate {
+  from {
+    left: -33%;
+  }
+  to {
+    left: 100%;
   }
 }

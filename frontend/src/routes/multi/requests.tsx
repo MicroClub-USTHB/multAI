@@ -67,7 +67,7 @@ function RouteComponent() {
           ))}
         </TabsList>
       </Tabs>
-      <Card className="border-border rounded-2xl border bg-card shadow-[0_1px_0_rgba(0,1,44,0.04),0_24px_48px_-28px_rgba(0,1,44,0.28)]">
+      <Card className="border-border rounded-2xl border bg-card shadow-[0_1px_0_rgba(0,3,80,0.04),0_24px_48px_-28px_rgba(0,3,80,0.28)]">
         <CardContent>
           {isLoading ? (
             <div className="text-muted-foreground py-8 text-center text-sm">

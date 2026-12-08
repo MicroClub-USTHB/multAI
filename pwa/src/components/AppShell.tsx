@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
+import { Link, Outlet, useCanGoBack, useMatchRoute, useRouter } from '@tanstack/react-router'
 import { clsx } from 'clsx'
 import {
   Bell,
-  CalendarDays,
+  ChevronLeft,
   ChevronRight,
   ChevronsUpDown,
   CircleUser,
@@ -12,7 +12,9 @@ import {
   LogOut,
   type LucideIcon,
   PanelLeft,
+  PartyPopper,
   ShieldCheck,
+  UserRound,
 } from 'lucide-react'
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
 
@@ -22,19 +24,19 @@ import { displayEmail } from '../features/auth/mcid'
 import { useSession } from '../features/auth/session'
 import { myEventsQuery } from '../features/events/api'
 import { notificationsQuery, unreadCount } from '../features/notifications/api'
-import { BrandLogoFull, BrandLogoMark } from './brand/BrandLogo'
+import { Mascot } from './brand/Mascot'
 import { Dialog } from './Dialog'
 import { InstallHint } from './InstallHint'
 import { Button } from './ui'
 
 type To = '/' | '/account' | '/approvals' | '/events' | '/gallery' | '/notifications'
 
-/** The four tabs of the mobile app (core/constants/nav_items.dart). */
+/** The four tabs, in Figma's nav bar order (ui / Nav). */
 const TABS: { exact: boolean; icon: LucideIcon; label: string; to: To }[] = [
   { exact: true, icon: House, label: 'Home', to: '/' },
+  { exact: false, icon: PartyPopper, label: 'Events', to: '/events' },
   { exact: false, icon: Images, label: 'Gallery', to: '/gallery' },
-  { exact: false, icon: CalendarDays, label: 'Events', to: '/events' },
-  { exact: false, icon: CircleUser, label: 'Account', to: '/account' },
+  { exact: false, icon: UserRound, label: 'Profile', to: '/account' },
 ]
 
 const COLLAPSED_KEY = 'multai.sidebar_collapsed'
@@ -70,10 +72,10 @@ export function AppShell() {
   return (
     <div className="bg-background md:bg-sidebar flex min-h-dvh flex-col md:h-dvh md:flex-row md:overflow-hidden">
       <Sidebar wide={!collapsed} />
-      <div className="bg-background flex min-w-0 flex-1 flex-col md:m-2 md:ml-0 md:overflow-hidden md:rounded-xl md:border md:border-white/5 md:shadow-sm">
+      <div className="bg-background md:border-border flex min-w-0 flex-1 flex-col md:m-2 md:ml-0 md:overflow-hidden md:rounded-2xl md:border md:shadow-sm">
         <TopBar onToggle={toggle} />
         <main
-          className="app-dots-dark pt-safe flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:overflow-y-auto md:pt-0 md:pb-0"
+          className="pt-safe flex-1 pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:overflow-y-auto md:pt-0 md:pb-0"
           data-scroll-restoration-id="app-main"
         >
           <div className="mx-auto w-full max-w-[1320px] md:p-4">
@@ -87,31 +89,45 @@ export function AppShell() {
   )
 }
 
+/**
+ * Figma "nav bar": a floating white bar with a 16 px radius. The active tab is a
+ * primary pill with its label; the others are icons. The pill width animates.
+ */
 function BottomTabs() {
   return (
     <nav
       aria-label="Main"
-      className="border-border bg-background/90 pb-safe fixed inset-x-0 bottom-0 z-20 border-t backdrop-blur-md md:hidden"
+      className="pb-safe pointer-events-none fixed inset-x-0 bottom-0 z-20 px-4 md:hidden"
     >
-      <ul className="mx-auto grid h-16 max-w-lg grid-cols-4">
+      <ul className="bg-background border-border pointer-events-auto mx-auto mb-3 flex max-w-[362px] items-center justify-between gap-2 rounded-2xl border p-2 shadow-md">
         {TABS.map(({ exact, icon: Icon, label, to }) => (
-          <li key={to}>
+          <li className="flex" key={to}>
             <Link
               activeOptions={{ exact }}
-              className="text-muted-foreground flex h-full flex-col items-center justify-center gap-1 text-[11px] font-medium"
+              aria-label={label}
+              className={clsx(
+                'text-primary flex h-12 items-center justify-center gap-2 rounded-xl px-[18px] text-sm font-medium',
+                'transition-[background-color,color,box-shadow,padding] duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] active:scale-95',
+                'data-[status=active]:bg-primary data-[status=active]:text-primary-foreground',
+                'data-[status=active]:shadow-[inset_0_0_22px_0_rgb(255_255_255/0.3),0_3px_2px_rgb(0_0_0/0.25)]',
+              )}
               to={to}
             >
               {({ isActive }) => (
                 <>
+                  <Icon
+                    aria-hidden
+                    className="size-6 shrink-0"
+                    fill={isActive && to === '/' ? 'currentColor' : 'none'}
+                  />
                   <span
                     className={clsx(
-                      'flex h-7 w-12 items-center justify-center rounded-full transition-colors',
-                      isActive && 'bg-lavender/15 text-lavender',
+                      'overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-300',
+                      isActive ? 'max-w-20 opacity-100' : 'max-w-0 opacity-0',
                     )}
                   >
-                    <Icon aria-hidden className="size-5" strokeWidth={isActive ? 2.25 : 1.75} />
+                    {label}
                   </span>
-                  <span className={clsx(isActive && 'text-foreground')}>{label}</span>
                 </>
               )}
             </Link>
@@ -135,7 +151,7 @@ function Sidebar({ wide }: { wide: boolean }) {
     <aside
       aria-label="Main"
       className={clsx(
-        'bg-sidebar hidden shrink-0 flex-col p-2 transition-[width] duration-200 ease-linear md:flex',
+        'bg-sidebar hidden shrink-0 flex-col p-3 transition-[width] duration-200 ease-linear md:flex',
         wide ? 'w-[4.5rem] lg:w-64' : 'w-[4.5rem]',
       )}
     >
@@ -147,18 +163,16 @@ function Sidebar({ wide }: { wide: boolean }) {
         )}
         to="/"
       >
-        <img
-          alt=""
-          className={clsx('size-8 rounded-lg', wide && 'lg:hidden')}
-          src={`${import.meta.env.BASE_URL}pwa-192x192.png`}
-        />
-        <BrandLogoFull className={clsx('hidden h-7 w-auto px-1', label)} />
+        <Mascot className="h-8 w-auto shrink-0" float={false} />
+        <span className={clsx('text-foreground hidden px-2 text-xl font-semibold', label)}>
+          MultiAi
+        </span>
       </Link>
 
       <nav className="mt-2 flex flex-1 flex-col overflow-y-auto">
         <GroupLabel className={label}>Menu</GroupLabel>
         <ul className="space-y-1">
-          {TABS.filter((tab) => tab.to !== '/account').map((tab) => (
+          {TABS.map((tab) => (
             <li key={tab.to}>
               <SidebarLink {...tab} wide={wide} />
             </li>
@@ -231,20 +245,20 @@ function SidebarLink({
       activeOptions={{ exact }}
       aria-label={badge ? `${label}, ${badge} new` : label}
       className={clsx(
-        'group hover:bg-sidebar-accent relative flex h-9 items-center justify-center gap-2 rounded-md px-2 text-sm transition-colors',
-        'data-[status=active]:bg-primary data-[status=active]:text-primary-foreground data-[status=active]:font-medium',
+        'group hover:bg-sidebar-accent text-foreground relative flex h-11 items-center justify-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors',
+        'data-[status=active]:bg-primary data-[status=active]:text-primary-foreground data-[status=active]:shadow-[inset_0_0_22px_0_rgb(255_255_255/0.3)]',
         wide && 'lg:justify-start',
       )}
       search={to === '/approvals' ? {} : undefined}
       title={label}
       to={to}
     >
-      <Icon aria-hidden className="size-4 shrink-0" />
+      <Icon aria-hidden className="size-5 shrink-0" />
       <span className={clsx('hidden flex-1 truncate', wide && 'lg:block')}>{label}</span>
       {badge ? (
         <span
           className={clsx(
-            'bg-lavender text-navy group-data-[status=active]:bg-navy group-data-[status=active]:text-lavender absolute top-0.5 right-1 min-w-[18px] rounded-full px-1.5 text-center text-[10px] leading-[18px] font-semibold tabular-nums',
+            'bg-primary text-primary-foreground group-data-[status=active]:bg-primary-foreground group-data-[status=active]:text-primary absolute top-0.5 right-1 min-w-[18px] rounded-full px-1.5 text-center text-[10px] leading-[18px] font-semibold tabular-nums',
             wide && 'lg:static lg:text-xs',
           )}
         >
@@ -417,7 +431,7 @@ function useBreadcrumbs(): Crumb[] {
   const pages: [To, string][] = [
     ['/gallery', 'Gallery'],
     ['/events', 'Events'],
-    ['/account', 'Account'],
+    ['/account', 'Profile'],
     ['/notifications', 'Notifications'],
     ['/approvals', 'Photo approvals'],
   ]
@@ -426,67 +440,49 @@ function useBreadcrumbs(): Crumb[] {
 }
 
 /**
- * The page banner of every dashboard page (frontend/src/components/PageHeader.tsx):
- * the login screen's navy brand side as a panel. Wider screens only.
+ * Figma page title row (Events, Profile, Notifications, an event): an optional
+ * back chevron, a bold primary title, actions on the right, a muted line under.
+ * The same on phones and desktops.
  */
-export function PageBanner({
-  actions,
-  description,
-  eyebrow = 'Member app',
-  title,
-}: {
-  actions?: ReactNode
-  description?: ReactNode
-  eyebrow?: ReactNode
-  title: string
-}) {
-  return (
-    <section className="relative hidden overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#00012C] via-[#070A4D] to-[#2B31A8] px-8 py-8 text-[#F9FAFF] md:block md:px-10 md:py-10">
-      <BrandLogoMark className="pointer-events-none absolute -right-10 -bottom-16 h-[260px] w-auto opacity-[0.18]" />
-      <div className="relative flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-        <div className="min-w-0 space-y-4">
-          {typeof eyebrow === 'string' ? (
-            <span className="inline-flex rounded-full border border-[#D9DDFF]/20 px-3 py-1 text-xs font-medium text-[#D9DDFF]/70">
-              {eyebrow}
-            </span>
-          ) : (
-            eyebrow
-          )}
-          <h1 className="text-[clamp(1.8rem,3vw,2.5rem)] leading-[1.05] font-semibold tracking-[-0.035em]">
-            {title}
-          </h1>
-          {description ? (
-            <p className="max-w-md text-base leading-relaxed text-[#D9DDFF]/60">{description}</p>
-          ) : null}
-        </div>
-        {actions ? <div className="flex shrink-0 flex-wrap gap-2">{actions}</div> : null}
-      </div>
-    </section>
-  )
-}
-
-/** Title row at the top of a tab on a phone; the dashboard's banner on wider screens. */
 export function PageHeader({
   action,
+  back,
   subtitle,
   title,
 }: {
   action?: ReactNode
-  subtitle?: string
+  /** Where the chevron goes when there is no history to go back to. */
+  back?: To
+  subtitle?: ReactNode
   title: string
 }) {
+  const router = useRouter()
+  const canGoBack = useCanGoBack()
   return (
-    <>
-      <header className="flex items-end justify-between gap-4 px-6 pt-6 pb-4 md:hidden">
-        <div className="min-w-0">
-          <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.03em]">{title}</h1>
-          {subtitle ? <p className="text-muted-foreground mt-1 text-sm">{subtitle}</p> : null}
+    <header className="space-y-2 px-6 pt-6 pb-5 md:px-8">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-1">
+          {back ? (
+            <button
+              aria-label="Back"
+              className={clsx(
+                'text-primary hover:bg-muted -ml-2 flex size-9 shrink-0 items-center justify-center rounded-full transition-colors',
+                // Top-level tabs: the sidebar is the way back on wide screens.
+                back === '/' && 'md:hidden',
+              )}
+              onClick={() =>
+                canGoBack ? router.history.back() : void router.navigate({ to: back })
+              }
+              type="button"
+            >
+              <ChevronLeft className="size-7" strokeWidth={2.25} />
+            </button>
+          ) : null}
+          <h1 className="text-primary truncate text-3xl font-bold">{title}</h1>
         </div>
-        {action}
-      </header>
-      <div className="hidden px-6 pt-6 pb-6 md:block">
-        <PageBanner actions={action} description={subtitle} title={title} />
+        {action ? <div className="flex shrink-0 items-center gap-[7px]">{action}</div> : null}
       </div>
-    </>
+      {subtitle ? <p className="text-muted-foreground text-sm">{subtitle}</p> : null}
+    </header>
   )
 }

@@ -13,10 +13,10 @@ interface StatsCardProps {
 }
 
 const TONES = {
-  navy: 'bg-[#00012C] text-[#D9DDFF] dark:bg-[#D9DDFF] dark:text-[#00012C]',
-  periwinkle: 'bg-gradient-to-br from-[#8E94E8] to-[#5B63E8] text-white',
-  lavender: 'bg-[#D9DDFF] text-[#00012C]',
-  indigo: 'bg-gradient-to-br from-[#3A40B8] to-[#00012C] text-[#D9DDFF]',
+  navy: 'bg-[#0006B1] text-[#D9DDFF] dark:bg-[#D9DDFF] dark:text-[#000350]',
+  periwinkle: 'bg-gradient-to-br from-[#4A50E0] to-[#0006B1] text-white',
+  lavender: 'bg-[#D9DDFF] text-[#000350]',
+  indigo: 'bg-gradient-to-br from-[#0006B1] to-[#0006B1] text-[#D9DDFF]',
 } as const;
 
 export function StatsCard({
@@ -29,7 +29,7 @@ export function StatsCard({
   return (
     <Card
       className={cn(
-        'border-border rounded-2xl border bg-card shadow-[0_1px_0_rgba(0,1,44,0.04),0_24px_48px_-28px_rgba(0,1,44,0.28)]',
+        'border-border rounded-2xl border bg-card shadow-[0_1px_0_rgba(0,3,80,0.04),0_24px_48px_-28px_rgba(0,3,80,0.28)]',
         className,
       )}
     >

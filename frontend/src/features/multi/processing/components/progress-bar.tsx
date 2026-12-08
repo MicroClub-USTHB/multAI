@@ -37,7 +37,7 @@ export function ProgressBar({
     >
       <div
         className={cn(
-          'h-full rounded-full bg-gradient-to-r from-[#8E94E8] to-[#5B63E8] transition-[width] duration-700 ease-out',
+          'h-full rounded-full bg-gradient-to-r from-[#4A50E0] to-[#0006B1] transition-[width] duration-700 ease-out',
           live && 'shadow-[0_0_12px_rgba(91,99,232,0.55)]',
         )}
         style={{ width: `${done}%` }}

@@ -28,7 +28,7 @@ import { PhaseBadge } from './phase-badge';
 import { ProgressBar } from './progress-bar';
 
 const CARD =
-  'border-border rounded-2xl border bg-card shadow-[0_1px_0_rgba(0,1,44,0.04),0_24px_48px_-28px_rgba(0,1,44,0.28)]';
+  'border-border rounded-2xl border bg-card shadow-[0_1px_0_rgba(0,3,80,0.04),0_24px_48px_-28px_rgba(0,3,80,0.28)]';
 
 /** Live progress of the face analysis, for admins and multimedia team leads. */
 export function ProcessingOverview() {
@@ -73,7 +73,7 @@ function Header({
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="flex items-center gap-3">
-        <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#8E94E8] to-[#5B63E8] text-white">
+        <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#4A50E0] to-[#0006B1] text-white">
           <ScanFace className="size-5" />
         </div>
         <div>
@@ -178,7 +178,7 @@ function Body({ progress }: { progress: ProcessingProgress }) {
       {progress.import_requests_awaiting_review > 0 ? (
         <Link
           to="/multi/requests"
-          className="group flex items-center justify-between gap-3 rounded-xl bg-[#5B63E8]/8 px-4 py-3 text-sm transition-colors hover:bg-[#5B63E8]/14 dark:bg-[#5B63E8]/15"
+          className="group flex items-center justify-between gap-3 rounded-xl bg-[#0006B1]/8 px-4 py-3 text-sm transition-colors hover:bg-[#0006B1]/14 dark:bg-[#0006B1]/15"
         >
           <span>
             <span className="font-semibold tabular-nums">
@@ -233,7 +233,7 @@ function Forecast({ progress }: { progress: ProcessingProgress }) {
     <div
       className={cn(
         box,
-        'bg-[#00012C] text-[#D9DDFF] dark:bg-[#D9DDFF] dark:text-[#00012C]',
+        'bg-[#0006B1] text-[#D9DDFF] dark:bg-[#D9DDFF] dark:text-[#000350]',
       )}
     >
       <p className="text-xs opacity-70">Done around</p>

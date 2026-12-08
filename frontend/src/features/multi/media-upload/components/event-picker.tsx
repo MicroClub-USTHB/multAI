@@ -55,7 +55,7 @@ export function EventPicker({ value, onChange, disabled }: EventPickerProps) {
             className={cn(
               'border-border bg-card flex items-start justify-between gap-3 rounded-2xl border p-4 text-left transition-all disabled:opacity-60',
               selected
-                ? 'border-[#5B63E8] ring-2 ring-[#5B63E8]/30'
+                ? 'border-[#0006B1] ring-2 ring-[#0006B1]/30'
                 : 'hover:border-foreground/30',
             )}
           >
@@ -77,7 +77,7 @@ export function EventPicker({ value, onChange, disabled }: EventPickerProps) {
               className={cn(
                 'grid size-6 shrink-0 place-items-center rounded-full border',
                 selected
-                  ? 'border-[#5B63E8] bg-[#5B63E8] text-white'
+                  ? 'border-[#0006B1] bg-[#0006B1] text-white'
                   : 'border-border text-transparent',
               )}
             >

@@ -1,245 +1,238 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { clsx } from 'clsx'
-import { Camera, CameraOff, CircleCheck, Lock, RotateCcw, ShieldCheck, X } from 'lucide-react'
+import {
+  Camera,
+  CameraOff,
+  CircleCheck,
+  CircleX,
+  Lock,
+  RotateCcw,
+  ShieldCheck,
+  X,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { BrandLogoMark } from '../../components/brand/BrandLogo'
+import faceMask from '../../assets/figma/enroll/face-mask.svg'
+import glasses from '../../assets/figma/enroll/glasses.svg'
+import light from '../../assets/figma/enroll/light.svg'
+import question from '../../assets/figma/enroll/question.svg'
 import { Mascot } from '../../components/brand/Mascot'
-import { Button, ErrorAlert, Spinner } from '../../components/ui'
+import { Button, CtaButton, ErrorAlert, SegmentedTabs, Spinner } from '../../components/ui'
 import { meKey } from '../auth/api'
-import { enrollFace, PHOTO_TYPES, type PhotoType, preparePhoto, REQUIRED_COUNT } from './api'
-import { type CameraState, useFrontCamera } from './camera'
+import { enrollFace, PHOTO_TYPES, type PhotoType, preparePhoto } from './api'
+import { useFrontCamera } from './camera'
 
-type Photo = { blob: Blob; url: string }
+type Shot = { blob: Blob; name: string; url: string }
+type Attempt = { error: string } | { shot: Shot }
 
-const AUTO_ADVANCE_MS = 400
 const SUCCESS_DELAY_MS = 2000
+const AUTO_ADVANCE_MS = 600
+
+/** Figma "Photo verification" tabs: the three required angles. */
+const ANGLES = PHOTO_TYPES.filter((t) => t.required)
+const HINTS: Record<string, string> = {
+  frontal: 'Face the camera, good light, no sunglasses.',
+  leftProfile: 'Face your left side to the camera.',
+  rightProfile: 'Face your right side to the camera.',
+}
+const TAB_LABELS: Record<string, string> = {
+  frontal: 'Front profile',
+  leftProfile: 'Left profile',
+  rightProfile: 'Right profile',
+}
 
 /**
- * Face enrolment, one angle per step (3 required, 2 optional), with the front
- * camera live in the page. Styled like the web dashboard (dark navy theme).
- * With retake, an enrolled member replaces their face from the account page:
- * they can leave at any time, and the current face stays until they finish.
+ * Figma ui / picture upload. First "Ready to take a selfie?" with three tips,
+ * then "Photo verification": Front / Left / Right tabs, one "Your picture"
+ * card per angle (Open camera → Picture verified / not verified), and
+ * "Get started" once all three are in. "Verified" means the photo passed the
+ * local checks (format, size); the face itself is checked when the photos are
+ * sent (a per-photo check needs the backend, issue #148).
+ * With `retake`, an enrolled member replaces their face from Profile and can
+ * leave at any time; the current face stays until they finish.
  */
 export function EnrollPage({ retake = false }: { retake?: boolean }) {
-  const camera = useFrontCamera()
-  const [page, setPage] = useState(0)
-  const [photos, setPhotos] = useState<Partial<Record<PhotoType, Photo>>>({})
-  const [processing, setProcessing] = useState<PhotoType | null>(null)
-  const [error, setError] = useState<null | string>(null)
+  const [ready, setReady] = useState(false)
+  const [tab, setTab] = useState<PhotoType>(ANGLES[0].key)
+  const [attempts, setAttempts] = useState<Partial<Record<PhotoType, Attempt>>>({})
   const [privacyOpen, setPrivacyOpen] = useState(false)
-  const pageRef = useRef(page)
-  const photosRef = useRef(photos)
+  const attemptsRef = useRef(attempts)
 
   useEffect(() => {
-    pageRef.current = page
-    photosRef.current = photos
+    attemptsRef.current = attempts
   })
   // Free the previews when leaving the screen.
   useEffect(
-    () => () => Object.values(photosRef.current).forEach((p) => URL.revokeObjectURL(p.url)),
+    () => () =>
+      Object.values(attemptsRef.current).forEach(
+        (a) => a && 'shot' in a && URL.revokeObjectURL(a.shot.url),
+      ),
     [],
   )
+
+  const shots = ANGLES.flatMap((t) => {
+    const a = attempts[t.key]
+    return a && 'shot' in a ? [a.shot] : []
+  })
+  const allDone = shots.length === ANGLES.length
 
   const submit = useMutation({
     mutationFn: () =>
       enrollFace(
-        PHOTO_TYPES.flatMap((t) => (photos[t.key] ? [photos[t.key]!.blob] : [])),
+        shots.map((shot) => shot.blob),
         { retake },
       ),
   })
 
-  const type = PHOTO_TYPES[page]
-  const photo = photos[type.key]
-  const isLast = page === PHOTO_TYPES.length - 1
-  const isOptional = page >= REQUIRED_COUNT
-  const allRequiredDone = PHOTO_TYPES.every((t) => !t.required || photos[t.key])
-  const canGoNext = Boolean(photo) || isOptional
-
-  const goTo = (target: number) => {
-    setError(null)
-    setPage(Math.max(0, Math.min(PHOTO_TYPES.length - 1, target)))
-  }
-
-  /** Processes a shot, then moves on to the next angle after a short pause. */
-  const addPhoto = async (key: PhotoType, source: Blob) => {
-    setProcessing(key)
-    setError(null)
+  const addPhoto = async (key: PhotoType, source: Blob, name: string) => {
     try {
       const blob = await preparePhoto(source)
-      setPhotos((prev) => {
-        if (prev[key]) URL.revokeObjectURL(prev[key].url)
-        return { ...prev, [key]: { blob, url: URL.createObjectURL(blob) } }
+      setAttempts((prev) => {
+        const old = prev[key]
+        if (old && 'shot' in old) URL.revokeObjectURL(old.shot.url)
+        return { ...prev, [key]: { shot: { blob, name, url: URL.createObjectURL(blob) } } }
       })
-      const scheduled = PHOTO_TYPES.findIndex((t) => t.key === key)
-      if (scheduled < PHOTO_TYPES.length - 1) {
-        setTimeout(() => {
-          if (pageRef.current === scheduled) setPage(scheduled + 1)
-        }, AUTO_ADVANCE_MS)
+      const index = ANGLES.findIndex((t) => t.key === key)
+      if (index < ANGLES.length - 1) {
+        setTimeout(
+          () => setTab((current) => (current === key ? ANGLES[index + 1].key : current)),
+          AUTO_ADVANCE_MS,
+        )
       }
     } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setProcessing(null)
+      setAttempts((prev) => ({ ...prev, [key]: { error: (e as Error).message } }))
     }
   }
 
-  const capture = async () => {
-    try {
-      await addPhoto(type.key, await camera.capture())
-    } catch (e) {
-      setError((e as Error).message)
-    }
-  }
-
-  const retakeShot = () =>
-    setPhotos((prev) => {
+  const clear = (key: PhotoType) =>
+    setAttempts((prev) => {
+      const old = prev[key]
+      if (old && 'shot' in old) URL.revokeObjectURL(old.shot.url)
       const copy = { ...prev }
-      if (copy[type.key]) URL.revokeObjectURL(copy[type.key]!.url)
-      delete copy[type.key]
+      delete copy[key]
       return copy
     })
 
   if (submit.isSuccess) return <SuccessScreen retake={retake} />
 
-  const shownError = error ?? (submit.isError ? submit.error.message : null)
+  const closeLink = retake ? (
+    <Link
+      aria-label="Cancel and keep your current face"
+      className="text-muted-foreground hover:text-foreground hover:bg-muted absolute top-4 right-4 rounded-full p-2 transition-colors"
+      to="/account"
+    >
+      <X className="size-5" />
+    </Link>
+  ) : null
+
+  if (!ready) {
+    return (
+      <div className="bg-background pt-safe pb-safe relative flex min-h-dvh flex-col items-center px-6">
+        {closeLink}
+        <div className="stagger flex w-full max-w-[375px] flex-1 flex-col pt-14 pb-8">
+          <h1 className="text-primary text-center text-2xl font-semibold">
+            Ready to take a selfie?
+          </h1>
+          <div className="relative mx-auto mt-14 h-[173.5px] w-[170px]">
+            <Mascot className="h-[173.5px] w-[170px]" />
+            <img
+              alt=""
+              className="absolute -top-0.5 left-[calc(50%+76px)] h-[52.5px] w-[46.3px] origin-bottom-left rotate-[5.85deg] animate-[question-bob_2.4s_ease-in-out_infinite]"
+              src={question}
+            />
+          </div>
+          <ul className="mt-auto space-y-[15px] pt-12">
+            <Tip
+              accessory={{
+                className: 'top-[25.4px] left-[0.8px] h-[27.7px] w-[51.1px]',
+                src: faceMask,
+              }}
+            >
+              Remove anything that covers your face.
+            </Tip>
+            <Tip
+              accessory={{
+                className: 'top-[20px] -left-[0.8px] h-[16.4px] w-[53.8px]',
+                src: glasses,
+              }}
+            >
+              Take off your glasses to prevent glare or reflections.
+            </Tip>
+            <Tip
+              accessory={{
+                className: '-top-[3px] -left-[5px] h-[51.3px] w-[36.2px] rotate-[51deg] opacity-80',
+                src: light,
+              }}
+            >
+              Take your selfie in a well-lit space.
+            </Tip>
+          </ul>
+          <CtaButton className="mt-10" label="I’m ready" onClick={() => setReady(true)} />
+        </div>
+      </div>
+    )
+  }
+
+  const angle = ANGLES.find((t) => t.key === tab) ?? ANGLES[0]
+  const attempt = attempts[angle.key]
+  const shownError = submit.isError ? submit.error.message : null
 
   return (
-    <div className="app-dots-dark bg-background pt-safe relative flex h-dvh flex-col">
-      {/* A step-by-step camera flow reads best as one column, whatever the screen. */}
-      <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col">
-        <header className="flex items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-2.5">
-            <BrandLogoMark className="h-7 w-auto" />
-            <span className="text-sm font-semibold">
-              {retake ? 'Retake your face' : 'Face enrollment'}
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-muted-foreground text-xs font-medium">
-              Step {page + 1} of {PHOTO_TYPES.length}
-            </span>
-            {retake ? (
-              <Link
-                aria-label="Cancel and keep your current face"
-                className="text-muted-foreground hover:text-foreground -mr-1.5 rounded-full p-1.5 transition-colors"
-                to="/account"
-              >
-                <X className="size-5" />
-              </Link>
-            ) : null}
-          </div>
-        </header>
+    <div className="bg-background pt-safe pb-safe relative flex min-h-dvh flex-col items-center px-6">
+      {closeLink}
+      <div className="flex w-full max-w-[375px] flex-1 flex-col pt-14 pb-8 md:max-w-[440px]">
+        <h1 className="text-primary text-3xl font-semibold">Photo verification</h1>
+        <p className="text-muted-foreground mt-2 text-sm">
+          We need your picture, so we can use it to find the event pictures you appear in.
+        </p>
 
-        <div aria-hidden className="flex gap-1.5 px-6">
-          {PHOTO_TYPES.map((t, i) => (
-            <span
-              className={clsx(
-                'h-1 flex-1 rounded-full transition-colors duration-300',
-                photos[t.key] ? 'bg-lavender' : i === page ? 'bg-lavender/50' : 'bg-border',
-              )}
-              key={t.key}
-            />
-          ))}
+        <div className="mt-10">
+          <SegmentedTabs
+            onChange={setTab}
+            options={ANGLES.map((t) => ({
+              label: `${attempts[t.key] && 'shot' in attempts[t.key]! ? '✓ ' : ''}${TAB_LABELS[t.key]}`,
+              value: t.key,
+            }))}
+            value={angle.key}
+          />
         </div>
 
-        <main
-          className={clsx(
-            'flex min-h-0 flex-1 flex-col px-6 pt-5',
-            submit.isPending && 'pointer-events-none',
-          )}
-          key={page}
+        <section
+          className="bg-card border-border mt-8 rounded-lg border p-4 shadow-xs"
+          key={angle.key}
         >
-          <div className="rise-in flex min-h-0 flex-1 flex-col">
-            <div className="flex items-baseline justify-between gap-3">
-              <h1 className="text-2xl leading-tight font-semibold tracking-[-0.03em]">
-                {type.label}
-              </h1>
-              {isOptional ? (
-                <span className="border-border text-muted-foreground rounded-full border px-2 py-0.5 text-xs font-medium">
-                  Optional
-                </span>
-              ) : null}
-            </div>
-            <p className="text-muted-foreground mt-1 text-[15px]">{type.instruction}</p>
-            {retake && page === 0 && !photo ? (
-              <p className="border-lavender/20 bg-lavender/10 text-lavender mt-3 rounded-xl border px-3 py-2 text-[13px] leading-relaxed">
-                Your current face stays until you tap Finish. Then we look for you in your
-                events&apos; photos again.
-              </p>
-            ) : null}
-
-            <div className="mt-4 min-h-0 flex-1">
-              <CaptureArea
-                camera={camera.state}
-                onCapture={() => void capture()}
-                onFile={(file) => void addPhoto(type.key, file)}
-                onRetake={retakeShot}
-                onRetryCamera={() => void camera.retry()}
-                photo={photo}
-                processing={processing === type.key}
-                videoRef={camera.videoRef}
-              />
-            </div>
-
-            <ul className="mt-4 space-y-1.5">
-              {type.tips.map((tip) => (
-                <li className="text-muted-foreground flex items-center gap-2 text-sm" key={tip}>
-                  <CircleCheck className="text-success size-4 shrink-0" />
-                  {tip}
-                </li>
-              ))}
-            </ul>
-            {shownError ? <ErrorAlert className="mt-3">{shownError}</ErrorAlert> : null}
+          <h2 className="text-foreground font-sans text-lg font-medium">Your picture</h2>
+          <p className="text-muted-foreground mt-1 text-xs">{HINTS[angle.key]}</p>
+          <div className="mt-6">
+            <PictureSlot
+              attempt={attempt}
+              key={angle.key}
+              onClear={() => clear(angle.key)}
+              onPhoto={(blob, name) => void addPhoto(angle.key, blob, name)}
+            />
           </div>
-        </main>
+        </section>
 
-        <button
-          className="text-muted-foreground/70 mx-auto mt-3 flex items-center gap-1.5 px-4 py-1 text-xs font-medium"
-          onClick={() => setPrivacyOpen(true)}
-          type="button"
-        >
-          <Lock className="size-3" />
-          Encrypted &amp; protected
-        </button>
+        {shownError ? <ErrorAlert className="mt-4">{shownError}</ErrorAlert> : null}
 
-        <nav className="border-border bg-background pb-safe mt-2 border-t px-6">
-          <div className="flex items-center gap-2 py-3">
-            <Button
-              className={clsx(page === 0 && 'invisible')}
-              disabled={page === 0 || submit.isPending}
-              onClick={() => goTo(page - 1)}
-              variant="ghost"
-            >
-              Back
-            </Button>
-            <div className="flex-1" />
-            {isOptional && allRequiredDone && !isLast ? (
-              <Button disabled={submit.isPending} onClick={() => submit.mutate()} variant="ghost">
-                Skip &amp; finish
-              </Button>
-            ) : null}
-            {isLast ? (
-              <Button
-                className="min-w-28 px-5"
-                disabled={!allRequiredDone}
-                loading={submit.isPending}
-                onClick={() => submit.mutate()}
-              >
-                {allRequiredDone ? 'Finish' : 'Photos required'}
-              </Button>
-            ) : (
-              <Button
-                className="min-w-28 px-5"
-                disabled={!canGoNext || submit.isPending}
-                onClick={() => goTo(page + 1)}
-              >
-                Next
-              </Button>
-            )}
-          </div>
-        </nav>
+        <div className="mt-auto pt-10">
+          <CtaButton
+            className="disabled:bg-muted disabled:border-border disabled:text-muted-foreground disabled:opacity-100"
+            disabled={!allDone}
+            label="Get started"
+            loading={submit.isPending}
+            onClick={() => submit.mutate()}
+          />
+          <button
+            className="text-muted-foreground mx-auto mt-3 flex items-center gap-1.5 px-4 py-1 text-xs font-medium"
+            onClick={() => setPrivacyOpen(true)}
+            type="button"
+          >
+            <Lock className="size-3" />
+            Encrypted &amp; protected
+          </button>
+        </div>
       </div>
 
       {submit.isPending ? <UploadingOverlay /> : null}
@@ -248,137 +241,209 @@ export function EnrollPage({ retake = false }: { retake?: boolean }) {
   )
 }
 
-function CaptureArea({
-  camera,
-  onCapture,
-  onFile,
-  onRetake,
-  onRetryCamera,
-  photo,
-  processing,
-  videoRef,
+/** A Figma tip row: a framed mini mascot wearing the accessory, a red ✕, and the text. */
+function Tip({
+  accessory,
+  children,
 }: {
-  camera: CameraState
-  onCapture: () => void
-  onFile: (file: File) => void
-  onRetake: () => void
-  onRetryCamera: () => void
-  photo?: Photo
-  processing: boolean
-  videoRef: (el: HTMLVideoElement | null) => void
+  accessory: { className: string; src: string }
+  children: string
 }) {
-  const fileInput = useRef<HTMLInputElement>(null)
-  const frame = 'bg-card relative h-full overflow-hidden rounded-2xl border'
-
-  if (photo) {
-    return (
-      <div className={clsx(frame, 'border-success/60')}>
-        <img
-          alt="Your captured photo"
-          className="h-full w-full object-cover"
-          src={photo.url}
-          style={{ animation: 'fade-in 250ms ease-out' }}
-        />
-        <span
-          className="bg-success absolute top-3 right-3 flex items-center gap-1 rounded-full py-1 pr-2.5 pl-1.5 text-xs font-semibold text-white"
-          style={{ animation: 'scale-in 250ms cubic-bezier(0.16, 1, 0.3, 1)' }}
-        >
-          <CircleCheck className="size-3.5" />
-          Captured
-        </span>
-        <div className="absolute inset-x-0 bottom-4 flex justify-center">
-          <Button
-            className="bg-navy/70 text-paper backdrop-blur"
-            onClick={onRetake}
-            variant="secondary"
-          >
-            <RotateCcw className="size-4" />
-            Retake
-          </Button>
-        </div>
-      </div>
-    )
-  }
-
-  if (camera.kind === 'denied' || camera.kind === 'error') {
-    return (
-      <div className={clsx(frame, 'flex flex-col items-center justify-center p-6 text-center')}>
-        <span className="bg-destructive/15 text-destructive rounded-full p-3">
-          <CameraOff className="size-6" />
-        </span>
-        <p className="mt-4 font-semibold">
-          {camera.kind === 'denied' ? 'Camera access needed' : "Camera isn't available"}
-        </p>
-        <p className="text-muted-foreground mt-1.5 text-sm leading-relaxed">
-          {camera.kind === 'denied'
-            ? 'Allow the camera for this site in your browser settings, then try again.'
-            : camera.message}
-        </p>
-        {camera.kind === 'denied' ? (
-          <Button className="mt-5 px-5" onClick={onRetryCamera}>
-            Try again
-          </Button>
-        ) : null}
-      </div>
-    )
-  }
-
-  const live = camera.kind === 'ready'
   return (
-    <div className={frame}>
-      {camera.kind !== 'unavailable' ? (
-        <video
-          autoPlay
-          className={clsx('h-full w-full -scale-x-100 object-cover', !live && 'invisible')}
-          muted
-          playsInline
-          ref={videoRef}
-        />
-      ) : null}
-      {!live ? (
-        <div className="text-muted-foreground absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm">
-          {camera.kind === 'starting' ? (
-            <Spinner className="size-6" />
-          ) : (
-            <Camera className="size-10" />
-          )}
-          {camera.kind === 'unavailable' ? 'Use the button below to open your camera' : null}
-        </div>
-      ) : null}
-
-      {/* Face guide */}
-      <div
-        aria-hidden
-        className="border-lavender/50 pointer-events-none absolute top-[12%] left-1/2 aspect-[3/4] w-[62%] -translate-x-1/2 rounded-[50%] border-2 border-dashed"
-      />
-
-      <div className="absolute inset-x-0 bottom-5 flex justify-center">
-        <button
-          aria-label="Take photo"
-          className="size-16 rounded-full border-[3px] border-white/85 p-1 transition-transform active:scale-95 disabled:opacity-60"
-          disabled={camera.kind === 'starting' || processing}
-          onClick={() => (camera.kind === 'unavailable' ? fileInput.current?.click() : onCapture())}
-          type="button"
-        >
-          <span className="text-navy flex h-full w-full items-center justify-center rounded-full bg-white">
-            {processing ? <Spinner className="size-5" /> : <Camera className="size-6" />}
+    <li className="flex items-center gap-2">
+      <span className="relative h-[77px] w-[70px] shrink-0">
+        <span className="border-ring absolute top-0 left-0 size-[70px] overflow-hidden rounded-[4px] border-[0.5px]">
+          <span className="absolute top-1/2 left-1/2 h-[53px] w-[52px] -translate-x-1/2 -translate-y-1/2">
+            <Mascot className="h-[53px] w-[52px]" float={false} />
+            <img
+              alt=""
+              className={clsx('absolute max-w-none', accessory.className)}
+              src={accessory.src}
+            />
           </span>
-        </button>
-      </div>
+        </span>
+        <span className="bg-destructive absolute top-[65px] left-[27px] flex size-4 items-center justify-center rounded-full">
+          <X className="size-3 text-white" strokeWidth={3} />
+        </span>
+      </span>
+      <p className="text-foreground text-lg">{children}</p>
+    </li>
+  )
+}
 
-      {/* Without camera access in the page (http origin), fall back to the system camera. */}
-      <input
-        accept="image/*"
-        capture="user"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          e.target.value = ''
-          if (file) onFile(file)
-        }}
-        ref={fileInput}
-        type="file"
+/**
+ * The dashed Figma drop zone: "Open camera", then the live camera with a
+ * shutter, then "Picture verified" (with Retake) or "Picture not verified"
+ * (with Try again). Without camera access it opens the system camera.
+ */
+function PictureSlot({
+  attempt,
+  onClear,
+  onPhoto,
+}: {
+  attempt?: Attempt
+  onClear: () => void
+  onPhoto: (blob: Blob, name: string) => void
+}) {
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const zone =
+    'border-ring bg-muted relative flex aspect-[219/178] w-full flex-col items-center justify-center overflow-hidden rounded-md border border-dashed text-center'
+
+  if (attempt && 'shot' in attempt) {
+    return (
+      <div className={zone}>
+        <img
+          alt=""
+          className="absolute inset-0 size-full object-cover opacity-15"
+          src={attempt.shot.url}
+        />
+        <span className="bg-success/10 border-success/20 relative flex size-9 animate-[scale-in_300ms_cubic-bezier(0.16,1,0.3,1)] items-center justify-center rounded-md border">
+          <CircleCheck className="text-success size-5" />
+        </span>
+        <p className="text-success relative mt-3 text-sm font-medium">Picture verified</p>
+        <p className="text-muted-foreground relative text-xs">{attempt.shot.name}</p>
+        <Button className="relative mt-3" onClick={onClear} size="sm" variant="secondary">
+          <RotateCcw className="size-3.5" />
+          Retake
+        </Button>
+      </div>
+    )
+  }
+
+  if (attempt && 'error' in attempt) {
+    return (
+      <div className={zone}>
+        <span className="bg-destructive/10 border-destructive/20 flex size-9 animate-[scale-in_300ms_cubic-bezier(0.16,1,0.3,1)] items-center justify-center rounded-md border">
+          <CircleX className="text-destructive size-5" />
+        </span>
+        <p className="text-destructive mt-3 text-sm font-medium">Picture not verified</p>
+        <p className="text-muted-foreground max-w-[80%] text-xs">{attempt.error}</p>
+        <Button className="mt-3" onClick={onClear} size="sm" variant="secondary">
+          Try again
+        </Button>
+      </div>
+    )
+  }
+
+  if (cameraOpen)
+    return <LiveCamera onClose={() => setCameraOpen(false)} onPhoto={onPhoto} zone={zone} />
+
+  return (
+    <div className={zone}>
+      <Button onClick={() => setCameraOpen(true)} size="sm">
+        <Camera className="size-3.5" />
+        Open camera
+      </Button>
+    </div>
+  )
+}
+
+function LiveCamera({
+  onClose,
+  onPhoto,
+  zone,
+}: {
+  onClose: () => void
+  onPhoto: (blob: Blob, name: string) => void
+  zone: string
+}) {
+  const camera = useFrontCamera()
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const name = `selfie-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}.jpg`
+
+  // No camera API in the page (http origin, old browser): go straight to the system camera.
+  useEffect(() => {
+    if (camera.state.kind === 'unavailable') fileInput.current?.click()
+  }, [camera.state.kind])
+
+  const picker = (
+    <input
+      accept="image/*"
+      capture="user"
+      className="hidden"
+      onChange={(e) => {
+        const file = e.target.files?.[0]
+        e.target.value = ''
+        if (file) onPhoto(file, file.name)
+        else onClose()
+      }}
+      ref={fileInput}
+      type="file"
+    />
+  )
+
+  if (camera.state.kind === 'denied' || camera.state.kind === 'error') {
+    return (
+      <div className={zone}>
+        <CameraOff className="text-destructive size-6" />
+        <p className="text-foreground mt-2 text-sm font-medium">
+          {camera.state.kind === 'denied' ? 'Camera access needed' : 'Camera isn’t available'}
+        </p>
+        <p className="text-muted-foreground max-w-[80%] text-xs">
+          {camera.state.kind === 'denied'
+            ? 'Allow the camera for this site, or pick a photo instead.'
+            : camera.state.message}
+        </p>
+        <div className="mt-3 flex gap-2">
+          {camera.state.kind === 'denied' ? (
+            <Button onClick={() => void camera.retry()} size="sm">
+              Try again
+            </Button>
+          ) : null}
+          <Button onClick={() => fileInput.current?.click()} size="sm" variant="secondary">
+            Pick a photo
+          </Button>
+        </div>
+        {picker}
+      </div>
+    )
+  }
+
+  return (
+    <div className={clsx(zone, 'bg-foreground border-solid')}>
+      <video
+        autoPlay
+        className={clsx(
+          'absolute inset-0 size-full -scale-x-100 object-cover',
+          camera.state.kind !== 'ready' && 'invisible',
+        )}
+        muted
+        playsInline
+        ref={camera.videoRef}
       />
+      {camera.state.kind !== 'ready' ? <Spinner className="size-6 text-white" /> : null}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute top-[8%] left-1/2 aspect-[3/4] h-[78%] -translate-x-1/2 rounded-[50%] border-2 border-dashed border-white/60"
+      />
+      <button
+        aria-label="Close camera"
+        className="absolute top-2 right-2 rounded-full bg-black/40 p-1.5 text-white"
+        onClick={onClose}
+        type="button"
+      >
+        <X className="size-4" />
+      </button>
+      <button
+        aria-label="Take photo"
+        className="absolute bottom-3 left-1/2 size-14 -translate-x-1/2 rounded-full border-[3px] border-white/85 p-1 transition-transform active:scale-95 disabled:opacity-60"
+        disabled={camera.state.kind !== 'ready' || busy}
+        onClick={async () => {
+          setBusy(true)
+          try {
+            onPhoto(await camera.capture(), name)
+          } finally {
+            setBusy(false)
+          }
+        }}
+        type="button"
+      >
+        <span className="text-primary flex size-full items-center justify-center rounded-full bg-white">
+          {busy ? <Spinner className="size-5" /> : <Camera className="size-5" />}
+        </span>
+      </button>
+      {picker}
     </div>
   )
 }
@@ -399,18 +464,18 @@ function UploadingOverlay() {
   return (
     <div
       aria-live="polite"
-      className="bg-navy/90 fixed inset-0 z-40 flex flex-col items-center justify-center gap-6 px-6 text-center backdrop-blur-sm"
+      className="bg-background/90 fixed inset-0 z-40 flex flex-col items-center justify-center gap-6 px-6 text-center backdrop-blur-sm"
       role="status"
     >
       <div className="flex flex-col items-center">
         <div className="splash-hop">
-          <Mascot className="h-24 w-auto" />
+          <Mascot className="h-24 w-auto" float={false} mood="up" />
         </div>
         <div className="splash-shadow" />
       </div>
       <div>
         <p
-          className="text-lg font-semibold"
+          className="text-primary text-lg font-semibold"
           key={index}
           style={{ animation: 'fade-in 250ms ease-out' }}
         >
@@ -446,7 +511,7 @@ function PrivacySheet({ onClose }: { onClose: () => void }) {
         <div className="p-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <span className="bg-lavender/15 text-lavender rounded-lg p-2">
+              <span className="bg-secondary text-primary rounded-lg p-2">
                 <ShieldCheck className="size-5" />
               </span>
               <p className="font-semibold">Your data is protected</p>
@@ -490,20 +555,18 @@ function SuccessScreen({ retake }: { retake: boolean }) {
   }, [navigate, queryClient, retake])
 
   return (
-    <div className="app-dots-dark bg-background flex min-h-dvh flex-col items-center justify-center px-6 text-center">
-      <div className="rise-in flex flex-col items-center">
-        <Mascot className="h-24 w-auto" />
-        <span className="bg-success/15 text-success mt-6 flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
+    <div className="bg-background flex min-h-dvh flex-col items-center justify-center px-6 text-center">
+      <div className="stagger flex flex-col items-center">
+        <Mascot className="h-32 w-auto" />
+        <span className="bg-success/10 text-success mt-6 flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
           <CircleCheck className="size-3.5" />
-          {retake ? 'Face updated' : 'Enrollment complete'}
+          {retake ? 'Face updated' : 'Picture verified'}
         </span>
-        <h1 className="mt-4 text-[2rem] leading-tight font-semibold tracking-[-0.03em]">
-          You&apos;re all set.
-        </h1>
-        <p className="text-muted-foreground mt-2 text-[15px]">
+        <h1 className="text-primary mt-4 text-3xl font-semibold">You’re all set.</h1>
+        <p className="text-muted-foreground mt-2 text-base">
           {retake
             ? 'Your gallery now shows the photos we find with your new face.'
-            : "We'll find you in every event photo."}
+            : 'We’ll find you in every event photo.'}
         </p>
       </div>
     </div>
