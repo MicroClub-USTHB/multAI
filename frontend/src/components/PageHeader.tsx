@@ -32,7 +32,7 @@ export function PageHeader({
   return (
     <section
       className={cn(
-        'relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#00012C] via-[#070A4D] to-[#2B31A8] text-[#F9FAFF] dark:border dark:border-white/10',
+        'relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0006B1] via-[#0005A0] to-[#3A40D8] text-[#F9FAFF] dark:border dark:border-white/10',
         large ? 'px-8 py-12 md:px-12 md:py-16' : 'px-8 py-8 md:px-10 md:py-10',
         className,
       )}

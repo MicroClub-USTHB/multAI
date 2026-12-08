@@ -76,7 +76,7 @@ export function EventCard({ event }: EventCardProps) {
 	}
 
 	return (
-		<Card className="border-border bg-card gap-0 rounded-2xl border py-0 shadow-[0_1px_0_rgba(0,1,44,0.04),0_24px_48px_-28px_rgba(0,1,44,0.28)] transition-shadow hover:shadow-[0_1px_0_rgba(0,1,44,0.04),0_28px_56px_-24px_rgba(0,1,44,0.38)]">
+		<Card className="border-border bg-card gap-0 rounded-2xl border py-0 shadow-[0_1px_0_rgba(0,3,80,0.04),0_24px_48px_-28px_rgba(0,3,80,0.28)] transition-shadow hover:shadow-[0_1px_0_rgba(0,3,80,0.04),0_28px_56px_-24px_rgba(0,3,80,0.38)]">
 			<CardHeader className="flex flex-row items-start justify-between gap-2 p-5 pb-3">
 				<CardTitle className="text-lg leading-snug font-semibold tracking-[-0.02em]">
 					{event.name}

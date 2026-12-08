@@ -38,7 +38,7 @@ export function EmptyState({ title, description, className }: EmptyStateProps) {
           </g>
           <ellipse cx='128' cy='168' rx='46' ry='6' fill='#00012C' fillOpacity='0.10' />
         </svg>
-        <Mascot className='absolute bottom-3 left-1/2 h-24 w-auto -translate-x-1/2 drop-shadow-[0_6px_10px_rgba(0,1,44,0.18)]' />
+        <Mascot className='absolute bottom-3 left-1/2 h-24 w-auto -translate-x-1/2 drop-shadow-[0_6px_10px_rgba(0,3,80,0.18)]' />
       </div>
       <p className='mt-2 text-lg font-semibold tracking-[-0.02em]'>{title}</p>
       {description ? (

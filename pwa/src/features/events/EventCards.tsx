@@ -51,6 +51,7 @@ export function EventFolder({ event }: { event: MemberEvent }) {
   const [first, second] = cover.data?.photoIds ?? []
   const total = cover.data?.total
   const phase = eventPhase(event)
+  const tint = safeColor(event.logo_color)
 
   return (
     <Link
@@ -80,7 +81,7 @@ export function EventFolder({ event }: { event: MemberEvent }) {
           enabled={onScreen}
           photoId={second ?? first ?? null}
         />
-        {/* Frosted front panel */}
+        {/* Frosted front panel, tinted with the logo's main colour when the event has one */}
         <div className="absolute inset-[36.96%_0_0_0]">
           <div className="absolute inset-0 rounded-[18px] backdrop-blur-[6px]" />
           <img
@@ -88,12 +89,28 @@ export function EventFolder({ event }: { event: MemberEvent }) {
             className="absolute inset-[-11.84%_-7.1%] size-[calc(100%+14.2%)] max-w-none"
             src={folderFront}
           />
+          {tint ? (
+            <div
+              className="absolute inset-0 rounded-[18px]"
+              style={{
+                background: `linear-gradient(180deg, color-mix(in srgb, ${tint} 22%, transparent) 0%, color-mix(in srgb, ${tint} 55%, transparent) 100%)`,
+              }}
+            />
+          ) : null}
           <img alt="" className="absolute inset-0 size-full" src={folderFrontStroke} />
         </div>
-        {/* Event tag on the front, where Figma puts the event logo */}
-        <span className="font-heading absolute top-[73px] left-5 max-w-[100px] truncate rounded-[2px] border border-black bg-white px-1 py-0.5 text-[13px] leading-none font-extrabold tracking-wide text-black uppercase">
-          {initials(event.name)}
-        </span>
+        {/* The event logo on the front; its initials until the event has one */}
+        {event.logo_url ? (
+          <img
+            alt=""
+            className="absolute top-[71px] left-5 h-[26px] max-w-[60px] object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.25)]"
+            src={event.logo_url}
+          />
+        ) : (
+          <span className="font-heading absolute top-[73px] left-5 max-w-[100px] truncate rounded-[2px] border border-black bg-white px-1 py-0.5 text-[13px] leading-none font-extrabold tracking-wide text-black uppercase">
+            {initials(event.name)}
+          </span>
+        )}
         {phase === 'live' ? (
           <span className="absolute right-2 bottom-2">
             <PhaseBadge phase={phase} />
@@ -150,4 +167,9 @@ function initials(name: string): string {
     .slice(0, 4)
     .map((w) => w[0])
     .join('')
+}
+
+/** Only a plain hex colour goes into a style attribute. */
+function safeColor(value: null | string | undefined): null | string {
+  return value && /^#[0-9a-f]{6}$/i.test(value) ? value : null
 }

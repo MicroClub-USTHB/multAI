@@ -51,7 +51,7 @@ function RouteComponent() {
             {event ? <EventStatusBadge status={event.status} /> : null}
             <Button
               render={<Link to="/multi/drop" />}
-              className="bg-[#F9FAFF] text-[#00012C] hover:bg-white"
+              className="bg-[#F9FAFF] text-[#000350] hover:bg-white"
             >
               <FolderInput className="mr-2 size-4" />
               Drop a Drive

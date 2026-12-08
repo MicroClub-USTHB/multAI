@@ -14,7 +14,7 @@ export function LoginForm({
       <h2 className='text-[2rem] font-semibold leading-tight tracking-[-0.03em]'>
         Sign in
       </h2>
-      <p className='mt-2 text-[15px] leading-relaxed text-[#00012C]/60'>
+      <p className='mt-2 text-[15px] leading-relaxed text-[#000350]/60'>
         Use your MicroClub Digital Identity to continue.
       </p>
 
@@ -38,15 +38,15 @@ export function LoginForm({
         Continue with MCID
       </a>
 
-      <div className='my-7 h-px bg-[#00012C]/10' />
+      <div className='my-7 h-px bg-[#0006B1]/10' />
 
       <dl className='space-y-3 text-sm'>
         <div className='flex justify-between gap-4'>
-          <dt className='text-[#00012C]/50'>Access</dt>
+          <dt className='text-[#000350]/50'>Access</dt>
           <dd className='font-medium'>Admin, Multi, Team lead</dd>
         </div>
         <div className='flex justify-between gap-4'>
-          <dt className='text-[#00012C]/50'>You'll be sent to</dt>
+          <dt className='text-[#000350]/50'>You'll be sent to</dt>
           <dd className='font-medium'>MCDI, then back here</dd>
         </div>
       </dl>
