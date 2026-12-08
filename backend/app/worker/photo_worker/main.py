@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.deps.ai_deps import get_face_embedding_service
 from app.core.constant import MINIO_URL_PREFIX
 from app.core.logger import logger
+from app.core.vector import vector_literal
 from app.infra.database import engine
 from app.infra.minio import Bucket, IMAGES_BUCKET_NAME, init_minio_client
 from app.infra.nats import NatsClient, NatsSubjects
@@ -223,7 +224,7 @@ class PhotoWorker:
         for face_index, face in enumerate(faces):
             bbox_json = self._bbox_of(face).model_dump_json(exclude_none=True)
 
-            embedding_literal = "[" + ", ".join(str(x) for x in face.embedding) + "]"
+            embedding_literal = vector_literal(face.embedding)
 
             approval = await self._photo_face_querier.insert_photo_face_with_approval(
                 InsertPhotoFaceWithApprovalParams(
