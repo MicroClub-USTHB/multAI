@@ -384,3 +384,43 @@ async def reset_password(
     """Sets the new password and signs the member out everywhere."""
     await container.password_reset_service.reset(req.reset_token, req.new_password)
     return MessageResponse(message="Password changed. Sign in with your new password.")
+
+
+# --- Member preferences (issue #145) ---
+
+
+class PreferencesSchema(BaseModel):
+    auto_approve_group_photos: bool
+    notify_all: bool
+    notify_new_pictures: bool
+    notify_fully_approved: bool
+    notify_needs_approval: bool
+
+
+class PreferencesPatch(BaseModel):
+    auto_approve_group_photos: Optional[bool] = None
+    notify_all: Optional[bool] = None
+    notify_new_pictures: Optional[bool] = None
+    notify_fully_approved: Optional[bool] = None
+    notify_needs_approval: Optional[bool] = None
+
+
+@router.get("/me/preferences", response_model=PreferencesSchema)
+async def get_preferences(
+    current_user: MobileUserSchema = Depends(get_current_mobile_user),
+    container: Container = Depends(get_container),
+) -> PreferencesSchema:
+    prefs = await container.user_preferences_service.get(current_user.user_id)
+    return PreferencesSchema(**prefs.as_dict())
+
+
+@router.patch("/me/preferences", response_model=PreferencesSchema)
+async def update_preferences(
+    req: PreferencesPatch,
+    current_user: MobileUserSchema = Depends(get_current_mobile_user),
+    container: Container = Depends(get_container),
+) -> PreferencesSchema:
+    """Only the fields sent change."""
+    changes = req.model_dump(exclude_none=True)
+    prefs = await container.user_preferences_service.update(current_user.user_id, **changes)
+    return PreferencesSchema(**prefs.as_dict())

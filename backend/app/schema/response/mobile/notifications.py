@@ -25,8 +25,15 @@ class UserNotificationSchema(BaseModel):
         )
 
 
+class NotificationCounts(BaseModel):
+    all: int = 0
+    unread: int = 0
+    approvals: int = 0
+
+
 class UserNotificationListResponse(BaseModel):
     items: list[UserNotificationSchema]
+    counts: NotificationCounts | None = None
 
     @classmethod
     def from_models(

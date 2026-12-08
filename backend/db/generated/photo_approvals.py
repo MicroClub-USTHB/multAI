@@ -71,6 +71,17 @@ LIMIT :p2 OFFSET :p3
 """
 
 
+LIST_PENDING_APPROVAL_PHOTO_IDS_FOR_USER = """-- name: list_pending_approval_photo_ids_for_user \\:many
+SELECT pa.photo_id
+FROM photo_approvals pa
+JOIN photos p ON p.id = pa.photo_id
+WHERE pa.user_id = :p1
+  AND pa.decision = 'pending'
+  AND (:p2\\:\\:uuid IS NULL OR p.event_id = :p2)
+ORDER BY p.created_at ASC
+"""
+
+
 UPDATE_PHOTO_APPROVAL_DECISION = """-- name: update_photo_approval_decision \\:one
 UPDATE photo_approvals
 SET decision = :p2, decided_at = now()
@@ -134,6 +145,11 @@ class AsyncQuerier:
                 decision=row[3],
                 decided_at=row[4],
             )
+
+    async def list_pending_approval_photo_ids_for_user(self, *, user_id: uuid.UUID, event_id: Optional[uuid.UUID]) -> AsyncIterator[uuid.UUID]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_PENDING_APPROVAL_PHOTO_IDS_FOR_USER), {"p1": user_id, "p2": event_id})
+        async for row in result:
+            yield row[0]
 
     async def update_photo_approval_decision(self, *, photo_id: uuid.UUID, decision: str, user_id: uuid.UUID) -> Optional[models.PhotoApproval]:
         row = (await self._conn.execute(sqlalchemy.text(UPDATE_PHOTO_APPROVAL_DECISION), {"p1": photo_id, "p2": decision, "p3": user_id})).first()
