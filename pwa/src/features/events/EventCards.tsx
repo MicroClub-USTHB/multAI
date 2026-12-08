@@ -6,6 +6,7 @@ import folderBackStroke from '../../assets/figma/folder/back-stroke.svg'
 import folderBack from '../../assets/figma/folder/back.svg'
 import folderFrontStroke from '../../assets/figma/folder/front-stroke.svg'
 import folderFront from '../../assets/figma/folder/front.svg'
+import { API_BASE } from '../../lib/api'
 import { useOnScreen } from '../../lib/useOnScreen'
 import { eventCoverQuery } from '../photos/queries'
 import { useThumbnail } from '../photos/thumbnails'
@@ -104,7 +105,7 @@ export function EventFolder({ event }: { event: MemberEvent }) {
           <img
             alt=""
             className="absolute top-[71px] left-5 h-[26px] max-w-[60px] object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.25)]"
-            src={event.logo_url}
+            src={`${API_BASE}${event.logo_url}`}
           />
         ) : (
           <span className="font-heading absolute top-[73px] left-5 max-w-[100px] truncate rounded-[2px] border border-black bg-white px-1 py-0.5 text-[13px] leading-none font-extrabold tracking-wide text-black uppercase">

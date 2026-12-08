@@ -10,7 +10,8 @@ export interface EventLogoValue {
   file: File;
 }
 
-const ACCEPT = 'image/png,image/svg+xml,image/jpeg,image/webp';
+// The server takes PNG, JPEG and WebP only (no SVG: it can carry scripts).
+const ACCEPT = 'image/png,image/jpeg,image/webp';
 const MAX_BYTES = 2 * 1024 * 1024;
 
 /**
@@ -45,7 +46,7 @@ export function EventLogoField({
     setError(null);
     if (!file) return;
     if (!ACCEPT.split(',').includes(file.type)) {
-      setError('Use a PNG, SVG, JPG or WebP image.');
+      setError('Use a PNG, JPG or WebP image.');
       return;
     }
     if (file.size > MAX_BYTES) {
@@ -128,7 +129,7 @@ export function EventLogoField({
             <ImageUp className='size-5' />
           </span>
           <span className='text-sm font-medium'>Drop the event logo here, or click to choose</span>
-          <span className='text-muted-foreground text-xs'>PNG, SVG, JPG or WebP · under 2 MB · transparent background works best</span>
+          <span className='text-muted-foreground text-xs'>PNG, JPG or WebP · under 2 MB · transparent background works best</span>
           <input
             accept={ACCEPT}
             className='sr-only'

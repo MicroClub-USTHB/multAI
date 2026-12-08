@@ -1,3 +1,5 @@
+import { API_BASE_URL } from '@/shared/utils/api-client'
+
 export const EVENT_STATUSES = ['draft', 'scheduled', 'archived'] as const
 export type EventStatus = (typeof EVENT_STATUSES)[number]
 
@@ -70,6 +72,7 @@ export const toMultiEvent = (event: EventResponseDto): MultiEvent => ({
 	createdBy: event.created_by,
 	createdAt: event.created_at,
 	archivedAt: event.archived_at,
-	logoUrl: event.logo_url ?? null,
+	// The API gives a path on itself (/events/{id}/logo?v=…).
+	logoUrl: event.logo_url ? `${API_BASE_URL}${event.logo_url}` : null,
 	logoColor: event.logo_color ?? null,
 })
