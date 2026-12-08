@@ -2,6 +2,10 @@
 -- message can run the same insert twice, so photo_approvals could hold
 -- duplicates for one (photo, user). Keep a single row per pair - a decided
 -- row over a pending one, then the latest - and forbid duplicates.
+-- The lock keeps a still-running old deployment from inserting a duplicate
+-- between the delete and the index build (which would abort the migration).
+LOCK TABLE photo_approvals IN SHARE ROW EXCLUSIVE MODE;
+
 WITH ranked AS (
     SELECT id,
            row_number() OVER (
