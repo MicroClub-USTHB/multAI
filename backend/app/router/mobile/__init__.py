@@ -5,6 +5,7 @@ from app.router.mobile.event import router as event_router
 from app.router.mobile.notifications import router as mobile_notifications_router
 from app.router.mobile.photo_approval import router as photo_approval_router
 from app.router.mobile.photos import router as photos_router
+from app.router.mobile.collections import router as collections_router
 from app.router.mobile.web_auth import router as web_auth_router
 
 
@@ -17,3 +18,4 @@ router.include_router(event_router)
 router.include_router(mobile_notifications_router)
 router.include_router(photo_approval_router)
 router.include_router(photos_router)
+router.include_router(collections_router)

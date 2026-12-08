@@ -43,6 +43,8 @@ from db.generated import notifications as notification_queries
 from db.generated import audit as audit_queries
 from db.generated import stats as stats_queries
 from db.generated import user_preferences as user_preference_queries
+from db.generated import user_collections as user_collection_queries
+from app.service.user_collections import UserCollectionsService
 from app.service.user_preferences import UserPreferencesService
 
 from app.service.drive_import import DriveImportService
@@ -195,6 +197,11 @@ class Container:
             photo_face_querier=self.photo_face_querier,
             photo_approval_querier=self.photo_approval_querier,
             staff_drive_service=self.staff_drive_service,
+        )
+
+        self.user_collections_service = UserCollectionsService(
+            user_collection_queries.AsyncQuerier(conn),
+            self.user_photo_service,
         )
 
         self.face_box_service = FaceBoxService(
