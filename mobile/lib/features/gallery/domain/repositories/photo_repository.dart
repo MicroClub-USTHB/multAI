@@ -1,6 +1,7 @@
 import 'package:dartz/dartz.dart';
 import '../../../../core/errors/failure.dart';
 import '../entities/photo_entity.dart';
+import '../entities/photo_image_size.dart';
 import '../../data/cache/photo_cache_service.dart';
 
 abstract class PhotoRepository {
@@ -19,7 +20,10 @@ abstract class PhotoRepository {
     int offset = 0,
   });
 
-  Future<Either<Failure, String>> getPhotoImage(String photoId);
+  Future<Either<Failure, String>> getPhotoImage(
+    String photoId, {
+    PhotoImageSize size = PhotoImageSize.thumb,
+  });
 
   Future<void> clearImageCache();
 

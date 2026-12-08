@@ -6,8 +6,13 @@ export function listUploadGroups(scope: 'my' | 'all') {
   return api.get<UploadRequestGroupListResponse>('/staff/uploads/groups', { scope })
 }
 
-export function getUploadGroupDetails(groupId: string) {
-  return api.get<UploadRequestGroup>(`/staff/uploads/groups/${groupId}`)
+export function getUploadGroupDetails(
+  groupId: string,
+  { includePhotos = true }: { includePhotos?: boolean } = {},
+) {
+  return api.get<UploadRequestGroup>(`/staff/uploads/groups/${groupId}`, {
+    include_photos: includePhotos ? undefined : 'false',
+  })
 }
 
 export function approveUploadGroup(groupId: string) {

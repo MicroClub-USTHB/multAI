@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/foundation.dart';
+import '../../domain/entities/photo_image_size.dart';
 
 class PhotoCacheService {
   static const int _defaultMaxCacheSize = 500 * 1024 * 1024;
@@ -69,10 +70,14 @@ class PhotoCacheService {
     return dir;
   }
 
-  String _fileKey(String photoId) => '$_userPrefix$photoId';
+  String _fileKey(String photoId, PhotoImageSize size) =>
+      '$_userPrefix${size.name}_$photoId';
 
-  Future<String?> getCachedPath(String photoId) async {
-    final key = _fileKey(photoId);
+  Future<String?> getCachedPath(
+    String photoId, {
+    PhotoImageSize size = PhotoImageSize.thumb,
+  }) async {
+    final key = _fileKey(photoId, size);
 
     if (_memoryCache.containsKey(key)) return _memoryCache[key];
 
@@ -100,9 +105,13 @@ class PhotoCacheService {
     }
   }
 
-  Future<String> saveToCache(String photoId, Uint8List bytes) async {
+  Future<String> saveToCache(
+    String photoId,
+    Uint8List bytes, {
+    PhotoImageSize size = PhotoImageSize.thumb,
+  }) async {
     return _serialize<String>(() async {
-      final key = _fileKey(photoId);
+      final key = _fileKey(photoId, size);
       final dir = await _getCacheDir();
       final file = File('${dir.path}/$key');
       _pendingWrites.add(key);
@@ -113,7 +122,11 @@ class PhotoCacheService {
       } finally {
         _pendingWrites.remove(key);
       }
-      unawaited(_saveToDeviceGallery(bytes));
+      // Only a real download belongs in the device gallery; thumbnails and
+      // previews would fill it with low-resolution duplicates.
+      if (size == PhotoImageSize.original) {
+        unawaited(_saveToDeviceGallery(bytes));
+      }
       return file.path;
     });
   }
