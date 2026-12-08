@@ -410,6 +410,8 @@ async def run_worker() -> None:
 
     # Load the embedding model once; it is a process-wide singleton.
     face_service = get_face_embedding_service()
+    # The worker always analyses photos, so pay the load here, not per request.
+    face_service.prepare()
     variant_service = PhotoVariantService()
 
     async def handle(data: bytes) -> None:

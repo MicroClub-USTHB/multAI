@@ -7,8 +7,10 @@ from typing import List, Literal, Optional, Sequence, Tuple, TypedDict
 
 import cv2  # type: ignore
 import numpy as np
+import onnxruntime  # type: ignore
 from insightface.app import FaceAnalysis  # type: ignore[import-untyped]
 from app.core.config import settings
+from app.core.cpu import available_cpus
 from app.core.exceptions import AppException
 from fastapi import HTTPException
 from app.service.face_second_look import second_look
@@ -106,6 +108,23 @@ class FaceEmbedding:
         self.det_size = det_size
         self._initialized = False
 
+    def _session_options(self) -> "onnxruntime.SessionOptions":
+        # ORT sizes its thread pool from the host's core count by default, which
+        # oversubscribes a container limited by a cgroup quota or a cpuset.
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = (
+            settings.FACE_EMBEDDING_INTRA_OP_THREADS or available_cpus()
+        )
+        options.inter_op_num_threads = 1
+        options.execution_mode = onnxruntime.ExecutionMode.ORT_SEQUENTIAL
+        options.graph_optimization_level = (
+            onnxruntime.GraphOptimizationLevel.ORT_ENABLE_ALL
+        )
+        if not settings.FACE_EMBEDDING_ALLOW_SPINNING:
+            # Spinning threads busy-wait between ops, burning a shared quota.
+            options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        return options
+
     def load_model(self) -> None:
         if self.model is not None:
             return
@@ -114,6 +133,7 @@ class FaceEmbedding:
             name=self.model_name,
             providers=list(self.providers),
             allowed_modules=list(FACE_MODEL_MODULES),
+            sess_options=self._session_options(),
         )
         print("[FaceEmbedding] model loaded!")
 
@@ -170,12 +190,41 @@ class FaceEmbedding:
 
 
 class FaceEmbeddingService:
+    """Shared face model, loaded on first use.
+
+    The API process only needs it for enrolment, so holding ~600 MB of weights
+    from startup is waste. Inference is serialised too: one run already holds
+    most of the container's memory.
+    """
+
+    _ready: bool = False
+    _inference_slot: asyncio.Semaphore | None = None
     # An attribute so the evaluation harness can record what it returns.
     second_look = staticmethod(second_look)
 
     def __init__(self, face_embedding: FaceEmbedding | None = None) -> None:
         self.face_embedding = face_embedding or FaceEmbedding()
+
+    def prepare(self) -> None:
+        if self._ready:
+            return
         self.face_embedding.prepare()
+        self._ready = True
+
+    def _slot(self) -> asyncio.Semaphore:
+        if self._inference_slot is None:
+            self._inference_slot = asyncio.Semaphore(1)
+        return self._inference_slot
+
+    async def _run_model(self, image: np.ndarray) -> list[FaceStub]:
+        async with self._slot():
+            if not self._ready:
+                # Loading the weights takes seconds; keep it off the loop.
+                await asyncio.to_thread(self.prepare)
+            model = self.face_embedding.model
+            if model is None:
+                raise RuntimeError("Model is not initialized")
+            return await asyncio.to_thread(model.get, image)  # type: ignore
 
     async def compute_average_embedding(
         self,
@@ -199,13 +248,7 @@ class FaceEmbeddingService:
             has_payload = True
             # Decoding a large image takes ~100 ms; keep it off the event loop.
             image = await asyncio.to_thread(self._decode_image, payload)
-
-            if self.face_embedding.model is None:
-                raise RuntimeError("Model is not initialized")
-            faces: list[FaceStub] = await asyncio.to_thread(  # type: ignore
-                self.face_embedding.model.get,
-                image,  # type: ignore
-            )
+            faces = await self._run_model(image)
 
             if not faces:
                 raise AppException.bad_request(
@@ -245,14 +288,8 @@ class FaceEmbeddingService:
 
         for payload in payloads:
             try:
-                image = self._decode_image(payload)
-
-                if self.face_embedding.model is None:
-                    raise RuntimeError("Model is not initialized")
-                faces: list[FaceStub] = await asyncio.to_thread(  # type: ignore
-                    self.face_embedding.model.get,
-                    image,  # type: ignore
-                )
+                image = await asyncio.to_thread(self._decode_image, payload)
+                faces = await self._run_model(image)
 
                 results[payload["filename"]] = [
                     face.embedding.flatten().tolist()
@@ -272,20 +309,19 @@ class FaceEmbeddingService:
         look_again: bool = True,
     ) -> list[DetectedFace]:
         """look_again: also try the second look when no face is found."""
-        # Decode and inference both run off the event loop (inference already
-        # did; decoding used to block it for ~100 ms per large photo).
         return await asyncio.to_thread(self._detect_faces_sync, payload, look_again)
 
     def _detect_faces_sync(
         self, payload: FaceImagePayload, look_again: bool
     ) -> list[DetectedFace]:
         image = self._decode_image(payload)
-
-        if self.face_embedding.model is None:
+        self.prepare()
+        model = self.face_embedding.model
+        if model is None:
             raise RuntimeError("Model is not initialized")
-        faces: list[FaceStub] = self.face_embedding.model.get(image)  # type: ignore
+        faces: list[FaceStub] = model.get(image)  # type: ignore
         if not faces and look_again:
-            faces = self.second_look(self.face_embedding.model, image)
+            faces = self.second_look(model, image)
 
         height, width = image.shape[:2]
         detected: list[DetectedFace] = []

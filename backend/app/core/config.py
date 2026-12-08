@@ -119,6 +119,10 @@ class Settings(BaseSettings):
     FACE_EMBEDDING_CTX_ID: int = 0
     FACE_EMBEDDING_DET_WIDTH: int = 640
     FACE_EMBEDDING_DET_HEIGHT: int = 640
+    # 0 = size the ONNX Runtime thread pool from the cgroup quota / affinity.
+    FACE_EMBEDDING_INTRA_OP_THREADS: int = 0
+    # Spinning threads busy-wait between ops; off in a shared container.
+    FACE_EMBEDDING_ALLOW_SPINNING: bool = False
 
     # Google Drive OAuth
     # API key (Drive API only) for reading folders shared as "anyone with the link".
