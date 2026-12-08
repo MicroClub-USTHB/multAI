@@ -33,7 +33,7 @@ export function validateConfirmPassword(value: string, password: string): null |
   return value !== password ? "Passwords don't match" : null
 }
 
-/** Number of password rules met, 0..5 (drives the strength bar). */
+/** Number of password rules met, 0..5. */
 export function passwordStrength(value: string): number {
   return [
     value.length >= 8,
@@ -42,4 +42,10 @@ export function passwordStrength(value: string): number {
     /[0-9]/.test(value),
     SPECIAL.test(value),
   ].filter(Boolean).length
+}
+
+/** Bars lit on the four-bar meter: all four only when the form accepts. */
+export function strengthBars(value: string): number {
+  const rules = passwordStrength(value)
+  return rules === 5 ? 4 : Math.max(1, Math.min(rules, 3))
 }
