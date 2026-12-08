@@ -10,6 +10,7 @@ import numpy as np
 from insightface.app import FaceAnalysis  # type: ignore[import-untyped]
 from app.core.config import settings
 from app.core.exceptions import AppException
+from app.service.face_second_look import second_look
 
 
 BBox = tuple[int, int, int, int]
@@ -156,6 +157,9 @@ class FaceEmbedding:
 
 
 class FaceEmbeddingService:
+    # An attribute so the evaluation harness can record what it returns.
+    second_look = staticmethod(second_look)
+
     def __init__(self, face_embedding: FaceEmbedding | None = None) -> None:
         self.face_embedding = face_embedding or FaceEmbedding()
         self.face_embedding.prepare()
@@ -261,6 +265,8 @@ class FaceEmbeddingService:
         if self.face_embedding.model is None:
             raise RuntimeError("Model is not initialized")
         faces: list[FaceStub] = self.face_embedding.model.get(image)  # type: ignore
+        if not faces:
+            faces = self.second_look(self.face_embedding.model, image)
 
         height, width = image.shape[:2]
         detected: list[DetectedFace] = []

@@ -27,6 +27,7 @@ import numpy as np
 
 from fastapi import HTTPException  # what AppException.bad_request() raises
 from app.service import face_embedding as face_embedding_module
+from app.service import face_second_look as face_second_look_module
 from app.service.face_embedding import (
     FaceEmbedding,
     FaceEmbeddingService,
@@ -39,13 +40,14 @@ CACHE_VERSION = 1
 
 
 def _code_fingerprint() -> str:
-    """Hash of the production module that turns image bytes into faces.
+    """Hash of the production modules that turn image bytes into faces.
 
     Part of the cache key, so a change to decoding, preprocessing or model
     setup in ``app.service.face_embedding`` (for example the BGR/RGB input
     order) can't silently reuse stale embeddings.
     """
     src = inspect.getsource(face_embedding_module)
+    src += inspect.getsource(face_second_look_module)
     return hashlib.sha256(src.encode()).hexdigest()[:12]
 
 
@@ -59,6 +61,8 @@ class ImageFaces:
     width: int
     height: int
     error: str | None = None
+    # Found only by the second look event photos get; enrollment has none.
+    second_look: bool = False
 
     @property
     def n_faces(self) -> int:
@@ -72,6 +76,11 @@ class _RecordingModel:
         self._inner = inner
         self.last_faces: list[Any] = []
         self.last_shape: tuple[int, ...] = ()
+        self.second_look = False
+
+    def record_second_look(self, faces: list[Any]) -> None:
+        self.last_faces = list(faces)
+        self.second_look = bool(faces)
 
     def get(self, img: np.ndarray, *args: Any, **kwargs: Any) -> Any:
         faces = self._inner.get(img, *args, **kwargs)
@@ -132,8 +141,16 @@ class Extractor:
         if self._service is None:
             fe = self._factory(providers=self._providers, det_size=self._det_size)
             self._service = FaceEmbeddingService(face_embedding=fe)
-            self._recorder = _RecordingModel(fe.model)
-            fe.model = self._recorder
+            recorder = self._recorder = _RecordingModel(fe.model)
+            fe.model = recorder
+            look = self._service.second_look
+
+            def recorded_look(model: Any, image: np.ndarray) -> list[Any]:
+                faces = look(model, image)
+                recorder.record_second_look(faces)
+                return faces
+
+            self._service.second_look = recorded_look  # type: ignore[method-assign]
         return self._service
 
     # -- cache -------------------------------------------------------------
@@ -153,6 +170,7 @@ class Extractor:
                 width=int(z["width"]),
                 height=int(z["height"]),
                 error=err or None,
+                second_look="second_look" in z.files and bool(z["second_look"]),
             )
 
     def _store(self, path: Path, faces: ImageFaces) -> None:
@@ -166,6 +184,7 @@ class Extractor:
             width=faces.width,
             height=faces.height,
             error=faces.error or "",
+            second_look=faces.second_look,
         )
         tmp.replace(path)
 
@@ -180,6 +199,7 @@ class Extractor:
         service = self.service()
         assert self._recorder is not None
         self._recorder.last_faces = []
+        self._recorder.second_look = False
         self.model_calls += 1
         try:
             detected = await service.detect_faces(payload)
@@ -217,6 +237,7 @@ class Extractor:
             det_scores=np.array([float(f.det_score) for f in raw], np.float32),
             width=int(w),
             height=int(h),
+            second_look=self._recorder.second_look,
         )
         self._store(cache_path, result)
         return result
