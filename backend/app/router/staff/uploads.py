@@ -1,10 +1,11 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
 from app.container import Container, get_container
+from app.core.http_cache import etag_matches, photo_etag
 from app.deps.cookie_auth import (
     get_current_staff_user,
     require_multi_team_lead_staff,
@@ -170,6 +171,7 @@ async def list_upload_request_photos(
 
 @router.get("/{request_id}/photos/{photo_id}/preview")
 async def preview_upload_request_photo(
+    request: Request,
     request_id: UUID,
     photo_id: UUID,
     current_staff_user: StaffUser = Depends(get_current_staff_user),
@@ -180,7 +182,14 @@ async def preview_upload_request_photo(
         photo_id=photo_id,
         current_staff_user=current_staff_user,
     )
-    headers = {"Content-Disposition": f'inline; filename="{preview.file_name}"'}
+    etag = photo_etag(photo_id, preview.file_name)
+    headers = {
+        "Content-Disposition": f'inline; filename="{preview.file_name}"',
+        "Cache-Control": "private, no-cache",
+        "ETag": etag,
+    }
+    if etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
     return Response(
         content=preview.data, media_type=preview.content_type, headers=headers
     )

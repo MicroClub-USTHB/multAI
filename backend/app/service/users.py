@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import asyncio
 import uuid
 from collections.abc import AsyncIterable
 from typing import Optional, Any
@@ -780,15 +781,42 @@ class AuthService:
         self, *, avatar_key: str, data: bytes, content_type: str, filename: str
     ) -> None:
         try:
+            stored, stored_type, stored_name = await asyncio.to_thread(
+                self._shrink_avatar, data, content_type, filename
+            )
             bucket = Bucket(IMAGES_BUCKET_NAME, "avatars")
             await bucket.put_bytes(
-                data=data,
+                data=stored,
                 object_name=avatar_key,
-                content_type=content_type,
-                filename=filename,
+                content_type=stored_type,
+                filename=stored_name,
             )
         except Exception as exc:
             raise AppException.storage_error("Failed to upload avatar image") from exc
+
+    @staticmethod
+    def _shrink_avatar(
+        data: bytes, content_type: str, filename: str
+    ) -> tuple[bytes, str, str]:
+        """Downscale to at most 512 px; the avatar is displayed tiny.
+
+        Keeps the original bytes when PIL cannot read the format, so every
+        accepted upload type still works.
+        """
+        import io
+
+        from PIL import Image, ImageOps
+
+        try:
+            with Image.open(io.BytesIO(data)) as opened:
+                img = ImageOps.exif_transpose(opened).convert("RGB")
+                img.thumbnail((512, 512))
+                out = io.BytesIO()
+                img.save(out, format="JPEG", quality=85)
+            stem = filename.rsplit(".", 1)[0]
+            return out.getvalue(), "image/jpeg", f"{stem}.jpg"
+        except Exception:
+            return data, content_type, filename
 
     async def get_avatar_bytes(self, *, user_id: uuid.UUID) -> tuple[bytes, str, str]:
         user = await self.get_user(user_id=user_id)

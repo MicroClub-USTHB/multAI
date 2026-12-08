@@ -1,9 +1,11 @@
 from typing import Optional
+import hashlib
 
 from fastapi import APIRouter, Depends, Request, UploadFile
 from fastapi.responses import Response
 from app.core.image_validation import build_image_payload
 from app.core.exceptions import AppException
+from app.core.http_cache import etag_matches
 from uuid import UUID
 
 from app.container import get_container, Container
@@ -315,14 +317,19 @@ async def upload_avatar(
 
 @router.get("/me/avatar/image")
 async def get_avatar_image(
+    request: Request,
     current_user: MobileUserSchema = Depends(get_current_mobile_user),
     container: Container = Depends(get_container),
 ) -> Response:
     data, filename, content_type = await container.auth_service.get_avatar_bytes(
         user_id=current_user.user_id,
     )
-    return Response(
-        content=data,
-        media_type=content_type,
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
-    )
+    etag = f'"{hashlib.sha256(data).hexdigest()[:32]}"'
+    headers = {
+        "Content-Disposition": f'inline; filename="{filename}"',
+        "Cache-Control": "private, no-cache",
+        "ETag": etag,
+    }
+    if etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
+    return Response(content=data, media_type=content_type, headers=headers)
