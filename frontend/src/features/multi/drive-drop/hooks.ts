@@ -15,12 +15,13 @@ export function useDropProgress(groupId: string | null) {
     queryFn: () => getUploadGroupDetails(groupId as string),
     enabled: groupId !== null,
     refetchInterval: (query) => {
+      if (query.state.status === 'error') return false
       const group = query.state.data
-      if (!group) return 2000
+      if (!group) return 5000
       const finished =
         group.processing_status === 'failed' ||
         (group.processing_status === 'completed' && group.status !== 'pending')
-      return finished ? false : 2000
+      return finished ? false : 5000
     },
   })
 }
