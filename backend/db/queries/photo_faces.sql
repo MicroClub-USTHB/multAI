@@ -112,6 +112,8 @@ matched AS (
 INSERT INTO photo_approvals (photo_id, user_id, decision)
 SELECT photo_id, user_id, $6
 FROM matched
+WHERE true
+ON CONFLICT (photo_id, user_id) DO NOTHING
 RETURNING *;
 
 -- name: WidenFaceSearch :exec
