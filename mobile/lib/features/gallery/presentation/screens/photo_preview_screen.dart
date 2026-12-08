@@ -56,7 +56,7 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
         GetPhotoImageParams(photoId: photoId, size: PhotoImageSize.medium),
       );
       final path = result.fold((_) => null, (path) => path);
-      if (!mounted) return;
+      if (!mounted || path == null) return;
       setState(() => _mediumPaths[photoId] = path);
     } finally {
       _loading.remove(photoId);

@@ -6,7 +6,6 @@ import '../../../../core/errors/failure_handler.dart';
 import '../../../../core/errors/error_presentation.dart';
 import '../../../../core/network/connectivity_service.dart';
 import '../../domain/entities/photo_entity.dart';
-import '../../domain/entities/photo_image_size.dart';
 import '../../domain/usecases/get_my_photos_usecase.dart';
 import '../../domain/usecases/get_event_photos_usecase.dart';
 import '../../domain/usecases/get_photo_image_usecase.dart';
@@ -146,7 +145,7 @@ class GalleryBloc extends Bloc<GalleryEvent, GalleryState> {
 
     try {
       final result = await _getPhotoImage(
-        GetPhotoImageParams(photoId: event.photoId, size: event.size),
+        GetPhotoImageParams(photoId: event.photoId),
       );
 
       final latest = state;

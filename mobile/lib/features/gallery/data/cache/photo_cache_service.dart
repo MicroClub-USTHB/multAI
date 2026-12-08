@@ -71,7 +71,7 @@ class PhotoCacheService {
   }
 
   String _fileKey(String photoId, PhotoImageSize size) =>
-      '$_userPrefix${size.name}_$photoId';
+      '${_userPrefix}v2_${size.name}_$photoId';
 
   Future<String?> getCachedPath(
     String photoId, {
