@@ -87,6 +87,7 @@ export function UploadGroupReviewDialog({ groupId, onOpenChange, canModerate }: 
                       alt={photo.file_name}
                       className="aspect-square w-full rounded-md border object-cover"
                       loading="lazy"
+                      decoding="async"
                     />
                     <p className="text-muted-foreground truncate text-xs">{photo.file_name}</p>
                   </div>

@@ -39,6 +39,7 @@ export function EventCard({ event }: EventCardProps) {
 	const [isQrOpen, setIsQrOpen] = useState(false)
 	const [isExporting, setIsExporting] = useState(false)
 	const [isCopied, setIsCopied] = useState(false)
+	const [exportError, setExportError] = useState<string | null>(null)
 
 	const handleCopyCode = async () => {
 		try {
@@ -63,8 +64,12 @@ export function EventCard({ event }: EventCardProps) {
 
 	const handleExportPdf = async () => {
 		setIsExporting(true)
+		setExportError(null)
 		try {
 			await exportEventPdf(event)
+		} catch (error) {
+			console.error('Failed to export event PDF', error)
+			setExportError('Could not generate the PDF. Please try again.')
 		} finally {
 			setIsExporting(false)
 		}
@@ -153,6 +158,11 @@ export function EventCard({ event }: EventCardProps) {
 							{isExporting ? 'Exporting...' : 'Export as PDF'}
 						</Button>
 					</CardFooter>
+					{exportError && (
+						<p className="text-destructive text-center text-sm" role="alert">
+							{exportError}
+						</p>
+					)}
 				</DialogContent>
 			</Dialog>
 		</Card>
