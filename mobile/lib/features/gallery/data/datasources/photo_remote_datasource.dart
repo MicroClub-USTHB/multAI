@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/constants/end_points.dart';
+import '../../domain/entities/photo_image_size.dart';
 import '../models/photo_model.dart';
 
 abstract class PhotoRemoteDataSource {
@@ -19,7 +20,10 @@ abstract class PhotoRemoteDataSource {
   });
 
   // returns raw bytes for caching
-  Future<Uint8List> getPhotoImageBytes(String photoId);
+  Future<Uint8List> getPhotoImageBytes(
+    String photoId, {
+    PhotoImageSize size = PhotoImageSize.thumb,
+  });
 }
 
 class PhotoRemoteDataSourceImpl implements PhotoRemoteDataSource {
@@ -69,9 +73,14 @@ class PhotoRemoteDataSourceImpl implements PhotoRemoteDataSource {
     return (items: items, total: total);
   }
 
-  // GET /photos/{photo_id}/image — raw bytes
+  // GET /photos/{photo_id}/image?size=thumb|medium|original - raw bytes
   @override
-  Future<Uint8List> getPhotoImageBytes(String photoId) async {
-    return apiClient.getBytes('${EndPoints.photos}/$photoId/image');
+  Future<Uint8List> getPhotoImageBytes(
+    String photoId, {
+    PhotoImageSize size = PhotoImageSize.thumb,
+  }) async {
+    return apiClient.getBytes(
+      '${EndPoints.photos}/$photoId/image?size=${size.name}',
+    );
   }
 }

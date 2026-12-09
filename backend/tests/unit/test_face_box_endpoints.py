@@ -29,6 +29,7 @@ def _photo(photo_id: uuid.UUID) -> SimpleNamespace:
         day_number=None,
         created_at=datetime.datetime(2026, 12, 1, tzinfo=datetime.timezone.utc),
         face_count=1,
+        checks=1,
     )
 
 

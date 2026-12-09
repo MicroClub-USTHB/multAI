@@ -1,20 +1,20 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-import { TanStackDevtools } from '@tanstack/react-devtools';
-import {
-  HeadContent,
-  Scripts,
-  createRootRouteWithContext,
-} from '@tanstack/react-router';
-import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools';
+import { HeadContent, Scripts, createRootRouteWithContext } from '@tanstack/react-router';
+import { lazy, Suspense } from 'react';
 
 import ThemeScript from '@/components/theme/theme-script';
 import { AuthProvider } from '@/providers/AuthProvider';
 import { ThemeProvider } from '@/providers/theme-provider';
 
-import TanStackQueryDevtools from '../integrations/tanstack-query/devtools';
 import TanStackQueryProvider from '../integrations/tanstack-query/root-provider';
 import appCss from '../styles.css?url';
+
+// Only in development: the import is statically dead in a production build,
+// so the devtools packages never reach the shipped bundle.
+const Devtools = import.meta.env.DEV
+  ? lazy(() => import('../integrations/devtools/devtools'))
+  : null;
 interface MyRouterContext {
   queryClient: QueryClient;
 }
@@ -54,18 +54,11 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <ThemeProvider defaultTheme="dark">
           <TanStackQueryProvider>
             <AuthProvider>{children}</AuthProvider>
-            <TanStackDevtools
-              config={{
-                position: 'bottom-right',
-              }}
-              plugins={[
-                {
-                  name: 'Tanstack Router',
-                  render: <TanStackRouterDevtoolsPanel />,
-                },
-                TanStackQueryDevtools,
-              ]}
-            />
+            {Devtools ? (
+              <Suspense>
+                <Devtools />
+              </Suspense>
+            ) : null}
           </TanStackQueryProvider>
         </ThemeProvider>
         <Scripts />

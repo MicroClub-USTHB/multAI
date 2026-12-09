@@ -28,13 +28,14 @@ function RouteComponent() {
   const photos = useEventPhotos(eventId)
   const upload = useBulkUpload(eventId)
 
-  // Refresh the grid as uploads finish.
+  // Refresh the grid once the upload batch settles, not once per photo.
+  const busy = upload.stats.pending + upload.stats.uploading
   const finished = upload.stats.success
   useEffect(() => {
-    if (finished > 0) {
+    if (busy === 0 && finished > 0) {
       void queryClient.invalidateQueries({ queryKey: eventPhotosKey(eventId) })
     }
-  }, [finished, eventId, queryClient])
+  }, [busy, finished, eventId, queryClient])
 
   return (
     <div className="space-y-8 p-4 md:p-6">

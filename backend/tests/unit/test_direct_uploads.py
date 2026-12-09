@@ -554,3 +554,93 @@ async def test_fail_direct_upload_marks_transfer_failed(
     mock_upload_request_photo_querier.fail_upload_request_photo_transfer.assert_awaited_once_with(
         id=photo_id
     )
+
+
+async def _confirm_in_approved_group(
+    service,
+    group_querier,
+    request_querier,
+    photo_querier,
+    storage,
+    staff,
+    *,
+    other_file: str,
+):
+    """Confirm one file of a batch added after its group was approved, with
+    the batch's other file in the ``other_file`` transfer state."""
+    from app.infra.minio import ObjectStat
+
+    group_id, request_id, photo_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    group = _make_group(group_id, uuid.uuid4(), staff.id, status="approved")
+    group_querier.lock_upload_request_group.return_value = group
+    batch = _make_request(request_id, group.event_id, staff.id, group_id)
+    request_querier.get_upload_request_by_id.return_value = batch
+
+    async def batches(**_):
+        yield batch
+
+    request_querier.list_upload_requests_by_group_id = batches
+    confirmed = _make_photo(photo_id, request_id, transfer_status="uploaded")
+    photo_querier.get_upload_request_photo_by_id.return_value = confirmed
+    photo_querier.confirm_upload_request_photo_transfer.return_value = confirmed
+    storage.stat_staging_object.return_value = ObjectStat(
+        size=1000, content_type="image/jpeg"
+    )
+
+    async def photos(**_):
+        yield confirmed
+        yield _make_photo(uuid.uuid4(), request_id, transfer_status=other_file)
+
+    photo_querier.list_upload_request_photos_by_upload_request_ids = photos
+    service.approve_request = AsyncMock()
+    service.approve_group = AsyncMock()
+    await service.confirm_direct_upload(photo_id=photo_id, requested_by=staff)
+    return request_id
+
+
+@pytest.mark.asyncio
+async def test_a_batch_added_to_an_approved_group_is_approved_once_uploaded(
+    upload_requests_service,
+    mock_upload_request_group_querier,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+):
+    request_id = await _confirm_in_approved_group(
+        upload_requests_service,
+        mock_upload_request_group_querier,
+        mock_upload_request_querier,
+        mock_upload_request_photo_querier,
+        mock_staged_upload_storage,
+        mock_staff_user,
+        other_file="uploaded",
+    )
+
+    upload_requests_service.approve_request.assert_awaited_once_with(
+        request_id=request_id, approved_by=mock_staff_user
+    )
+    upload_requests_service.approve_group.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_batch_added_to_an_approved_group_waits_for_all_its_files(
+    upload_requests_service,
+    mock_upload_request_group_querier,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+):
+    await _confirm_in_approved_group(
+        upload_requests_service,
+        mock_upload_request_group_querier,
+        mock_upload_request_querier,
+        mock_upload_request_photo_querier,
+        mock_staged_upload_storage,
+        mock_staff_user,
+        other_file="pending_upload",
+    )
+
+    upload_requests_service.approve_request.assert_not_awaited()
+    upload_requests_service.approve_group.assert_not_awaited()

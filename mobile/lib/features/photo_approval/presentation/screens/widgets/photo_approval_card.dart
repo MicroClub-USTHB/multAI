@@ -4,6 +4,7 @@ import 'package:multai_mobile/features/photo_approval/domain/entities/photo_appr
 import '../../../../../core/extensions/context_extensions.dart';
 import '../../../../../core/extensions/responsive_extensions.dart';
 import '../../../../../di/injection_container.dart';
+import '../../../../gallery/domain/entities/photo_image_size.dart';
 import '../../../../gallery/domain/usecases/get_photo_image_usecase.dart';
 
 import 'package:multai_mobile/core/theme/app_theme_metrics.dart';
@@ -133,7 +134,10 @@ class _ApprovalPhotoState extends State<_ApprovalPhoto> {
 
   Future<String?> _load() async {
     final result = await sl<GetPhotoImageUseCase>()(
-      GetPhotoImageParams(photoId: widget.photoId),
+      GetPhotoImageParams(
+        photoId: widget.photoId,
+        size: PhotoImageSize.medium,
+      ),
     );
     return result.fold((_) => null, (path) => path);
   }

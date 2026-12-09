@@ -24,6 +24,7 @@ from app.service.face_embedding import (
     DetectedFace,
     FaceEmbeddingService,
     FaceImagePayload,
+    UndecodableImage,
 )
 from app.service.face_match import SingleFaceMatchService
 from app.service.photo_variants import PhotoVariantService
@@ -39,6 +40,12 @@ from db.generated.photo_faces import InsertPhotoFaceWithApprovalParams
 if TYPE_CHECKING:
     from app.service.photo_approval import PhotoApprovalService
     from app.service.user_preferences import UserPreferencesService
+
+
+# One processing job per photo. Its type says how often the photo was checked:
+# a photo nobody is found on waits in a face_recheck job for its second check.
+FIRST_CHECK_JOB = "face_detection"
+RECHECK_JOB = "face_recheck"
 
 
 class PhotoApprovalDecision(str, Enum):
@@ -58,6 +65,8 @@ class PhotoNotFound(Exception):
 class AnalyzedPhoto:
     event: PhotoProcessEvent
     faces: list[DetectedFace]
+    # The file is not an image, so there was nothing to look at.
+    unreadable: bool = False
 
 
 class PhotoWorker:
@@ -94,10 +103,11 @@ class PhotoWorker:
     async def still_needs_analysis(
         photo_id: uuid.UUID,
         *,
+        check: int = 1,
         photo_querier: photo_queries.AsyncQuerier,
         processing_job_querier: processing_job_queries.AsyncQuerier,
     ) -> bool:
-        """False when the photo was already analysed and this is a
+        """False when this check of the photo was already done and this is a
         redelivery.
 
         A photo that cannot be found raises PhotoNotFound, so the message is
@@ -110,8 +120,13 @@ class PhotoWorker:
         job = await processing_job_querier.get_processing_job_by_photo_id(
             photo_id=photo_id
         )
-        if job is not None and job.status == models.ProcessingJobStatus.COMPLETED:
+        if job is None:
+            return True
+        if job.status == models.ProcessingJobStatus.COMPLETED:
             logger.info("Photo %s was already analysed, skipping", photo_id)
+            return False
+        if check == 1 and job.job_type == RECHECK_JOB:
+            logger.info("Photo %s is waiting for its second check", photo_id)
             return False
         return True
 
@@ -132,8 +147,11 @@ class PhotoWorker:
         if event is None:
             return None
         payload = await (load_image or cls._load_image)(event.image_ref)
-        faces = await face_service.detect_faces(payload)
-        if variant_service is not None:
+        try:
+            faces = await face_service.detect_faces(payload, look_again=event.check > 1)
+        except UndecodableImage:
+            return AnalyzedPhoto(event=event, faces=[], unreadable=True)
+        if variant_service is not None and event.check == 1:
             # Before persist: once matched, the photo shows up in galleries,
             # which ask for the thumbnail.
             await variant_service.store(event.photo_id, payload["bytes"])
@@ -144,12 +162,22 @@ class PhotoWorker:
         # engine.begin() per message. DB errors are allowed to propagate so that
         # transaction rolls back cleanly instead of being committed half-applied.
         event, faces = analyzed.event, analyzed.faces
-        job = await self._create_job(event)
+        if analyzed.unreadable:
+            # Left pending and private; the failed job says why.
+            logger.warning("Photo %s is not a readable image", event.photo_id)
+            await self._update_job(await self._job_for(event), "failed")
+            return
+        if not faces and event.check == 1:
+            await self._queue_recheck(event)
+            return
+
+        job = await self._job_for(event)
         await self._update_job(job, "running")
 
         if not faces:
             logger.info(
-                "No faces detected in photo %s, marking as public", event.photo_id
+                "No faces in photo %s at either check, marking as public",
+                event.photo_id,
             )
             await self._photo_querier.update_photo_status(
                 id=event.photo_id, status="approved"
@@ -290,14 +318,39 @@ class PhotoWorker:
             image_height=face.image_height,
         )
 
-    async def _create_job(
+    async def _queue_recheck(self, event: PhotoProcessEvent) -> None:
+        """Nobody found: put the photo at the back of the queue for a second,
+        closer look, and leave it undecided (pending, private) until then."""
+        logger.info(
+            "No faces detected in photo %s, queued for a second check", event.photo_id
+        )
+        if self._pj_querier is not None:
+            await self._pj_querier.create_processing_job(
+                photo_id=event.photo_id, job_type=RECHECK_JOB
+            )
+        # Published before the commit, which is safe: the worker takes one
+        # message at a time, so it reads this one only afterwards.
+        again = event.model_copy(update={"check": 2})
+        await NatsClient.js_publish(
+            NatsSubjects.PHOTO_PROCESS, again.model_dump_json().encode("utf-8")
+        )
+
+    async def _job_for(
         self, event: PhotoProcessEvent
     ) -> models.ProcessingJob | None:
+        """The job this check completes: the waiting one on a second check."""
         if self._pj_querier is None:
             return None
+        job_type = FIRST_CHECK_JOB
+        if event.check > 1:
+            job_type = RECHECK_JOB
+            waiting = await self._pj_querier.get_processing_job_by_photo_id(
+                photo_id=event.photo_id
+            )
+            if waiting is not None and waiting.job_type == RECHECK_JOB:
+                return waiting
         return await self._pj_querier.create_processing_job(
-            photo_id=event.photo_id,
-            job_type="face_detection",
+            photo_id=event.photo_id, job_type=job_type
         )
 
     async def _update_job(self, job: models.ProcessingJob | None, status: str) -> None:
@@ -403,6 +456,7 @@ async def run_worker() -> None:
         async with engine.connect() as conn:
             if not await PhotoWorker.still_needs_analysis(
                 event.photo_id,
+                check=event.check,
                 photo_querier=photo_queries.AsyncQuerier(conn),
                 processing_job_querier=processing_job_queries.AsyncQuerier(conn),
             ):

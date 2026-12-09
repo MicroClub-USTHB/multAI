@@ -10,6 +10,8 @@ import numpy as np
 from insightface.app import FaceAnalysis  # type: ignore[import-untyped]
 from app.core.config import settings
 from app.core.exceptions import AppException
+from fastapi import HTTPException
+from app.service.face_second_look import second_look
 
 
 BBox = tuple[int, int, int, int]
@@ -51,6 +53,20 @@ class DetectedFace:
 FACE_MODEL_MODULES = ("detection", "recognition")
 
 
+class UndecodableImage(HTTPException):
+    """Bytes that are not a readable image: trying again changes nothing."""
+
+    def __init__(self, filename: str) -> None:
+        super().__init__(
+            status_code=400, detail=f"Cannot decode uploaded image {filename}"
+        )
+
+
+def _area(bbox: Tuple[float, float, float, float]) -> float:
+    left, top, right, bottom = bbox
+    return float((right - left) * (bottom - top))
+
+
 def decode_image(payload: FaceImagePayload) -> np.ndarray:
     """The image in BGR order, as the InsightFace models take it, turned
     upright from its EXIF orientation (OpenCV does that when decoding)."""
@@ -59,9 +75,7 @@ def decode_image(payload: FaceImagePayload) -> np.ndarray:
     image = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
 
     if image is None:
-        raise AppException.bad_request(
-            f"Cannot decode uploaded image {payload['filename']}"
-        )
+        raise UndecodableImage(payload["filename"])
 
     return image
 
@@ -156,6 +170,9 @@ class FaceEmbedding:
 
 
 class FaceEmbeddingService:
+    # An attribute so the evaluation harness can record what it returns.
+    second_look = staticmethod(second_look)
+
     def __init__(self, face_embedding: FaceEmbedding | None = None) -> None:
         self.face_embedding = face_embedding or FaceEmbedding()
         self.face_embedding.prepare()
@@ -195,7 +212,9 @@ class FaceEmbeddingService:
                     f"No faces detected in image {payload['filename']}"
                 )
 
-            face = faces[0]
+            # The member is the one in front: somebody behind them can come
+            # first in the detector's list.
+            face = max(faces, key=lambda f: _area(f.bbox))
 
             if face.embedding is None:
                 raise AppException.bad_request(
@@ -250,17 +269,23 @@ class FaceEmbeddingService:
     async def detect_faces(
         self,
         payload: FaceImagePayload,
+        look_again: bool = True,
     ) -> list[DetectedFace]:
+        """look_again: also try the second look when no face is found."""
         # Decode and inference both run off the event loop (inference already
         # did; decoding used to block it for ~100 ms per large photo).
-        return await asyncio.to_thread(self._detect_faces_sync, payload)
+        return await asyncio.to_thread(self._detect_faces_sync, payload, look_again)
 
-    def _detect_faces_sync(self, payload: FaceImagePayload) -> list[DetectedFace]:
+    def _detect_faces_sync(
+        self, payload: FaceImagePayload, look_again: bool
+    ) -> list[DetectedFace]:
         image = self._decode_image(payload)
 
         if self.face_embedding.model is None:
             raise RuntimeError("Model is not initialized")
         faces: list[FaceStub] = self.face_embedding.model.get(image)  # type: ignore
+        if not faces and look_again:
+            faces = self.second_look(self.face_embedding.model, image)
 
         height, width = image.shape[:2]
         detected: list[DetectedFace] = []

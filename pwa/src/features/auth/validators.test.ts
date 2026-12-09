@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   passwordStrength,
+  strengthBars,
   validateConfirmPassword,
   validateEmail,
   validateLoginPassword,
@@ -37,5 +38,16 @@ describe('validators', () => {
     expect(passwordStrength('')).toBe(0)
     expect(passwordStrength('abc')).toBe(1)
     expect(passwordStrength('ValidPass@123')).toBe(5)
+  })
+})
+
+describe('strength meter', () => {
+  it('fills all four bars only for a password the form accepts', () => {
+    // Four rules of five: no special character, a hyphen is not one.
+    expect(validateNewPassword('Local-test-password-1')).not.toBeNull()
+    expect(strengthBars('Local-test-password-1')).toBe(3)
+    expect(validateNewPassword('Local-test-password-1!')).toBeNull()
+    expect(strengthBars('Local-test-password-1!')).toBe(4)
+    expect(strengthBars('a')).toBe(1)
   })
 })
