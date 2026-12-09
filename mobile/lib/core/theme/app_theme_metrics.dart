@@ -49,17 +49,28 @@ abstract class AppThemeMetrics {
   static const double iconLg = 24.0;
   static const double iconXl = 28.0;
 
-  // Component heights (Figma: _Button base=44, drawer CTA=56, nav bar=66).
+  // Component heights & navigation bar measurements (Figma: nav bar=66, pill=48).
   static const double buttonHeightSm = 40.0;
   static const double buttonHeight = 48.0;
   static const double buttonHeightLg = 56.0;
   static const double navBarHeight = 66.0;
+  static const double navBarMaxWidth = 368.0;
+  static const double navPillHeight = 48.0;
+  static const double navPillPaddingH = 18.0;
+  static const double navFadeHeight = 112.0;
+
+  // Mascot illustration sizes (Figma intrinsic aspect ratio 135x138).
+  static const double mascotSizeSm = 56.0;
+  static const double mascotSizeMd = 135.0;
+  static const double mascotSizeLg = 180.0;
+  static const double mascotAspectRatio = 135.0 / 138.0;
 
   // Opacity scale (Figma: state-disabled=0.5, opacity-70=0.7).
   static const double opacityDisabled = 0.5;
   static const double opacityMuted = 0.7;
   static const double opacityHover = 0.08;
   static const double opacityPressed = 0.12;
+  static const double opacityNavGlow = 0.22;
 
   // Shadows (exact Figma effect styles).
   static const List<BoxShadow> shadowXs = [
