@@ -29,6 +29,8 @@ def _photo(photo_id: uuid.UUID) -> SimpleNamespace:
         day_number=None,
         created_at=datetime.datetime(2026, 12, 1, tzinfo=datetime.timezone.utc),
         face_count=1,
+        low_confidence_faces=False,
+        low_confidence_reviewed_at=None,
     )
 
 
@@ -143,6 +145,9 @@ async def test_staff_event_photos_carry_unlabelled_face_boxes() -> None:
     with_face, without = uuid.uuid4(), uuid.uuid4()
     container = _container(with_face)
     container.photo_querier.count_event_photos_for_staff = AsyncMock(return_value=2)
+    container.photo_querier.count_event_photos_needing_review = AsyncMock(
+        return_value=0
+    )
     container.photo_querier.list_event_photos_for_staff = _stream(
         [_photo(with_face), _photo(without)]
     )
