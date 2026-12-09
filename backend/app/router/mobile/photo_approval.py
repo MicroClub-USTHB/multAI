@@ -5,7 +5,10 @@ from fastapi import APIRouter, Depends, Query
 
 from app.container import Container, get_container
 from app.deps.token_auth import MobileUserSchema, require_onboarded_mobile_user
-from app.schema.request.mobile.photo_approval import PhotoApprovalRequest
+from app.schema.request.mobile.photo_approval import (
+    BulkPhotoApprovalRequest,
+    PhotoApprovalRequest,
+)
 
 router = APIRouter(prefix="/photos")
 
@@ -40,6 +43,22 @@ async def list_my_approvals(
         }
         for a in approvals
     ]
+
+
+@router.post("/approvals/decision")
+async def decide_many_photo_approvals(
+    req: BulkPhotoApprovalRequest,
+    current_user: MobileUserSchema = Depends(require_onboarded_mobile_user),
+    container: Container = Depends(get_container),
+) -> dict[str, object]:
+    """Issue #146: "Approve all". Returns the status of each photo."""
+    results = await container.photo_approval_service.decide_many(
+        user_id=current_user.user_id,
+        decision=req.decision,
+        photo_ids=req.photo_ids,
+        event_id=req.event_id,
+    )
+    return {"results": results}
 
 
 @router.post("/{photo_id}/decision")

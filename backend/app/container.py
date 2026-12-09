@@ -22,6 +22,7 @@ from app.service.users import AuthService
 from app.service.past_photo_match import PastPhotoMatchService
 from app.service.user_notification import UserNotificationService
 from app.service.mcdi import McdiService
+from app.service.password_reset import PasswordResetService
 from db.generated import devices as device_queries
 from db.generated import photo_approvals as photo_approval_queries
 from db.generated import processing_jobs as processing_job_queries
@@ -41,6 +42,12 @@ from db.generated import event_participant as participant_queries
 from db.generated import notifications as notification_queries
 from db.generated import audit as audit_queries
 from db.generated import stats as stats_queries
+from db.generated import user_preferences as user_preference_queries
+from db.generated import user_collections as user_collection_queries
+from app.service.user_collections import UserCollectionsService
+from app.service.member_uploads import MemberUploadService
+from db.generated import member_uploads as member_upload_queries
+from app.service.user_preferences import UserPreferencesService
 
 from app.service.drive_import import DriveImportService
 from app.service.event import EventService
@@ -86,6 +93,8 @@ class Container:
         self.participant_querier = participant_queries.AsyncQuerier(conn)
         self.stats_querier = stats_queries.AsyncQuerier(conn)
         self.refresh_token_querier = refresh_token_queries.AsyncQuerier(conn)
+        self.user_preference_querier = user_preference_queries.AsyncQuerier(conn)
+        self.user_preferences_service = UserPreferencesService(self.user_preference_querier)
 
         self.session_service = SessionService(
             session_querier=self.session_querier,
@@ -105,6 +114,13 @@ class Container:
             session_querier=self.session_querier,
             refresh_token_querier=self.refresh_token_querier,
             face_embedding_service=self.face_embedding_service,
+        )
+
+        self.password_reset_service = PasswordResetService(
+            user_querier=self.user_querier,
+            session_querier=self.session_querier,
+            redis=self.redis,
+            fixed_code=AuthService._fixed_register_otp(),
         )
 
         self.staff_drive_service = StaffDriveService(
@@ -140,6 +156,9 @@ class Container:
             notification_querier=self.notification_querier,
             notification_queue=notification_queue,
             device_querier=self.device_querier,
+            preferences_service=self.user_preferences_service,
+            photo_querier=self.photo_querier,
+            event_querier=self.event_querier,
         )
 
         self.staff_user_service = StaffUserService()
@@ -165,6 +184,7 @@ class Container:
             storage_service=self.staged_upload_storage_service,
             audit_service=self.audit_service,
             variant_service=self.photo_variant_service,
+            notification_service=self.user_notifications_service,
         )
 
         self.past_photo_match_service = PastPhotoMatchService(
@@ -179,6 +199,19 @@ class Container:
             photo_face_querier=self.photo_face_querier,
             photo_approval_querier=self.photo_approval_querier,
             staff_drive_service=self.staff_drive_service,
+        )
+
+        self.user_collections_service = UserCollectionsService(
+            user_collection_queries.AsyncQuerier(conn),
+            self.user_photo_service,
+        )
+
+        self.member_upload_service = MemberUploadService(
+            querier=member_upload_queries.AsyncQuerier(conn),
+            participant_querier=self.participant_querier,
+            photo_querier=self.photo_querier,
+            storage=self.staged_upload_storage_service,
+            notifications=self.user_notifications_service,
         )
 
         self.face_box_service = FaceBoxService(

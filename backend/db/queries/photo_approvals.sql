@@ -54,3 +54,14 @@ DELETE FROM photo_approvals WHERE photo_id = $1;
 DELETE FROM photo_approvals
 WHERE user_id = $1 AND decision = 'pending'
 RETURNING photo_id;
+
+-- name: ListPendingApprovalPhotoIdsForUser :many
+-- Issue #146: the photos waiting for this member, optionally in one event
+-- ("Approve all" in the PWA).
+SELECT pa.photo_id
+FROM photo_approvals pa
+JOIN photos p ON p.id = pa.photo_id
+WHERE pa.user_id = sqlc.arg('user_id')
+  AND pa.decision = 'pending'
+  AND (sqlc.narg('event_id')::uuid IS NULL OR p.event_id = sqlc.narg('event_id'))
+ORDER BY p.created_at ASC;

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from typing import TYPE_CHECKING
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import Enum
@@ -36,6 +37,10 @@ from db.generated import photo_faces as photo_face_queries
 from db.generated import photos as photo_queries
 from db.generated import processing_jobs as processing_job_queries
 from db.generated.photo_faces import InsertPhotoFaceWithApprovalParams
+
+if TYPE_CHECKING:
+    from app.service.photo_approval import PhotoApprovalService
+    from app.service.user_preferences import UserPreferencesService
 
 
 # One processing job per photo. Its type says how often the photo was checked:
@@ -75,7 +80,11 @@ class PhotoWorker:
         photo_face_querier: photo_face_queries.AsyncQuerier,
         photo_querier: photo_queries.AsyncQuerier,
         processing_job_querier: processing_job_queries.AsyncQuerier | None = None,
+        preferences_service: "UserPreferencesService | None" = None,
+        approval_service: "PhotoApprovalService | None" = None,
     ) -> None:
+        self._preferences = preferences_service
+        self._approval_service = approval_service
         self._conn = conn
         self._face_service = face_embedding_service
         self._single_face_service = single_face_service
@@ -224,6 +233,9 @@ class PhotoWorker:
         )
 
         approvals_created = 0
+        # Issue #145: members who auto-approve group photos; decided once every
+        # approval of the photo exists, so the photo can go out at once.
+        auto_approvers: list[uuid.UUID] = []
 
         for face_index, face in enumerate(faces):
             bbox_json = self._bbox_of(face).model_dump_json(exclude_none=True)
@@ -248,6 +260,12 @@ class PhotoWorker:
                 continue
 
             approvals_created += 1
+
+            if self._preferences is not None and self._approval_service is not None:
+                prefs = await self._preferences.get(approval.user_id)
+                if prefs.auto_approve_group_photos:
+                    auto_approvers.append(approval.user_id)
+                    continue
 
             try:
                 await self._notification_service.create_notification(
@@ -276,6 +294,17 @@ class PhotoWorker:
                     approval.user_id,
                     event.photo_id,
                     exc,
+                )
+
+        for user_id in auto_approvers:
+            try:
+                await self._approval_service.decide(  # type: ignore[union-attr]
+                    photo_id=event.photo_id, user_id=user_id, decision="approved"
+                )
+                logger.info("Auto-approved group photo %s for user %s", event.photo_id, user_id)
+            except Exception as exc:
+                logger.warning(
+                    "Auto-approve failed for user %s on photo %s: %s", user_id, event.photo_id, exc
                 )
 
         if approvals_created == 0:
@@ -461,6 +490,8 @@ async def run_worker() -> None:
                 photo_face_querier=container.photo_face_querier,
                 photo_querier=container.photo_querier,
                 processing_job_querier=container.processing_job_querier,
+                preferences_service=container.user_preferences_service,
+                approval_service=container.photo_approval_service,
             )
             await worker.persist(analyzed)
 

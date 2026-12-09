@@ -17,6 +17,7 @@ class AuditEventType(str, enum.Enum):
     UPLOAD_REQUESTREJECTED = "upload_request.rejected"
     PHOTOPROCESSED = "photo.processed"
     PHOTO_APPROVALDECIDED = "photo_approval.decided"
+    FACE_ENROLLMENTATTEMPT = "face_enrollment.attempt"
 
 
 class EventStatus(str, enum.Enum):
@@ -76,6 +77,11 @@ class Event:
     archived_at: Optional[datetime.datetime]
     end_date: Optional[datetime.datetime]
     external_id: Optional[str]
+    logo_key: Optional[str]
+    logo_color: Optional[str]
+    description: Optional[str]
+    cover_photo_id: Optional[uuid.UUID]
+    event_type: str
 
 
 @dataclasses.dataclass()
@@ -92,6 +98,22 @@ class FaceMatch:
     photo_face_id: uuid.UUID
     user_id: uuid.UUID
     confidence: float
+    created_at: datetime.datetime
+
+
+@dataclasses.dataclass()
+class MemberUpload:
+    id: uuid.UUID
+    user_id: uuid.UUID
+    event_id: uuid.UUID
+    storage_key: str
+    filename: str
+    content_type: str
+    status: str
+    reviewed_by: Optional[uuid.UUID]
+    reviewed_at: Optional[datetime.datetime]
+    rejection_reason: Optional[str]
+    photo_id: Optional[uuid.UUID]
     created_at: datetime.datetime
 
 
@@ -271,6 +293,22 @@ class User:
 
 
 @dataclasses.dataclass()
+class UserAlbum:
+    id: uuid.UUID
+    user_id: uuid.UUID
+    name: str
+    created_at: datetime.datetime
+    updated_at: datetime.datetime
+
+
+@dataclasses.dataclass()
+class UserAlbumPhoto:
+    album_id: uuid.UUID
+    photo_id: uuid.UUID
+    added_at: datetime.datetime
+
+
+@dataclasses.dataclass()
 class UserDevice:
     id: uuid.UUID
     user_id: uuid.UUID
@@ -293,6 +331,24 @@ class UserPhoto:
     photo_id: uuid.UUID
     visibility: str
     created_at: datetime.datetime
+
+
+@dataclasses.dataclass()
+class UserPhotoFavorite:
+    user_id: uuid.UUID
+    photo_id: uuid.UUID
+    created_at: datetime.datetime
+
+
+@dataclasses.dataclass()
+class UserPreference:
+    user_id: uuid.UUID
+    auto_approve_group_photos: bool
+    notify_all: bool
+    notify_new_pictures: bool
+    notify_fully_approved: bool
+    notify_needs_approval: bool
+    updated_at: datetime.datetime
 
 
 @dataclasses.dataclass()
