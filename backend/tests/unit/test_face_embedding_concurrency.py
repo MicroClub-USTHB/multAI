@@ -4,6 +4,7 @@ import asyncio
 import threading
 import time
 from io import BytesIO
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -22,7 +23,8 @@ class _SlowModel:
         self.max_active = max(self.max_active, self.active)
         time.sleep(0.05)
         self.active -= 1
-        return []
+        # A face with no embedding: keeps the upstream second look out of this test.
+        return [SimpleNamespace(bbox=(0.0, 0.0, 1.0, 1.0), embedding=None)]
 
 
 class _CountingFaceEmbedding:
@@ -50,7 +52,7 @@ class _GateModel:
         self.entered.set()
         self.release.wait(5)
         self.active -= 1
-        return []
+        return [SimpleNamespace(bbox=(0.0, 0.0, 1.0, 1.0), embedding=None)]
 
 
 class _GateFaceEmbedding:
