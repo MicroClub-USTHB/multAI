@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/design/components.dart';
 import '../../../../core/design/mascot.dart';
 import '../../../../core/design/tokens.dart';
+import '../../../../l10n/app_localizations.dart';
 
 // ── Validators (the backend's password rules) ───────────────────────────────
 
@@ -159,8 +160,14 @@ class PasswordStrength extends StatelessWidget {
   Widget build(BuildContext context) {
     if (value.isEmpty) return const SizedBox.shrink();
     final m = context.m;
+    final l10n = AppLocalizations.of(context);
     final score = passwordStrength(value);
-    final levels = [('Weak', m.destructive), ('Fair', const Color(0xFFF59E0B)), ('Good', m.accentForeground), ('Strong', m.success)];
+    final levels = [
+      (l10n?.strengthWeak ?? 'Weak', m.destructive),
+      (l10n?.strengthFair ?? 'Fair', m.warning),
+      (l10n?.strengthGood ?? 'Good', m.accentForeground),
+      (l10n?.strengthStrong ?? 'Strong', m.success),
+    ];
     final (label, color) = levels[(score - 1).clamp(0, 3)];
     final filled = score.clamp(1, 4);
     return Padding(
@@ -258,23 +265,24 @@ class _OtpStepState extends State<OtpStep> with SingleTickerProviderStateMixin {
 
   Future<void> _confirmResend() async {
     final m = context.m;
+    final l10n = AppLocalizations.of(context);
     final go = await showMDialog<bool>(
       context,
       icon: LucideIcons.send,
-      title: 'Resend code?',
+      title: l10n?.resendCodeQuestion ?? 'Resend code?',
       body: Text.rich(
         TextSpan(
           children: [
-            const TextSpan(text: 'We’ll send a new 6-digit verification code to '),
+            TextSpan(text: l10n?.resendCodeModalPrefix ?? 'We’ll send a new 6-digit verification code to '),
             TextSpan(text: maskEmail(widget.email), style: TextStyle(color: m.foreground, fontWeight: FontWeight.w500)),
-            const TextSpan(text: '.\nYour previous code may no longer work.'),
+            TextSpan(text: l10n?.resendCodeModalSuffix ?? '.\nYour previous code may no longer work.'),
           ],
         ),
         style: MText.sm.copyWith(color: m.mutedForeground),
       ),
       actions: (ctx) => [
-        MButton(label: 'Cancel', variant: MButtonVariant.secondary, size: MButtonSize.md, onPressed: () => Navigator.pop(ctx, false)),
-        MButton(label: 'Resend', size: MButtonSize.md, onPressed: () => Navigator.pop(ctx, true)),
+        MButton(label: l10n?.cancel ?? 'Cancel', variant: MButtonVariant.secondary, size: MButtonSize.md, onPressed: () => Navigator.pop(ctx, false)),
+        MButton(label: l10n?.resendAction ?? 'Resend', size: MButtonSize.md, onPressed: () => Navigator.pop(ctx, true)),
       ],
     );
     if (go != true || !mounted) return;
@@ -287,9 +295,9 @@ class _OtpStepState extends State<OtpStep> with SingleTickerProviderStateMixin {
         context,
         icon: LucideIcons.circleCheck,
         tone: MDialogTone.success,
-        title: 'Code sent',
-        description: 'A new verification code has been sent to your email address.',
-        actions: (ctx) => [MButton(label: 'Continue', size: MButtonSize.md, onPressed: () => Navigator.pop(ctx))],
+        title: l10n?.codeSentTitle ?? 'Code sent',
+        description: l10n?.codeSentBody ?? 'A new verification code has been sent to your email address.',
+        actions: (ctx) => [MButton(label: l10n?.continueAction ?? 'Continue', size: MButtonSize.md, onPressed: () => Navigator.pop(ctx))],
       );
     } catch (_) {
       if (!mounted) return;
@@ -297,11 +305,11 @@ class _OtpStepState extends State<OtpStep> with SingleTickerProviderStateMixin {
         context,
         icon: LucideIcons.circleAlert,
         tone: MDialogTone.destructive,
-        title: 'Couldn’t send code',
-        description: 'We couldn’t send a new verification code to your email address. Please try again.',
+        title: l10n?.couldntSendCodeTitle ?? 'Couldn’t send code',
+        description: l10n?.couldntSendCodeBody ?? 'We couldn’t send a new verification code to your email address. Please try again.',
         actions: (ctx) => [
-          MButton(label: 'Cancel', variant: MButtonVariant.secondary, size: MButtonSize.md, onPressed: () => Navigator.pop(ctx, false)),
-          MButton(label: 'Try again', size: MButtonSize.md, onPressed: () => Navigator.pop(ctx, true)),
+          MButton(label: l10n?.cancel ?? 'Cancel', variant: MButtonVariant.secondary, size: MButtonSize.md, onPressed: () => Navigator.pop(ctx, false)),
+          MButton(label: l10n?.tryAgain ?? 'Try again', size: MButtonSize.md, onPressed: () => Navigator.pop(ctx, true)),
         ],
       );
       if (retry == true) _confirmResend();
@@ -311,14 +319,23 @@ class _OtpStepState extends State<OtpStep> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final m = context.m;
+    final l10n = AppLocalizations.of(context);
     final hasError = widget.error != null;
+    final resolvedTitle = widget.title == 'Verify your email'
+        ? (l10n?.verifyYourEmail ?? widget.title)
+        : widget.title == 'Check your email'
+        ? (l10n?.checkYourEmail ?? widget.title)
+        : widget.title;
+    final resolvedBackLabel = widget.backLabel == 'Change email'
+        ? (l10n?.changeEmail ?? widget.backLabel)
+        : widget.backLabel;
     return AuthScaffold(
-      title: widget.title,
+      title: resolvedTitle,
       mood: hasError ? MascotMood.sad : MascotMood.down,
       subtitleSpan: TextSpan(
         style: MText.jakarta(16, 24, FontWeight.w500),
         children: [
-          const TextSpan(text: 'Please enter the 6 digit code we sent to '),
+          TextSpan(text: l10n?.otpSentSubtitle ?? 'Please enter the 6 digit code we sent to '),
           TextSpan(text: widget.email, style: TextStyle(color: m.foreground)),
         ],
       ),
@@ -349,12 +366,14 @@ class _OtpStepState extends State<OtpStep> with SingleTickerProviderStateMixin {
             child: MOtpField(controller: _otp, error: hasError, onCompleted: widget.loading ? null : widget.onVerify),
           ),
           const SizedBox(height: 15),
-          Text('Didn’t receive anything ?', textAlign: TextAlign.center, style: MText.jakarta(14, 30, FontWeight.w500).copyWith(color: m.mutedForeground)),
+          Text(l10n?.didntReceiveAnything ?? 'Didn’t receive anything ?', textAlign: TextAlign.center, style: MText.jakarta(14, 30, FontWeight.w500).copyWith(color: m.mutedForeground)),
           Center(
             child: GestureDetector(
               onTap: _countdown > 0 ? null : _confirmResend,
               child: Text(
-                _countdown > 0 ? 'Resend code in ${_countdown}s' : 'Resend code',
+                _countdown > 0
+                    ? (l10n?.resendCodeInSeconds(_countdown) ?? 'Resend code in ${_countdown}s')
+                    : (l10n?.resendCode ?? 'Resend code'),
                 style: MText.jakarta(14, 30, FontWeight.w700).copyWith(
                   color: m.accentForeground.withValues(alpha: _countdown > 0 ? .6 : 1),
                   decoration: _countdown > 0 ? null : TextDecoration.underline,
@@ -365,12 +384,12 @@ class _OtpStepState extends State<OtpStep> with SingleTickerProviderStateMixin {
           ),
           const SizedBox(height: 24),
           MButton(
-            label: hasError ? 'Try again' : 'Verify',
+            label: hasError ? (l10n?.tryAgain ?? 'Try again') : (l10n?.verify ?? 'Verify'),
             loading: widget.loading,
             onPressed: _otp.text.length == 6 ? () => widget.onVerify(_otp.text) : null,
           ),
           const SizedBox(height: 10),
-          MButton(label: widget.backLabel, variant: MButtonVariant.secondary, onPressed: widget.onBack),
+          MButton(label: resolvedBackLabel, variant: MButtonVariant.secondary, onPressed: widget.onBack),
         ],
       ),
     );

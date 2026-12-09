@@ -1,7 +1,32 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:multai_mobile/core/design/theme.dart';
+
+/// Golden comparator with cross-platform (macOS vs Linux CI) font anti-aliasing
+/// and JPEG decoder tolerance while still catching real layout or colour regressions.
+class TolerantGoldenFileComparator extends LocalFileComparator {
+  TolerantGoldenFileComparator(super.testFile, {this.threshold = 0.06});
+
+  final double threshold;
+
+  @override
+  Future<bool> compare(Uint8List imageBytes, Uri golden) async {
+    final result = await GoldenFileComparator.compareLists(
+      imageBytes,
+      await getGoldenBytes(golden),
+    );
+    if (!result.passed && result.diffPercent <= threshold) {
+      return true;
+    }
+    if (!result.passed) {
+      final error = await generateFailureOutput(result, golden, basedir);
+      throw FlutterError(error);
+    }
+    return result.passed;
+  }
+}
 
 /// Renders a screen like the Figma frames (430 × 932, 1×) with the real fonts,
 /// so the PNG can be put next to the Figma export.

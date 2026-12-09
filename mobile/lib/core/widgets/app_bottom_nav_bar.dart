@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../constants/nav_items.dart';
 import '../design/tokens.dart';
+import '../router/app_routes.dart';
 
 /// Figma "nav bar": a floating bar with a 16 px radius. The active tab is a
 /// primary pill with its label; the others are icons. The pill grows and the
@@ -14,6 +16,18 @@ class AppBottomNavBar extends StatelessWidget {
 
   /// Height the page should leave free under its content.
   static const double reserved = 96;
+
+  String _localizedLabel(BuildContext context, NavItemData item) {
+    final l10n = AppLocalizations.of(context);
+    if (l10n == null) return item.label;
+    return switch (item.route) {
+      AppRoutes.home => l10n.navHome,
+      AppRoutes.events => l10n.navEvents,
+      AppRoutes.gallery => l10n.navGallery,
+      AppRoutes.account => l10n.navProfile,
+      _ => item.label,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +51,16 @@ class AppBottomNavBar extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               for (var i = 0; i < navItems.length; i++)
-                _Tab(item: navItems[i], active: i == currentIndex, onTap: () => onTap(i)),
+                Flexible(
+                  flex: i == currentIndex ? 1 : 0,
+                  fit: FlexFit.loose,
+                  child: _Tab(
+                    item: navItems[i],
+                    label: _localizedLabel(context, navItems[i]),
+                    active: i == currentIndex,
+                    onTap: () => onTap(i),
+                  ),
+                ),
             ],
           ),
         ),
@@ -47,9 +70,10 @@ class AppBottomNavBar extends StatelessWidget {
 }
 
 class _Tab extends StatefulWidget {
-  const _Tab({required this.item, required this.active, required this.onTap});
+  const _Tab({required this.item, required this.label, required this.active, required this.onTap});
 
   final NavItemData item;
+  final String label;
   final bool active;
   final VoidCallback onTap;
 
@@ -70,7 +94,7 @@ class _TabState extends State<_Tab> {
     return Semantics(
       button: true,
       selected: active,
-      label: widget.item.label,
+      label: widget.label,
       excludeSemantics: true,
       child: GestureDetector(
         onTapDown: (_) => setState(() => _down = true),
@@ -88,7 +112,7 @@ class _TabState extends State<_Tab> {
             decoration: BoxDecoration(
               color: active ? m.primary : Colors.transparent,
               borderRadius: BorderRadius.circular(MRadius.xl),
-              boxShadow: active ? const [BoxShadow(color: Color(0x40000000), offset: Offset(0, 3), blurRadius: 2)] : null,
+              boxShadow: active ? MShadows.tabPill : null,
             ),
             foregroundDecoration: active
                 ? BoxDecoration(
@@ -107,16 +131,18 @@ class _TabState extends State<_Tab> {
                   duration: duration,
                   builder: (context, c, _) => Icon(widget.item.icon, size: 24, color: c),
                 ),
-                AnimatedSize(
-                  duration: duration,
-                  curve: curve,
-                  child: active
-                      ? Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: Text(widget.item.label, style: MText.smMedium.copyWith(color: fg)),
-                        )
-                      : const SizedBox.shrink(),
-                ),
+                if (active)
+                  Flexible(
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 8),
+                      child: Text(
+                        widget.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: MText.smMedium.copyWith(color: fg),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),

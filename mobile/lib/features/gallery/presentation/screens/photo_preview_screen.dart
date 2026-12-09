@@ -193,7 +193,7 @@ class _Bar extends StatelessWidget {
         gradient: LinearGradient(
           begin: top ? Alignment.topCenter : Alignment.bottomCenter,
           end: top ? Alignment.bottomCenter : Alignment.topCenter,
-          colors: const [Color(0x99000000), Color(0x00000000)],
+          colors: const [MColors.photoBarScrim, MColors.photoBarScrimClear],
         ),
       ),
       child: SafeArea(
@@ -233,7 +233,7 @@ class _BarButton extends StatelessWidget {
                   icon,
                   key: ValueKey(active),
                   size: 22,
-                  color: active ? const Color(0xFFFF4D6D) : Colors.white,
+                  color: active ? context.m.favoriteHeart : Colors.white,
                 ),
               ),
               const SizedBox(height: 4),

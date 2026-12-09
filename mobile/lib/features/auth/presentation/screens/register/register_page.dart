@@ -7,6 +7,7 @@ import '../../../../../core/design/components.dart';
 import '../../../../../core/design/mascot.dart';
 import '../../../../../core/router/app_routes.dart';
 import '../../../../../di/injection_container.dart';
+import '../../../../../l10n/app_localizations.dart';
 import '../../../../account/presentation/bloc/account_bloc.dart';
 import '../../../../events/presentation/bloc/events_bloc.dart';
 import '../../../../gallery/presentation/bloc/gallery_bloc.dart';
@@ -197,9 +198,10 @@ class RegisterView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return AuthScaffold(
-      title: 'Join the album',
-      subtitle: 'Your memories are just a click away',
+      title: l10n?.joinTheAlbum ?? 'Join the album',
+      subtitle: l10n?.authSubtitle ?? 'Your memories are just a click away',
       mood: mood,
       gap: 40,
       child: AutofillGroup(
@@ -207,8 +209,8 @@ class RegisterView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             MInput(
-              label: 'Full Name',
-              hint: 'Your name',
+              label: l10n?.fullNameLabel ?? 'Full Name',
+              hint: l10n?.yourName ?? 'Your name',
               icon: LucideIcons.userRound,
               controller: name,
               focusNode: focus['name'],
@@ -219,8 +221,8 @@ class RegisterView extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             MInput(
-              label: 'Email',
-              hint: 'you@example.com',
+              label: l10n?.emailLabel ?? 'Email',
+              hint: l10n?.emailHint ?? 'you@example.com',
               icon: LucideIcons.mail,
               controller: email,
               focusNode: focus['email'],
@@ -231,8 +233,8 @@ class RegisterView extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             MInput(
-              label: 'Password',
-              hint: 'enter your password',
+              label: l10n?.passwordLabel ?? 'Password',
+              hint: l10n?.passwordHint ?? 'enter your password',
               controller: password,
               focusNode: focus['password'],
               error: errors['password'],
@@ -243,8 +245,8 @@ class RegisterView extends StatelessWidget {
             PasswordStrength(value: password.text),
             const SizedBox(height: 16),
             MInput(
-              label: 'Confirm password',
-              hint: 're-enter the same password',
+              label: l10n?.confirmPasswordLabel ?? 'Confirm password',
+              hint: l10n?.confirmPasswordHint ?? 're-enter the same password',
               controller: confirm,
               focusNode: focus['confirm'],
               error: errors['confirm'],
@@ -254,9 +256,13 @@ class RegisterView extends StatelessWidget {
               autofillHints: const [AutofillHints.newPassword],
             ),
             const SizedBox(height: 24),
-            MButton(label: 'Sign up', loading: loading, onPressed: onSubmit),
+            MButton(label: l10n?.signUpAction ?? 'Sign up', loading: loading, onPressed: onSubmit),
             const SizedBox(height: 4),
-            AuthFooterLink(text: 'Already have an account?', link: 'Log in', onTap: onLogin),
+            AuthFooterLink(
+              text: (l10n?.alreadyHaveAccount ?? 'Already have an account?').trimRight(),
+              link: l10n?.logIn ?? 'Log in',
+              onTap: onLogin,
+            ),
           ],
         ),
       ),

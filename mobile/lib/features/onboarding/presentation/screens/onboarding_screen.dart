@@ -106,7 +106,7 @@ class _OnboardingViewState extends State<OnboardingView> {
                 SizedBox(height: height * .06),
                 DecoratedBox(
                   decoration: const BoxDecoration(
-                    boxShadow: [BoxShadow(color: Color(0x73000350), blurRadius: 40, offset: Offset(0, 30))],
+                    boxShadow: MShadows.onboardingMascot,
                     shape: BoxShape.circle,
                   ),
                   child: Mascot(height: (height * .22).clamp(100, 176), mood: [MascotMood.idle, MascotMood.down, MascotMood.up][_page]),

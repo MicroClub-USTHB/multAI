@@ -11,6 +11,7 @@ import 'package:multai_mobile/features/account/presentation/bloc/account_bloc.da
 import 'package:multai_mobile/features/events/presentation/bloc/events_bloc.dart';
 import 'package:multai_mobile/features/gallery/presentation/bloc/gallery_bloc.dart';
 import 'package:multai_mobile/features/notifications/presentation/bloc/notifications_bloc.dart';
+import 'package:multai_mobile/l10n/app_localizations.dart';
 
 import '../../../../../core/extensions/context_extensions.dart';
 import '../../../../../core/extensions/snackbar_extensions.dart';
@@ -144,6 +145,7 @@ class LoginView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Scaffold(
       backgroundColor: context.m.background,
       body: SafeArea(
@@ -160,13 +162,13 @@ class LoginView extends StatelessWidget {
                   children: [
                     Center(child: Mascot(mood: mood)),
                     const SizedBox(height: 68),
-                    Text('Welcome Back', textAlign: TextAlign.center, style: MText.hSmSemibold.copyWith(color: context.m.primary)),
+                    Text(l10n?.welcomeBack ?? 'Welcome Back', textAlign: TextAlign.center, style: MText.hSmSemibold.copyWith(color: context.m.primary)),
                     const SizedBox(height: 8),
-                    Text('Your memories are just a click away', textAlign: TextAlign.center, style: MText.mdMedium),
+                    Text(l10n?.authSubtitle ?? 'Your memories are just a click away', textAlign: TextAlign.center, style: MText.mdMedium),
                     const SizedBox(height: 32),
                     MInput(
-                      label: 'Email',
-                      hint: 'you@example.com',
+                      label: l10n?.emailLabel ?? 'Email',
+                      hint: l10n?.emailHint ?? 'you@example.com',
                       icon: LucideIcons.mail,
                       controller: email,
                       focusNode: emailFocus,
@@ -177,8 +179,8 @@ class LoginView extends StatelessWidget {
                     ),
                     const SizedBox(height: 16),
                     MInput(
-                      label: 'Password',
-                      hint: 'enter your password',
+                      label: l10n?.passwordLabel ?? 'Password',
+                      hint: l10n?.passwordHint ?? 'enter your password',
                       controller: password,
                       focusNode: passwordFocus,
                       error: passwordError,
@@ -188,23 +190,23 @@ class LoginView extends StatelessWidget {
                       autofillHints: const [AutofillHints.password],
                     ),
                     Align(
-                      alignment: Alignment.centerRight,
+                      alignment: AlignmentDirectional.centerEnd,
                       child: TextButton(
                         onPressed: onForgotPassword,
                         style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 8), minimumSize: Size.zero),
-                        child: Text('Forgot password?', style: MText.smMedium.copyWith(color: context.m.accentForeground)),
+                        child: Text(l10n?.forgotPasswordLink ?? 'Forgot password?', style: MText.smMedium.copyWith(color: context.m.accentForeground)),
                       ),
                     ),
                     const SizedBox(height: 4),
-                    MButton(label: 'Log in', loading: loading, onPressed: onSubmit),
+                    MButton(label: l10n?.logIn ?? 'Log in', loading: loading, onPressed: onSubmit),
                     const SizedBox(height: 4),
                     Text.rich(
                       TextSpan(
                         style: MText.jakarta(14, 38, FontWeight.w500).copyWith(color: context.m.mutedForeground),
                         children: [
-                          const TextSpan(text: 'Don’t have an account? '),
+                          TextSpan(text: l10n?.dontHaveAccount ?? 'Don’t have an account? '),
                           TextSpan(
-                            text: 'Sign Up',
+                            text: l10n?.signUp ?? 'Sign Up',
                             style: TextStyle(color: context.m.accentForeground),
                             recognizer: TapGestureRecognizer()..onTap = onSignUp,
                           ),
