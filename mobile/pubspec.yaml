@@ -34,6 +34,7 @@ dependencies:
   curved_navigation_bar: ^1.0.6
   font_awesome_flutter: ^11.0.0
   cupertino_icons: ^1.0.8
+  flutter_svg: ^2.0.17
 
   http_parser: ^4.1.2
   path: ^1.9.1
@@ -79,8 +80,10 @@ flutter:
 
   assets:
     - assets/images/
+    - assets/images/mascot/
     - assets/images/onboarding/
     - assets/icons/
+    - assets/icons/figma/
     - assets/google_fonts/
     # NOTE: .env is included for development only.
     # Production builds MUST use --dart-define or CI/CD injection for secrets.
