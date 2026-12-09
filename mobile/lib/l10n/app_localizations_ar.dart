@@ -290,4 +290,31 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get photoUpdateFailed => 'تعذر تحديث صورتك. حاول مرة أخرى.';
+
+  @override
+  String get welcomeBack => 'مرحبًا بعودتك';
+
+  @override
+  String get authSubtitle => 'ذكرياتك على بُعد نقرة واحدة';
+
+  @override
+  String get emailLabel => 'البريد الإلكتروني';
+
+  @override
+  String get emailHint => 'name@example.com';
+
+  @override
+  String get passwordLabel => 'كلمة المرور';
+
+  @override
+  String get passwordHint => 'أدخل كلمة المرور';
+
+  @override
+  String get logIn => 'تسجيل الدخول';
+
+  @override
+  String get dontHaveAccount => 'ليس لديك حساب؟ ';
+
+  @override
+  String get signUp => 'إنشاء حساب';
 }

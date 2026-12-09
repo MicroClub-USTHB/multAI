@@ -101,5 +101,14 @@
   "organizePhotosIntoAlbums": "Organiser les photos en albums",
   "mcMember": "membre mc",
   "changeProfilePhoto": "Changer la photo de profil",
-  "photoUpdateFailed": "Impossible de mettre à jour votre photo. Réessayez."
+  "photoUpdateFailed": "Impossible de mettre à jour votre photo. Réessayez.",
+  "welcomeBack": "Bon retour",
+  "authSubtitle": "Vos souvenirs ne sont qu'à un clic",
+  "emailLabel": "E-mail",
+  "emailHint": "nom@exemple.com",
+  "passwordLabel": "Mot de passe",
+  "passwordHint": "entrez votre mot de passe",
+  "logIn": "Se connecter",
+  "dontHaveAccount": "Vous n'avez pas de compte ? ",
+  "signUp": "S'inscrire"
 }

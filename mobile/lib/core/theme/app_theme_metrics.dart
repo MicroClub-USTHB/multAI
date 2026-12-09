@@ -17,6 +17,7 @@ abstract class AppThemeMetrics {
   // Spacing. 4pt Tailwind scale used across Figma (gap-2..gap-6, p-1..p-6).
   static const double spacing2xs = 2.0;
   static const double spacingXs = 4.0;
+  static const double spacingXsSm = 6.0;
   static const double spacingSm = 8.0;
   static const double spacingSmMd = 12.0;
   static const double spacingMd = 16.0;
@@ -146,6 +147,7 @@ abstract class AppThemeMetrics {
   static const Curve curveEmphasized = Curves.easeOutCubic;
 
   // Card and layout measurements.
+  static const double authFormMaxWidth = 375.0;
   static const double activeCardAspectWidth = 358.0;
   static const double activeCardBreakpoint = 350.0;
   static const double statusDotSize = 10.0;

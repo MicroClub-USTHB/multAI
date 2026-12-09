@@ -294,4 +294,31 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get photoUpdateFailed =>
       'Impossible de mettre à jour votre photo. Réessayez.';
+
+  @override
+  String get welcomeBack => 'Bon retour';
+
+  @override
+  String get authSubtitle => 'Vos souvenirs ne sont qu\'à un clic';
+
+  @override
+  String get emailLabel => 'E-mail';
+
+  @override
+  String get emailHint => 'nom@exemple.com';
+
+  @override
+  String get passwordLabel => 'Mot de passe';
+
+  @override
+  String get passwordHint => 'entrez votre mot de passe';
+
+  @override
+  String get logIn => 'Se connecter';
+
+  @override
+  String get dontHaveAccount => 'Vous n\'avez pas de compte ? ';
+
+  @override
+  String get signUp => 'S\'inscrire';
 }

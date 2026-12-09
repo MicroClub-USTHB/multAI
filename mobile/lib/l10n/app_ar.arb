@@ -101,5 +101,14 @@
   "organizePhotosIntoAlbums": "تنظيم الصور في ألبومات",
   "mcMember": "عضو mc",
   "changeProfilePhoto": "تغيير صورة الملف الشخصي",
-  "photoUpdateFailed": "تعذر تحديث صورتك. حاول مرة أخرى."
+  "photoUpdateFailed": "تعذر تحديث صورتك. حاول مرة أخرى.",
+  "welcomeBack": "مرحبًا بعودتك",
+  "authSubtitle": "ذكرياتك على بُعد نقرة واحدة",
+  "emailLabel": "البريد الإلكتروني",
+  "emailHint": "name@example.com",
+  "passwordLabel": "كلمة المرور",
+  "passwordHint": "أدخل كلمة المرور",
+  "logIn": "تسجيل الدخول",
+  "dontHaveAccount": "ليس لديك حساب؟ ",
+  "signUp": "إنشاء حساب"
 }

@@ -96,5 +96,14 @@
   "organizePhotosIntoAlbums": "Organize photos into albums",
   "mcMember": "mc-member",
   "changeProfilePhoto": "Change profile photo",
-  "photoUpdateFailed": "Couldn't update your photo. Please try again."
+  "photoUpdateFailed": "Couldn't update your photo. Please try again.",
+  "welcomeBack": "Welcome Back",
+  "authSubtitle": "Your memories are just a click away",
+  "emailLabel": "Email",
+  "emailHint": "name@example.com",
+  "passwordLabel": "Password",
+  "passwordHint": "enter your password",
+  "logIn": "Log in",
+  "dontHaveAccount": "Don't have an account? ",
+  "signUp": "Sign Up"
 }

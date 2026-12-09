@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
-import '../../../../../../core/extensions/context_extensions.dart';
+
+import '../../../../../../core/theme/app_palette.dart';
+import '../../../../../../core/theme/app_theme_metrics.dart';
+import '../../../../../../core/theme/app_theme_text_styles.dart';
+import '../../../../../../l10n/app_localizations.dart';
 
 class SignInButton extends StatelessWidget {
   final bool isLoading;
@@ -13,42 +17,35 @@ class SignInButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = context.theme.colorScheme;
-    final tt = context.textTheme;
+    final colors = context.colors;
+    final l10n = AppLocalizations.of(context);
 
-    return SizedBox(
-      height: 52,
-      width: double.infinity,
-      child: ElevatedButton(
-        onPressed: isLoading ? null : onPressed,
-        child: isLoading
-            ? SizedBox(
-                height: 20,
-                width: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: cs.onPrimary,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppThemeMetrics.radiusMd),
+        boxShadow: isLoading ? const [] : AppThemeMetrics.shadowXs,
+      ),
+      child: SizedBox(
+        height: AppThemeMetrics.buttonHeight,
+        width: double.infinity,
+        child: ElevatedButton(
+          onPressed: isLoading ? null : onPressed,
+          child: isLoading
+              ? SizedBox(
+                  height: AppThemeMetrics.iconSm,
+                  width: AppThemeMetrics.iconSm,
+                  child: CircularProgressIndicator(
+                    strokeWidth: AppThemeMetrics.borderFocus,
+                    color: colors.onPrimary,
+                  ),
+                )
+              : Text(
+                  l10n?.logIn ?? 'Log in',
+                  style: AppThemeTextStyles.paragraphMdMedium(
+                    color: colors.onPrimary,
+                  ),
                 ),
-              )
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Sign In',
-                    style: tt.titleMedium?.copyWith(
-                      color: cs.onPrimary,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.3,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(
-                    Icons.arrow_forward_rounded,
-                    color: cs.onPrimary,
-                    size: 18,
-                  ),
-                ],
-              ),
+        ),
       ),
     );
   }

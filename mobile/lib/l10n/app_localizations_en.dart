@@ -290,4 +290,31 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get photoUpdateFailed =>
       'Couldn\'t update your photo. Please try again.';
+
+  @override
+  String get welcomeBack => 'Welcome Back';
+
+  @override
+  String get authSubtitle => 'Your memories are just a click away';
+
+  @override
+  String get emailLabel => 'Email';
+
+  @override
+  String get emailHint => 'name@example.com';
+
+  @override
+  String get passwordLabel => 'Password';
+
+  @override
+  String get passwordHint => 'enter your password';
+
+  @override
+  String get logIn => 'Log in';
+
+  @override
+  String get dontHaveAccount => 'Don\'t have an account? ';
+
+  @override
+  String get signUp => 'Sign Up';
 }
