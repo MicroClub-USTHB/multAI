@@ -147,5 +147,18 @@
   "codeSentBody": "تم إرسال رمز تحقق جديد إلى عنوان بريدك الإلكتروني.",
   "continueAction": "متابعة",
   "couldntSendCodeTitle": "تعذّر إرسال الرمز",
-  "couldntSendCodeBody": "لم نتمكن من إرسال رمز تحقق جديد إلى عنوان بريدك الإلكتروني. يُرجى المحاولة مرة أخرى."
+  "couldntSendCodeBody": "لم نتمكن من إرسال رمز تحقق جديد إلى عنوان بريدك الإلكتروني. يُرجى المحاولة مرة أخرى.",
+  "forgotPasswordTitle": "نسيت كلمة المرور",
+  "forgotPasswordSubtitle": "أدخل عنوان بريدك الإلكتروني لتلقي رمز إعادة تعيين كلمة المرور.",
+  "forgotPasswordEmailHelper": "سنرسل رمز تحقق مكوّنًا من 6 أرقام إلى هذا البريد الإلكتروني.",
+  "invalidEmailError": "يُرجى إدخال عنوان بريد إلكتروني صالح",
+  "sendCode": "إرسال الرمز",
+  "backToLogin": "العودة إلى تسجيل الدخول",
+  "createNewPasswordTitle": "إنشاء كلمة مرور جديدة",
+  "createNewPasswordSubtitle": "يجب أن تكون كلمة المرور الجديدة مختلفة عن كلمات المرور السابقة",
+  "newPasswordLabel": "كلمة المرور الجديدة",
+  "passwordLengthHint": "يجب أن تتكون كلمة المرور من 8 إلى 16 حرفًا.",
+  "confirmShortHint": "تأكيد",
+  "passwordsDontMatch": "كلمات المرور غير متطابقة",
+  "resetPassword": "إعادة تعيين كلمة المرور"
 }

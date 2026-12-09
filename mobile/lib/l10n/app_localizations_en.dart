@@ -414,4 +414,46 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get couldntSendCodeBody =>
       'We couldn\'t send a new verification code to your email address. Please try again.';
+
+  @override
+  String get forgotPasswordTitle => 'Forgot password';
+
+  @override
+  String get forgotPasswordSubtitle =>
+      'Enter your email address to receive a password reset code.';
+
+  @override
+  String get forgotPasswordEmailHelper =>
+      'We\'ll send a 6-digit verification code to this email.';
+
+  @override
+  String get invalidEmailError => 'Please enter a valid email address';
+
+  @override
+  String get sendCode => 'Send code';
+
+  @override
+  String get backToLogin => 'Back to login';
+
+  @override
+  String get createNewPasswordTitle => 'Create new password';
+
+  @override
+  String get createNewPasswordSubtitle =>
+      'Your new password must be different from previously used passwords';
+
+  @override
+  String get newPasswordLabel => 'New Password';
+
+  @override
+  String get passwordLengthHint => 'Password must have 8 to 16 characters.';
+
+  @override
+  String get confirmShortHint => 'confirm';
+
+  @override
+  String get passwordsDontMatch => 'Passwords don\'t match';
+
+  @override
+  String get resetPassword => 'Reset password';
 }

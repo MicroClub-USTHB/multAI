@@ -879,6 +879,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'We couldn\'t send a new verification code to your email address. Please try again.'**
   String get couldntSendCodeBody;
+
+  /// No description provided for @forgotPasswordTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Forgot password'**
+  String get forgotPasswordTitle;
+
+  /// No description provided for @forgotPasswordSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your email address to receive a password reset code.'**
+  String get forgotPasswordSubtitle;
+
+  /// No description provided for @forgotPasswordEmailHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'We\'ll send a 6-digit verification code to this email.'**
+  String get forgotPasswordEmailHelper;
+
+  /// No description provided for @invalidEmailError.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter a valid email address'**
+  String get invalidEmailError;
+
+  /// No description provided for @sendCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Send code'**
+  String get sendCode;
+
+  /// No description provided for @backToLogin.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to login'**
+  String get backToLogin;
+
+  /// No description provided for @createNewPasswordTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Create new password'**
+  String get createNewPasswordTitle;
+
+  /// No description provided for @createNewPasswordSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your new password must be different from previously used passwords'**
+  String get createNewPasswordSubtitle;
+
+  /// No description provided for @newPasswordLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'New Password'**
+  String get newPasswordLabel;
+
+  /// No description provided for @passwordLengthHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Password must have 8 to 16 characters.'**
+  String get passwordLengthHint;
+
+  /// No description provided for @confirmShortHint.
+  ///
+  /// In en, this message translates to:
+  /// **'confirm'**
+  String get confirmShortHint;
+
+  /// No description provided for @passwordsDontMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Passwords don\'t match'**
+  String get passwordsDontMatch;
+
+  /// No description provided for @resetPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset password'**
+  String get resetPassword;
 }
 
 class _AppLocalizationsDelegate

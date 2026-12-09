@@ -413,4 +413,47 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get couldntSendCodeBody =>
       'لم نتمكن من إرسال رمز تحقق جديد إلى عنوان بريدك الإلكتروني. يُرجى المحاولة مرة أخرى.';
+
+  @override
+  String get forgotPasswordTitle => 'نسيت كلمة المرور';
+
+  @override
+  String get forgotPasswordSubtitle =>
+      'أدخل عنوان بريدك الإلكتروني لتلقي رمز إعادة تعيين كلمة المرور.';
+
+  @override
+  String get forgotPasswordEmailHelper =>
+      'سنرسل رمز تحقق مكوّنًا من 6 أرقام إلى هذا البريد الإلكتروني.';
+
+  @override
+  String get invalidEmailError => 'يُرجى إدخال عنوان بريد إلكتروني صالح';
+
+  @override
+  String get sendCode => 'إرسال الرمز';
+
+  @override
+  String get backToLogin => 'العودة إلى تسجيل الدخول';
+
+  @override
+  String get createNewPasswordTitle => 'إنشاء كلمة مرور جديدة';
+
+  @override
+  String get createNewPasswordSubtitle =>
+      'يجب أن تكون كلمة المرور الجديدة مختلفة عن كلمات المرور السابقة';
+
+  @override
+  String get newPasswordLabel => 'كلمة المرور الجديدة';
+
+  @override
+  String get passwordLengthHint =>
+      'يجب أن تتكون كلمة المرور من 8 إلى 16 حرفًا.';
+
+  @override
+  String get confirmShortHint => 'تأكيد';
+
+  @override
+  String get passwordsDontMatch => 'كلمات المرور غير متطابقة';
+
+  @override
+  String get resetPassword => 'إعادة تعيين كلمة المرور';
 }

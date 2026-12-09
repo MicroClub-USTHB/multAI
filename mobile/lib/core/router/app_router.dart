@@ -5,6 +5,8 @@ import 'package:multai_mobile/features/splash/presentation/pages/splash_screen.d
 import '../../features/events/presentation/screens/event_grid_screen.dart';
 
 import '../../di/injection_container.dart' as di;
+import '../../features/auth/presentation/screens/forgot_password/create_new_password_screen.dart';
+import '../../features/auth/presentation/screens/forgot_password/forgot_password_screen.dart';
 import '../../features/auth/presentation/screens/login/login_page.dart';
 import '../../features/auth/presentation/screens/register/register_page.dart';
 import '../../features/face_enrollment/presentation/screens/face_enrollment_screen.dart';
@@ -43,6 +45,14 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: AppRoutes.register,
       builder: (context, state) => const RegisterPage(),
+    ),
+    GoRoute(
+      path: AppRoutes.forgotPassword,
+      builder: (context, state) => const ForgotPasswordScreen(),
+    ),
+    GoRoute(
+      path: AppRoutes.resetPassword,
+      builder: (context, state) => const CreateNewPasswordScreen(),
     ),
 
     // ── Face Enrollment ────────────────────────────────────────────────────────

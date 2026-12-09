@@ -418,4 +418,47 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get couldntSendCodeBody =>
       'Nous n\'avons pas pu envoyer de nouveau code de vérification à votre adresse e-mail. Veuillez réessayer.';
+
+  @override
+  String get forgotPasswordTitle => 'Mot de passe oublié';
+
+  @override
+  String get forgotPasswordSubtitle =>
+      'Entrez votre adresse e-mail pour recevoir un code de réinitialisation.';
+
+  @override
+  String get forgotPasswordEmailHelper =>
+      'Nous enverrons un code de vérification à 6 chiffres à cet e-mail.';
+
+  @override
+  String get invalidEmailError => 'Veuillez entrer une adresse e-mail valide';
+
+  @override
+  String get sendCode => 'Envoyer le code';
+
+  @override
+  String get backToLogin => 'Retour à la connexion';
+
+  @override
+  String get createNewPasswordTitle => 'Créer un nouveau mot de passe';
+
+  @override
+  String get createNewPasswordSubtitle =>
+      'Votre nouveau mot de passe doit être différent des précédents';
+
+  @override
+  String get newPasswordLabel => 'Nouveau mot de passe';
+
+  @override
+  String get passwordLengthHint =>
+      'Le mot de passe doit contenir entre 8 et 16 caractères.';
+
+  @override
+  String get confirmShortHint => 'confirmer';
+
+  @override
+  String get passwordsDontMatch => 'Les mots de passe ne correspondent pas';
+
+  @override
+  String get resetPassword => 'Réinitialiser le mot de passe';
 }

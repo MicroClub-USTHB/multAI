@@ -147,5 +147,18 @@
   "codeSentBody": "Un nouveau code de vérification a été envoyé à votre adresse e-mail.",
   "continueAction": "Continuer",
   "couldntSendCodeTitle": "Impossible d'envoyer le code",
-  "couldntSendCodeBody": "Nous n'avons pas pu envoyer de nouveau code de vérification à votre adresse e-mail. Veuillez réessayer."
+  "couldntSendCodeBody": "Nous n'avons pas pu envoyer de nouveau code de vérification à votre adresse e-mail. Veuillez réessayer.",
+  "forgotPasswordTitle": "Mot de passe oublié",
+  "forgotPasswordSubtitle": "Entrez votre adresse e-mail pour recevoir un code de réinitialisation.",
+  "forgotPasswordEmailHelper": "Nous enverrons un code de vérification à 6 chiffres à cet e-mail.",
+  "invalidEmailError": "Veuillez entrer une adresse e-mail valide",
+  "sendCode": "Envoyer le code",
+  "backToLogin": "Retour à la connexion",
+  "createNewPasswordTitle": "Créer un nouveau mot de passe",
+  "createNewPasswordSubtitle": "Votre nouveau mot de passe doit être différent des précédents",
+  "newPasswordLabel": "Nouveau mot de passe",
+  "passwordLengthHint": "Le mot de passe doit contenir entre 8 et 16 caractères.",
+  "confirmShortHint": "confirmer",
+  "passwordsDontMatch": "Les mots de passe ne correspondent pas",
+  "resetPassword": "Réinitialiser le mot de passe"
 }

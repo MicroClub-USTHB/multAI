@@ -6,6 +6,7 @@ import 'package:multai_mobile/core/theme/app_theme_text_styles.dart';
 import 'package:multai_mobile/l10n/app_localizations.dart';
 
 import '../../widgets/auth_primary_button.dart';
+import '../../widgets/auth_secondary_button.dart';
 import 'widgets/otp_code_input.dart';
 
 /// Email Verification (OTP) view matching the Figma `OTP Screens` section
@@ -149,99 +150,24 @@ class _OtpVerificationViewState extends State<OtpVerificationView> {
             const SizedBox(height: AppThemeMetrics.spacingLg),
 
             // Primary Verify / Try again button
-            if (widget.hasError)
-              AuthPrimaryButton(
-                label: l10n?.tryAgain ?? 'Try again',
-                isLoading: widget.isLoading,
-                onPressed: _handleTryAgain,
-              )
-            else if (isFilled || widget.isLoading)
-              AuthPrimaryButton(
-                label: l10n?.verify ?? 'Verify',
-                isLoading: widget.isLoading,
-                onPressed: widget.onVerify,
-              )
-            else
-              _DisabledOtpVerifyButton(label: l10n?.verify ?? 'Verify'),
+            AuthPrimaryButton(
+              label: widget.hasError
+                  ? (l10n?.tryAgain ?? 'Try again')
+                  : (l10n?.verify ?? 'Verify'),
+              isLoading: widget.isLoading,
+              enabled: widget.hasError || isFilled,
+              onPressed: widget.hasError ? _handleTryAgain : widget.onVerify,
+            ),
             const SizedBox(height: AppThemeMetrics.spacingSmMd),
 
             // Secondary Change email button
-            SizedBox(
-              height: AppThemeMetrics.buttonHeight,
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: widget.isLoading ? null : widget.onChangeEmail,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colors.secondary,
-                  foregroundColor: colors.secondaryForeground,
-                  disabledBackgroundColor: colors.secondary.withValues(
-                    alpha: AppThemeMetrics.opacityDisabled,
-                  ),
-                  disabledForegroundColor: colors.secondaryForeground
-                      .withValues(alpha: AppThemeMetrics.opacityMuted),
-                  elevation: AppThemeMetrics.elevationNone,
-                  minimumSize: const Size.fromHeight(
-                    AppThemeMetrics.buttonHeight,
-                  ),
-                  side: BorderSide(
-                    color: colors.border,
-                    width: AppThemeMetrics.borderThin,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(
-                      AppThemeMetrics.radiusMd,
-                    ),
-                  ),
-                ),
-                child: Text(
-                  l10n?.changeEmail ?? 'Change email',
-                  style: AppThemeTextStyles.paragraphMdMedium(
-                    color: colors.secondaryForeground,
-                  ),
-                ),
-              ),
+            AuthSecondaryButton(
+              label: l10n?.changeEmail ?? 'Change email',
+              onPressed: widget.isLoading ? null : widget.onChangeEmail,
             ),
           ],
         );
       },
-    );
-  }
-}
-
-class _DisabledOtpVerifyButton extends StatelessWidget {
-  final String label;
-
-  const _DisabledOtpVerifyButton({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-
-    return SizedBox(
-      height: AppThemeMetrics.buttonHeight,
-      width: double.infinity,
-      child: ElevatedButton(
-        onPressed: null,
-        style: ElevatedButton.styleFrom(
-          disabledBackgroundColor: colors.inputFill,
-          disabledForegroundColor: colors.mutedForeground,
-          elevation: AppThemeMetrics.elevationNone,
-          minimumSize: const Size.fromHeight(AppThemeMetrics.buttonHeight),
-          side: BorderSide(
-            color: colors.border,
-            width: AppThemeMetrics.borderThin,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppThemeMetrics.radiusMd),
-          ),
-        ),
-        child: Text(
-          label,
-          style: AppThemeTextStyles.paragraphMdMedium(
-            color: colors.mutedForeground,
-          ),
-        ),
-      ),
     );
   }
 }
