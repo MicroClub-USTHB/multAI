@@ -6,6 +6,7 @@ INSERT INTO photo_approvals (
 ) VALUES (
     $1, $2, $3
 )
+ON CONFLICT (photo_id, user_id) DO NOTHING
 RETURNING *;
 
 -- name: UpdatePhotoApprovalDecision :one

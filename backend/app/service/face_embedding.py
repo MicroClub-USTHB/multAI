@@ -1,20 +1,28 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterable, AsyncIterator
+import glob
+import os
+from collections.abc import AsyncIterable, AsyncIterator, Callable
 from dataclasses import dataclass
-from typing import List, Literal, Optional, Sequence, Tuple, TypedDict
+from typing import List, Literal, Optional, Sequence, Tuple, TypedDict, TypeVar
 
 import cv2  # type: ignore
 import numpy as np
+import onnxruntime  # type: ignore[import-untyped]
 from insightface.app import FaceAnalysis  # type: ignore[import-untyped]
+from insightface.model_zoo import model_zoo  # type: ignore[import-untyped]
+from insightface.utils import ensure_available  # type: ignore[import-untyped]
 from app.core.config import settings
+from app.core.cpu import available_cpus
 from app.core.exceptions import AppException
 from fastapi import HTTPException
 from app.service.face_second_look import second_look
 
 
 BBox = tuple[int, int, int, int]
+
+T = TypeVar("T")
 
 
 class FaceImagePayload(TypedDict):
@@ -48,9 +56,11 @@ class DetectedFace:
 
 # Only what matching needs: boxes and landmarks from detection, the embedding
 # from recognition. The model pack also ships 3D landmarks, 2D landmarks and
-# age/gender, which would otherwise run on every face for nothing (~150 MB of
-# weights, and the 3D landmarks alone cost half as much as recognition).
+# age/gender (~150 MB of weights): FaceAnalysis still opens all five files
+# before discarding the ignored ones, so we skip these filenames before creating
+# ONNX Runtime sessions.
 FACE_MODEL_MODULES = ("detection", "recognition")
+_IGNORED_PACK_MODELS = frozenset({"1k3d68.onnx", "2d106det.onnx", "genderage.onnx"})
 
 
 class UndecodableImage(HTTPException):
@@ -106,15 +116,54 @@ class FaceEmbedding:
         self.det_size = det_size
         self._initialized = False
 
+    @staticmethod
+    def _session_options() -> onnxruntime.SessionOptions:
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = available_cpus()
+        options.inter_op_num_threads = 1
+        options.execution_mode = onnxruntime.ExecutionMode.ORT_SEQUENTIAL
+        options.graph_optimization_level = (
+            onnxruntime.GraphOptimizationLevel.ORT_ENABLE_ALL
+        )
+        return options
+
     def load_model(self) -> None:
         if self.model is not None:
             return
 
-        self.model = FaceAnalysis(
-            name=self.model_name,
-            providers=list(self.providers),
-            allowed_modules=list(FACE_MODEL_MODULES),
-        )
+        # insightface's model_zoo.get_model() strips sess_options, and
+        # FaceAnalysis.__init__() opens all 5 .onnx files before deleting the
+        # unused ones. Route only the needed files through ModelRouter directly
+        # so SessionOptions reach ORT and the ~150 MB of unused weights stay unloaded.
+        onnxruntime.set_default_logger_severity(3)
+        model_dir = ensure_available("models", self.model_name, root="~/.insightface")
+        session_options = self._session_options()
+        providers = list(self.providers)
+        models: dict[str, object] = {}
+        for onnx_file in sorted(glob.glob(os.path.join(model_dir, "*.onnx"))):
+            if os.path.basename(onnx_file) in _IGNORED_PACK_MODELS:
+                continue
+            model = model_zoo.ModelRouter(onnx_file).get_model(
+                providers=providers,
+                sess_options=session_options,
+            )
+            if model is None:
+                continue
+            if model.taskname in FACE_MODEL_MODULES and model.taskname not in models:
+                models[model.taskname] = model
+            else:
+                del model
+        missing = {"detection", "recognition"} - models.keys()
+        if missing:
+            raise RuntimeError(
+                f"Model(s) {', '.join(sorted(missing))} not found in {model_dir}"
+            )
+
+        analysis = FaceAnalysis.__new__(FaceAnalysis)
+        analysis.model_dir = model_dir
+        analysis.models = models
+        analysis.det_model = models["detection"]
+        self.model = analysis
         print("[FaceEmbedding] model loaded!")
 
     def init_model(self) -> None:
@@ -170,12 +219,95 @@ class FaceEmbedding:
 
 
 class FaceEmbeddingService:
+    """Shared face model, loaded on first use.
+
+    The API process only needs it for enrolment, so holding ~600 MB of weights
+    from startup is waste. Inference is serialised too: one run already holds
+    most of the container's memory.
+    """
+
+    _ready: bool = False
+    _inference_slot: asyncio.Semaphore | None = None
     # An attribute so the evaluation harness can record what it returns.
     second_look = staticmethod(second_look)
+    _slot_loop: asyncio.AbstractEventLoop | None = None
 
     def __init__(self, face_embedding: FaceEmbedding | None = None) -> None:
         self.face_embedding = face_embedding or FaceEmbedding()
+        self._ready = False
+        self._inference_slot = None
+        self._slot_loop = None
+
+    def prepare(self) -> None:
+        if self._ready:
+            return
         self.face_embedding.prepare()
+        self._ready = True
+
+    def _slot(self) -> asyncio.Semaphore:
+        # A Semaphore binds to the loop it first waits on; recreate it if the
+        # service is reused from another loop (tests, the eval harness).
+        loop = asyncio.get_running_loop()
+        if self._inference_slot is None or self._slot_loop is not loop:
+            self._inference_slot = asyncio.Semaphore(1)
+            self._slot_loop = loop
+        return self._inference_slot
+
+    @staticmethod
+    async def _blocking(fn: Callable[..., T], *args: object) -> T:
+        # A thread cannot be cancelled. If the caller is cancelled, keep the
+        # inference slot until the thread actually ends: a second cancellation
+        # must not cancel the future we are waiting on.
+        loop = asyncio.get_running_loop()
+        future = loop.run_in_executor(None, fn, *args)
+        try:
+            return await asyncio.shield(future)
+        except asyncio.CancelledError:
+            while not future.done():
+                try:
+                    await asyncio.shield(future)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
+            if future.done() and not future.cancelled():
+                future.exception()  # mark retrieved; cancellation still wins
+            raise
+
+    async def _run_model(self, image: np.ndarray) -> list[FaceStub]:
+        async with self._slot():
+            if not self._ready:
+                # Loading the weights takes seconds; keep it off the loop.
+                await self._blocking(self.prepare)
+            model = self.face_embedding.model
+            if model is None:
+                raise RuntimeError("Model is not initialized")
+            return await self._blocking(model.get, image)  # type: ignore
+
+    async def _run_second_look(self, image: np.ndarray) -> list[FaceStub]:
+        async with self._slot():
+            if not self._ready:
+                await self._blocking(self.prepare)
+            model = self.face_embedding.model
+            if model is None:
+                raise RuntimeError("Model is not initialized")
+            return await self._blocking(self.second_look, model, image)
+
+    async def _run_payload(self, payload: FaceImagePayload) -> list[FaceStub]:
+        # Decode inside the slot for enrollment so concurrent callers do not
+        # keep decoded bitmaps in memory while waiting on inference.
+        async with self._slot():
+            if not self._ready:
+                await self._blocking(self.prepare)
+            model = self.face_embedding.model
+            if model is None:
+                raise RuntimeError("Model is not initialized")
+
+            def _decode_and_run() -> list[FaceStub]:
+                image = self._decode_image(payload)
+                return model.get(image)  # type: ignore
+
+            return await self._blocking(_decode_and_run)
 
     async def compute_average_embedding(
         self,
@@ -197,15 +329,7 @@ class FaceEmbeddingService:
 
         async for payload in payloads:
             has_payload = True
-            # Decoding a large image takes ~100 ms; keep it off the event loop.
-            image = await asyncio.to_thread(self._decode_image, payload)
-
-            if self.face_embedding.model is None:
-                raise RuntimeError("Model is not initialized")
-            faces: list[FaceStub] = await asyncio.to_thread(  # type: ignore
-                self.face_embedding.model.get,
-                image,  # type: ignore
-            )
+            faces = await self._run_payload(payload)
 
             if not faces:
                 raise AppException.bad_request(
@@ -245,14 +369,8 @@ class FaceEmbeddingService:
 
         for payload in payloads:
             try:
-                image = self._decode_image(payload)
-
-                if self.face_embedding.model is None:
-                    raise RuntimeError("Model is not initialized")
-                faces: list[FaceStub] = await asyncio.to_thread(  # type: ignore
-                    self.face_embedding.model.get,
-                    image,  # type: ignore
-                )
+                image = await asyncio.to_thread(self._decode_image, payload)
+                faces = await self._run_model(image)
 
                 results[payload["filename"]] = [
                     face.embedding.flatten().tolist()
@@ -270,22 +388,19 @@ class FaceEmbeddingService:
         self,
         payload: FaceImagePayload,
         look_again: bool = True,
+        *,
+        second_look_only: bool = False,
     ) -> list[DetectedFace]:
-        """look_again: also try the second look when no face is found."""
-        # Decode and inference both run off the event loop (inference already
-        # did; decoding used to block it for ~100 ms per large photo).
-        return await asyncio.to_thread(self._detect_faces_sync, payload, look_again)
-
-    def _detect_faces_sync(
-        self, payload: FaceImagePayload, look_again: bool
-    ) -> list[DetectedFace]:
-        image = self._decode_image(payload)
-
-        if self.face_embedding.model is None:
-            raise RuntimeError("Model is not initialized")
-        faces: list[FaceStub] = self.face_embedding.model.get(image)  # type: ignore
-        if not faces and look_again:
-            faces = self.second_look(self.face_embedding.model, image)
+        """look_again: also try the second look when no face is found.
+        second_look_only: skip the initial 640x640 pass (already ran on check 1)."""
+        # Decode and inference both run off the event loop.
+        image = await asyncio.to_thread(self._decode_image, payload)
+        if second_look_only:
+            faces = await self._run_second_look(image)
+        else:
+            faces = await self._run_model(image)
+            if not faces and look_again:
+                faces = await self._run_second_look(image)
 
         height, width = image.shape[:2]
         detected: list[DetectedFace] = []

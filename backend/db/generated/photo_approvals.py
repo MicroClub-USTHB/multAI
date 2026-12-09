@@ -19,6 +19,7 @@ INSERT INTO photo_approvals (
 ) VALUES (
     :p1, :p2, :p3
 )
+ON CONFLICT (photo_id, user_id) DO NOTHING
 RETURNING id, photo_id, user_id, decision, decided_at
 """
 

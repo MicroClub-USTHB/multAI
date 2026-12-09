@@ -1,3 +1,4 @@
+import asyncio
 import io
 import uuid
 from unittest.mock import AsyncMock, MagicMock
@@ -155,3 +156,21 @@ async def test_delete_removes_both_sizes_and_survives_errors() -> None:
         variant_key(photo_id, PhotoSize.THUMB),
         variant_key(photo_id, PhotoSize.MEDIUM),
     }
+
+
+@pytest.mark.asyncio
+async def test_store_waits_for_both_uploads_before_failing() -> None:
+    service, bucket = _service()
+    photo_id = uuid.uuid4()
+    finished: list[str] = []
+
+    async def put_bytes(**kwargs) -> None:  # type: ignore[no-untyped-def]
+        if kwargs["object_name"] == variant_key(photo_id, PhotoSize.THUMB):
+            raise ConnectionError("minio down")
+        await asyncio.sleep(0.01)
+        finished.append(kwargs["object_name"])
+
+    bucket.put_bytes.side_effect = put_bytes
+
+    assert await service.store(photo_id, _jpeg(2000, 1500)) is False
+    assert finished == [variant_key(photo_id, PhotoSize.MEDIUM)]

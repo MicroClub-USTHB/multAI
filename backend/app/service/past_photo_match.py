@@ -88,9 +88,12 @@ class PastPhotoMatchService:
                 )
                 own_photos += 1
             else:
-                await self._approvals.create_photo_approval(
+                approval = await self._approvals.create_photo_approval(
                     photo_id=face.photo_id, user_id=user_id, decision="pending"
                 )
+                if approval is None:
+                    # Another run already asked this member for this photo.
+                    continue
                 await self._photos.update_photo_status(
                     id=face.photo_id, status="pending"
                 )
