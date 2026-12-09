@@ -118,6 +118,7 @@ async def test_approve_all_decides_every_waiting_photo() -> None:
     svc = PhotoApprovalService(
         photo_approval_querier=approvals,  # type: ignore[arg-type]
         photo_querier=SimpleNamespace(),  # type: ignore[arg-type]
+        photo_face_querier=SimpleNamespace(),  # type: ignore[arg-type]
         storage_service=SimpleNamespace(),  # type: ignore[arg-type]
     )
     results = await svc.decide_many(user_id=uuid.uuid4(), decision="approved")

@@ -61,6 +61,15 @@ def photo_querier() -> AsyncMock:
 
 
 @pytest.fixture
+def photo_face_querier() -> AsyncMock:
+    from db.generated import photo_faces as face_queries
+
+    q = MagicMock(spec=face_queries.AsyncQuerier)
+    q.delete_photo_faces_by_photo_id = AsyncMock()
+    return q
+
+
+@pytest.fixture
 def storage_service() -> AsyncMock:
     from app.service.staged_upload_storage import StagedUploadStorageService
 
@@ -84,10 +93,12 @@ def _make_service(
     storage_service: AsyncMock,
     audit_service: AsyncMock | None = None,
     variant_service: AsyncMock | None = None,
+    photo_face_querier: AsyncMock | None = None,
 ) -> PhotoApprovalService:
     return PhotoApprovalService(
         photo_approval_querier=approval_querier,
         photo_querier=photo_querier,
+        photo_face_querier=photo_face_querier or AsyncMock(),
         storage_service=storage_service,
         audit_service=audit_service,
         variant_service=variant_service or AsyncMock(),
@@ -398,6 +409,71 @@ class TestRejectionRemovesApprovalsForAllUsers:
 # ===========================================================================
 # 2c. Generated SQL guards rejected photos from the approval list
 # ===========================================================================
+
+
+class TestRejectionDeletesFaceData:
+    @pytest.mark.asyncio
+    async def test_rejection_deletes_the_faces_found_on_the_photo(
+        self,
+        approval_querier: AsyncMock,
+        photo_querier: AsyncMock,
+        storage_service: AsyncMock,
+        photo_face_querier: AsyncMock,
+    ) -> None:
+        photo_id = uuid.uuid4()
+        approval_querier.update_photo_approval_decision.return_value = MagicMock()
+        approval_querier.get_photo_approvals_by_photo_id.return_value = (
+            _mock_async_iter([_make_approval("approved"), _make_approval("rejected")])
+        )
+
+        service = _make_service(
+            approval_querier,
+            photo_querier,
+            storage_service,
+            photo_face_querier=photo_face_querier,
+        )
+        await service.decide(
+            photo_id=photo_id, user_id=uuid.uuid4(), decision="rejected"
+        )
+
+        photo_face_querier.delete_photo_faces_by_photo_id.assert_awaited_once_with(
+            photo_id=photo_id
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("decisions", [["approved"], ["approved", "pending"]])
+    async def test_faces_are_kept_while_the_photo_is_not_rejected(
+        self,
+        approval_querier: AsyncMock,
+        photo_querier: AsyncMock,
+        storage_service: AsyncMock,
+        photo_face_querier: AsyncMock,
+        decisions: list[str],
+    ) -> None:
+        approval_querier.update_photo_approval_decision.return_value = MagicMock()
+        approval_querier.get_photo_approvals_by_photo_id.return_value = (
+            _mock_async_iter([_make_approval(d) for d in decisions])
+        )
+
+        service = _make_service(
+            approval_querier,
+            photo_querier,
+            storage_service,
+            photo_face_querier=photo_face_querier,
+        )
+        await service.decide(
+            photo_id=uuid.uuid4(), user_id=uuid.uuid4(), decision="approved"
+        )
+
+        photo_face_querier.delete_photo_faces_by_photo_id.assert_not_awaited()
+
+
+def test_delete_faces_sql_targets_photo_id() -> None:
+    from db.generated import photo_faces as face_queries
+
+    sql = face_queries.DELETE_PHOTO_FACES_BY_PHOTO_ID
+    assert "DELETE FROM photo_faces" in sql
+    assert "photo_id = :p1" in sql
 
 
 def test_list_approvals_sql_excludes_rejected_photos() -> None:

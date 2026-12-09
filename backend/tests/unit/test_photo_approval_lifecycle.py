@@ -158,6 +158,7 @@ async def test_expire_stale_marks_photos_approved(
     service = PhotoApprovalService(
         photo_approval_querier=mock_photo_approval_querier,
         photo_querier=mock_photo_querier,
+        photo_face_querier=AsyncMock(),
         storage_service=mock_staged_upload_storage_service,
     )
 

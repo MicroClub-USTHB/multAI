@@ -10,6 +10,7 @@ from app.service.audit import AuditService
 from app.service.photo_variants import PhotoVariantService
 from app.service.staged_upload_storage import StagedUploadStorageService
 from db.generated import photo_approvals as photo_approval_queries
+from db.generated import photo_faces as photo_face_queries
 from db.generated import photos as photo_queries
 
 if TYPE_CHECKING:
@@ -22,6 +23,7 @@ class PhotoApprovalService:
         *,
         photo_approval_querier: photo_approval_queries.AsyncQuerier,
         photo_querier: photo_queries.AsyncQuerier,
+        photo_face_querier: photo_face_queries.AsyncQuerier,
         storage_service: StagedUploadStorageService,
         audit_service: AuditService | None = None,
         variant_service: PhotoVariantService | None = None,
@@ -30,6 +32,7 @@ class PhotoApprovalService:
         self._notifications = notification_service
         self._approval_querier = photo_approval_querier
         self._photo_querier = photo_querier
+        self._photo_face_querier = photo_face_querier
         self._storage_service = storage_service
         self._audit_service = audit_service
         self._variant_service = variant_service or PhotoVariantService()
@@ -68,6 +71,11 @@ class PhotoApprovalService:
                 id=photo_id, status="rejected"
             )
             await self._delete_photo_storage(photo_id)
+            # Nobody will see it again, so keep no face data from it either:
+            # the embeddings of everyone on it, and their matches (cascade).
+            await self._photo_face_querier.delete_photo_faces_by_photo_id(
+                photo_id=photo_id
+            )
             # A rejection removes the photo for everyone: clear the remaining
             # approvals so it no longer appears in any user's approval list.
             await self._approval_querier.delete_photo_approvals_by_photo_id(
