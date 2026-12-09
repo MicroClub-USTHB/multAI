@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.deps.ai_deps import get_face_embedding_service
 from app.core.constant import MINIO_URL_PREFIX
 from app.core.logger import logger
+from app.core.schema import wait_for_schema
 from app.core.vector import vector_literal
 from app.infra.database import engine
 from app.infra.minio import Bucket, IMAGES_BUCKET_NAME, init_minio_client
@@ -495,6 +496,10 @@ async def run_worker() -> None:
             )
             await worker.persist(analyzed)
 
+    # The API applies migrations on start and Watchtower can recreate this
+    # worker before that finishes: wait briefly so the first messages do not
+    # hit a schema that is still migrating.
+    await wait_for_schema()
     await NatsClient.js_subscribe(
         subject=NatsSubjects.PHOTO_PROCESS,
         callback=handle,
