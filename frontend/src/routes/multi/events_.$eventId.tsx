@@ -1,40 +1,47 @@
-import { useQueryClient } from '@tanstack/react-query'
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { ArrowLeft, FolderInput } from 'lucide-react'
-import { useEffect } from 'react'
+import { useQueryClient } from '@tanstack/react-query';
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { ArrowLeft, FolderInput } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
-import { PageHeader } from '@/components/PageHeader'
-import { EventPhotoGrid } from '@/features/multi/event-photos/components/event-photo-grid'
-import { eventPhotosKey, useEventPhotos } from '@/features/multi/event-photos/hooks'
-import { EventStatusBadge } from '@/features/multi/events/components/event-status-badge'
-import { useMultiEvents } from '@/features/multi/events/hooks'
-import { UploadDropzone } from '@/features/multi/media-upload/components/upload-dropzone'
-import { UploadList } from '@/features/multi/media-upload/components/upload-list'
-import { UploadSummary } from '@/features/multi/media-upload/components/upload-summary'
-import { useBulkUpload } from '@/features/multi/media-upload/hooks'
-import { EventProcessing } from '@/features/multi/processing/components/event-processing'
-import { Button, Skeleton } from '@/shared/ui'
+import { PageHeader } from '@/components/PageHeader';
+import { EventPhotoGrid } from '@/features/multi/event-photos/components/event-photo-grid';
+import {
+  useEventPhotos,
+  useReviewLowConfidencePhoto,
+} from '@/features/multi/event-photos/hooks';
+import { EventStatusBadge } from '@/features/multi/events/components/event-status-badge';
+import { useMultiEvents } from '@/features/multi/events/hooks';
+import { UploadDropzone } from '@/features/multi/media-upload/components/upload-dropzone';
+import { UploadList } from '@/features/multi/media-upload/components/upload-list';
+import { UploadSummary } from '@/features/multi/media-upload/components/upload-summary';
+import { useBulkUpload } from '@/features/multi/media-upload/hooks';
+import { EventProcessing } from '@/features/multi/processing/components/event-processing';
+import { Button, Skeleton } from '@/shared/ui';
 
 export const Route = createFileRoute('/multi/events_/$eventId')({
   component: RouteComponent,
-})
+});
 
 function RouteComponent() {
-  const { eventId } = Route.useParams()
-  const queryClient = useQueryClient()
-  const { events, isLoading: eventsLoading } = useMultiEvents()
-  const event = events.find((e) => e.id === eventId)
+  const { eventId } = Route.useParams();
+  const queryClient = useQueryClient();
+  const { events, isLoading: eventsLoading } = useMultiEvents();
+  const event = events.find((e) => e.id === eventId);
 
-  const photos = useEventPhotos(eventId)
-  const upload = useBulkUpload(eventId)
+  const [showNeedsLook, setShowNeedsLook] = useState(false);
+  const photos = useEventPhotos(eventId, showNeedsLook);
+  const review = useReviewLowConfidencePhoto(eventId);
+  const upload = useBulkUpload(eventId);
 
   // Refresh the grid as uploads finish.
-  const finished = upload.stats.success
+  const finished = upload.stats.success;
   useEffect(() => {
     if (finished > 0) {
-      void queryClient.invalidateQueries({ queryKey: eventPhotosKey(eventId) })
+      void queryClient.invalidateQueries({
+        queryKey: ['multi', 'event-photos', eventId],
+      });
     }
-  }, [finished, eventId, queryClient])
+  }, [finished, eventId, queryClient]);
 
   return (
     <div className="space-y-8 p-4 md:p-6">
@@ -81,10 +88,17 @@ function RouteComponent() {
             eventId={eventId}
             photos={photos.photos}
             total={photos.total}
+            needsLookTotal={photos.needsLookTotal}
+            showingNeedsLook={showNeedsLook}
             isLoading={photos.isLoading}
             isFetchingMore={photos.isFetchingNextPage}
             hasMore={photos.hasNextPage}
+            isReviewing={review.isPending}
             onLoadMore={() => void photos.fetchNextPage()}
+            onShowNeedsLook={setShowNeedsLook}
+            onReview={(photoId, decision) =>
+              review.mutate({ photoId, decision })
+            }
           />
         )}
       </section>
@@ -108,5 +122,5 @@ function RouteComponent() {
         />
       </section>
     </div>
-  )
+  );
 }
