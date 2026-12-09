@@ -209,7 +209,7 @@ async def test_only_the_second_check_looks_again(
     )
 
     mock_face_service.detect_faces.assert_awaited_once_with(
-        payload, look_again=look_again
+        payload, look_again=look_again, second_look_only=look_again
     )
     # The smaller copies were stored by the first check.
     assert variants.store.await_count == (1 if check == 1 else 0)

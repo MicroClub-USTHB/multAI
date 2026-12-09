@@ -162,3 +162,5 @@ async def test_a_face_found_on_the_second_look_keeps_the_photo_private() -> None
 
     photos.update_photo_visibility.assert_not_awaited()
     single_face.process_detected_face.assert_awaited_once()
+    # check=2 already failed the 640x640 first pass on check=1, so skip repeating it.
+    service.face_embedding.model.get.assert_not_called()  # type: ignore[union-attr]

@@ -6,6 +6,7 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.logger import logger
+from app.core.vector import vector_literal
 from app.schema.internal.single_face_match import (
     BBoxPayload,
     ClosestUserMatch,
@@ -45,7 +46,7 @@ class SingleFaceMatchService:
             )
             return
 
-        embedding_literal = self._vector_literal(embedding)
+        embedding_literal = vector_literal(embedding)
         bbox_payload = self._serialize_bbox(bbox)
 
         created_face_match_id: UUID | None = None
@@ -148,10 +149,6 @@ class SingleFaceMatchService:
             photo_id=photo_id,
         )
         return row is not None
-
-    @staticmethod
-    def _vector_literal(embedding: list[float]) -> str:
-        return "[" + ", ".join(str(x) for x in embedding) + "]"
 
     @staticmethod
     def _serialize_bbox(bbox: BBoxPayload | None) -> str | None:

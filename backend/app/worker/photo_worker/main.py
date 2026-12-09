@@ -14,6 +14,7 @@ from app.deps.ai_deps import get_face_embedding_service
 from app.core.constant import MINIO_URL_PREFIX
 from app.core.logger import logger
 from app.core.schema import wait_for_schema
+from app.core.vector import vector_literal
 from app.infra.database import engine
 from app.infra.minio import Bucket, IMAGES_BUCKET_NAME, init_minio_client
 from app.infra.nats import NatsClient, NatsSubjects
@@ -140,7 +141,11 @@ class PhotoWorker:
             return None
         payload = await (load_image or cls._load_image)(event.image_ref)
         try:
-            faces = await face_service.detect_faces(payload, look_again=event.check > 1)
+            faces = await face_service.detect_faces(
+                payload,
+                look_again=event.check > 1,
+                second_look_only=event.check > 1,
+            )
         except UndecodableImage:
             return AnalyzedPhoto(event=event, faces=[], unreadable=True)
         if variant_service is not None and event.check == 1:
@@ -224,7 +229,7 @@ class PhotoWorker:
         for face_index, face in enumerate(faces):
             bbox_json = self._bbox_of(face).model_dump_json(exclude_none=True)
 
-            embedding_literal = "[" + ", ".join(str(x) for x in face.embedding) + "]"
+            embedding_literal = vector_literal(face.embedding)
 
             approval = await self._photo_face_querier.insert_photo_face_with_approval(
                 InsertPhotoFaceWithApprovalParams(
@@ -411,6 +416,8 @@ async def run_worker() -> None:
 
     # Load the embedding model once; it is a process-wide singleton.
     face_service = get_face_embedding_service()
+    # The worker always analyses photos, so pay the load here, not per request.
+    face_service.prepare()
     variant_service = PhotoVariantService()
 
     async def handle(data: bytes) -> None:
