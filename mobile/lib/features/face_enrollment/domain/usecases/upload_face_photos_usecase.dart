@@ -6,7 +6,8 @@ import '../repositories/face_enrollment_repository.dart';
 
 class UploadFacePhotosParams {
   final List<FacePhotoEntity> photos;
-  const UploadFacePhotosParams({required this.photos});
+  final bool retake;
+  const UploadFacePhotosParams({required this.photos, this.retake = false});
 }
 
 class UploadFacePhotosUseCase extends UseCase<void, UploadFacePhotosParams> {
@@ -16,6 +17,8 @@ class UploadFacePhotosUseCase extends UseCase<void, UploadFacePhotosParams> {
 
   @override
   Future<Either<Failure, void>> call(UploadFacePhotosParams params) {
-    return repository.uploadFacePhotos(params.photos);
+    return params.retake
+        ? repository.uploadFacePhotos(params.photos, retake: true)
+        : repository.uploadFacePhotos(params.photos);
   }
 }

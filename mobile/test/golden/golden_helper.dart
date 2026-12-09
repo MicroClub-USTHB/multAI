@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:multai_mobile/core/design/theme.dart';
 
 /// Renders a screen like the Figma frames (430 × 932, 1×) with the real fonts,
 /// so the PNG can be put next to the Figma export.
@@ -35,13 +36,14 @@ Future<void> pumpFigmaFrame(
   await tester.pumpWidget(
     MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: theme ?? ThemeData(fontFamily: 'DMSans', useMaterial3: true),
+      theme: theme ?? MTheme.light,
       home: child,
     ),
   );
   // Let SVG assets decode, then settle a few frames (animations repeat forever).
-  for (var i = 0; i < 5; i++) {
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-    await tester.pump(const Duration(milliseconds: 100));
+  // Entrance animations run up to ~1 s; images decode on real IO.
+  for (var i = 0; i < 12; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+    await tester.pump(const Duration(milliseconds: 120));
   }
 }

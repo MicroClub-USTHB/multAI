@@ -10,6 +10,7 @@ class PhotoModel extends PhotoEntity {
     super.dayNumber,
     required super.createdAt,
     super.faceCount,
+    super.isFavorite,
     super.localPath,
   });
 
@@ -25,6 +26,7 @@ class PhotoModel extends PhotoEntity {
       dayNumber: json['day_number'] as int?,
       createdAt: DateTime.parse(json['created_at'] as String),
       faceCount: json['face_count'] as int? ?? 0,
+      isFavorite: json['is_favorite'] as bool? ?? false,
     );
   }
 
@@ -38,6 +40,7 @@ class PhotoModel extends PhotoEntity {
       dayNumber: dayNumber,
       createdAt: createdAt,
       faceCount: faceCount,
+      isFavorite: isFavorite,
       localPath: path,
     );
   }

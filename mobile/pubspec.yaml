@@ -63,6 +63,7 @@ dependencies:
   flutter_svg: ^2.3.4
   path_drawing: ^1.0.1
   lucide_icons_flutter: ^4.0.5
+  file_picker: ^11.0.3
 
 dev_dependencies:
   flutter_test:

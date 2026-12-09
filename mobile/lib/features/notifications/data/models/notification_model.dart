@@ -8,6 +8,7 @@ class NotificationModel extends NotificationEntity {
     required super.payload,
     super.readAt,
     required super.createdAt,
+    super.rawType,
   });
 
   factory NotificationModel.fromJson(Map<String, dynamic> json) {
@@ -38,15 +39,17 @@ class NotificationModel extends NotificationEntity {
     return NotificationModel(
       id: (json['id'] as String?) ?? '',
       type: NotificationTypeX.fromString(json['type'] as String? ?? ''),
+      rawType: json['type'] as String? ?? '',
       payload: payloadMap,
-      readAt: parseDate(json['read_at'], fallback: null),
+      // No read_at means unread (parseDate would fall back to "now").
+      readAt: json['read_at'] == null ? null : parseDate(json['read_at']),
       createdAt: parseDate(json['created_at']),
     );
   }
 
   Map<String, dynamic> toJson() => {
     'id': id,
-    'type': type.name,
+    'type': rawType.isNotEmpty ? rawType : type.name,
     'payload': payload,
     'read_at': readAt?.toIso8601String(),
     'created_at': createdAt.toIso8601String(),

@@ -8,6 +8,12 @@ class EventModel extends EventEntity {
     super.endDate,
     required super.status,
     required super.joinedAt,
+    super.logoColor,
+    super.logoUrl,
+    super.description,
+    super.eventType,
+    super.photoCount,
+    super.coverPhotoId,
   });
 
   factory EventModel.fromJson(Map<String, dynamic> json) {
@@ -20,6 +26,12 @@ class EventModel extends EventEntity {
           : null,
       status: json['status'] as String,
       joinedAt: DateTime.parse(json['joined_at'] as String),
+      logoColor: json['logo_color'] as String?,
+      logoUrl: json['logo_url'] as String?,
+      description: json['description'] as String?,
+      eventType: json['event_type'] as String? ?? 'internal',
+      photoCount: json['photo_count'] as int? ?? 0,
+      coverPhotoId: json['cover_photo_id'] as String?,
     );
   }
 
@@ -30,6 +42,12 @@ class EventModel extends EventEntity {
     'end_date': endDate?.toIso8601String(),
     'status': status,
     'joined_at': joinedAt.toIso8601String(),
+    'logo_color': logoColor,
+    'logo_url': logoUrl,
+    'description': description,
+    'event_type': eventType,
+    'photo_count': photoCount,
+    'cover_photo_id': coverPhotoId,
   };
 
   EventEntity toEntity() => EventEntity(
@@ -39,5 +57,11 @@ class EventModel extends EventEntity {
     endDate: endDate,
     status: status,
     joinedAt: joinedAt,
+    logoColor: logoColor,
+    logoUrl: logoUrl,
+    description: description,
+    eventType: eventType,
+    photoCount: photoCount,
+    coverPhotoId: coverPhotoId,
   );
 }

@@ -24,6 +24,12 @@ abstract final class MColors {
 
 /// Dark values, the previous palette (Profile's theme switch).
 abstract final class MColorsDark {
+  static const accent = Color(0xFF181A5C);
+  static const accentForeground = Color(0xFF5EE3F7);
+  static const input = Color(0x24F9FAFF);
+  static const ring = Color(0xFF7B83F2);
+  static const destructive = Color(0xFFF5444A);
+  static const secondaryForeground = Color(0xFFD9DDFF);
   static const background = Color(0xFF00012C);
   static const foreground = Color(0xFFF9FAFF);
   static const card = Color(0xFF0A0B3B);
@@ -33,6 +39,120 @@ abstract final class MColorsDark {
   static const muted = Color(0xFF0F1048);
   static const mutedForeground = Color(0xFFA9AED8);
   static const border = Color(0x1AF9FAFF);
+}
+
+/// The theme's colours. Screens read them with `context.m`, so the same widget
+/// works in the Figma light theme and the dark one.
+@immutable
+class MPalette extends ThemeExtension<MPalette> {
+  const MPalette({
+    required this.brightness,
+    required this.primary,
+    required this.primaryForeground,
+    required this.foreground,
+    required this.mutedForeground,
+    required this.secondary,
+    required this.secondaryForeground,
+    required this.border,
+    required this.muted,
+    required this.input,
+    required this.ring,
+    required this.accent,
+    required this.accentForeground,
+    required this.destructive,
+    required this.background,
+    required this.card,
+  });
+
+  final Brightness brightness;
+  final Color primary;
+  final Color primaryForeground;
+  final Color foreground;
+  final Color mutedForeground;
+  final Color secondary;
+  final Color secondaryForeground;
+  final Color border;
+  final Color muted;
+  final Color input;
+  final Color ring;
+  final Color accent;
+  final Color accentForeground;
+  final Color destructive;
+  final Color background;
+  final Color card;
+
+  Color get success => MColors.success;
+  bool get isDark => brightness == Brightness.dark;
+
+  static const light = MPalette(
+    brightness: Brightness.light,
+    primary: MColors.primary,
+    primaryForeground: MColors.primaryForeground,
+    foreground: MColors.foreground,
+    mutedForeground: MColors.mutedForeground,
+    secondary: MColors.secondary,
+    secondaryForeground: MColors.secondaryForeground,
+    border: MColors.border,
+    muted: MColors.muted,
+    input: MColors.input,
+    ring: MColors.ring,
+    accent: MColors.accent,
+    accentForeground: MColors.accentForeground,
+    destructive: MColors.destructive,
+    background: MColors.background,
+    card: MColors.card,
+  );
+
+  static const dark = MPalette(
+    brightness: Brightness.dark,
+    primary: MColorsDark.primary,
+    primaryForeground: MColorsDark.primaryForeground,
+    foreground: MColorsDark.foreground,
+    mutedForeground: MColorsDark.mutedForeground,
+    secondary: MColorsDark.secondary,
+    secondaryForeground: MColorsDark.secondaryForeground,
+    border: MColorsDark.border,
+    muted: MColorsDark.muted,
+    input: MColorsDark.input,
+    ring: MColorsDark.ring,
+    accent: MColorsDark.accent,
+    accentForeground: MColorsDark.accentForeground,
+    destructive: MColorsDark.destructive,
+    background: MColorsDark.background,
+    card: MColorsDark.card,
+  );
+
+  @override
+  MPalette copyWith() => this;
+
+  @override
+  MPalette lerp(MPalette? other, double t) {
+    if (other == null) return this;
+    Color c(Color a, Color b) => Color.lerp(a, b, t)!;
+    return MPalette(
+      brightness: t < .5 ? brightness : other.brightness,
+      primary: c(primary, other.primary),
+      primaryForeground: c(primaryForeground, other.primaryForeground),
+      foreground: c(foreground, other.foreground),
+      mutedForeground: c(mutedForeground, other.mutedForeground),
+      secondary: c(secondary, other.secondary),
+      secondaryForeground: c(secondaryForeground, other.secondaryForeground),
+      border: c(border, other.border),
+      muted: c(muted, other.muted),
+      input: c(input, other.input),
+      ring: c(ring, other.ring),
+      accent: c(accent, other.accent),
+      accentForeground: c(accentForeground, other.accentForeground),
+      destructive: c(destructive, other.destructive),
+      background: c(background, other.background),
+      card: c(card, other.card),
+    );
+  }
+}
+
+extension MPaletteContext on BuildContext {
+  /// The redesign's colours for the current theme.
+  MPalette get m => Theme.of(this).extension<MPalette>() ?? MPalette.light;
 }
 
 abstract final class MRadius {
@@ -59,7 +179,6 @@ abstract final class MText {
     fontSize: size,
     height: height / size,
     fontWeight: weight,
-    color: MColors.foreground,
     leadingDistribution: TextLeadingDistribution.even,
   );
 
@@ -70,7 +189,6 @@ abstract final class MText {
     fontWeight: weight,
     fontVariations: [FontVariation('wght', weight.value.toDouble())],
     letterSpacing: tracking,
-    color: MColors.foreground,
     leadingDistribution: TextLeadingDistribution.even,
   );
 
@@ -90,6 +208,7 @@ abstract final class MText {
 
   // header-*
   static final hXsSemibold = _h(24, 32, FontWeight.w600);
+  static final hXsBold = _h(24, 32, FontWeight.w700);
   static final hSmSemibold = _h(30, 38, FontWeight.w600);
   static final hSmBold = _h(30, 38, FontWeight.w700);
   static final hMdSemibold = _h(36, 44, FontWeight.w600, tracking: -0.72);

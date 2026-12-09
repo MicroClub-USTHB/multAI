@@ -86,7 +86,7 @@ class _LoginPageState extends State<LoginPage> {
       listener: (context, state) {
         if (state is AuthAuthenticated) {
           _resetUserScopedBlocs();
-          context.go(AppRoutes.events);
+          context.go(AppRoutes.home);
         } else if (state is AuthNeedsFaceEnrollment) {
           _resetUserScopedBlocs();
           context.go(AppRoutes.faceEnrollment);
@@ -107,7 +107,7 @@ class _LoginPageState extends State<LoginPage> {
         loading: state is AuthLoading,
         onSubmit: _submit,
         onSignUp: () => context.go(AppRoutes.register),
-        onForgotPassword: () => context.push(AppRoutes.forgotPassword),
+        onForgotPassword: () => context.push(AppRoutes.forgotPassword, extra: _email.text.trim()),
       ),
     );
   }
@@ -145,7 +145,7 @@ class LoginView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: MColors.background,
+      backgroundColor: context.m.background,
       body: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
@@ -160,7 +160,7 @@ class LoginView extends StatelessWidget {
                   children: [
                     Center(child: Mascot(mood: mood)),
                     const SizedBox(height: 68),
-                    Text('Welcome Back', textAlign: TextAlign.center, style: MText.hSmSemibold.copyWith(color: MColors.primary)),
+                    Text('Welcome Back', textAlign: TextAlign.center, style: MText.hSmSemibold.copyWith(color: context.m.primary)),
                     const SizedBox(height: 8),
                     Text('Your memories are just a click away', textAlign: TextAlign.center, style: MText.mdMedium),
                     const SizedBox(height: 32),
@@ -192,7 +192,7 @@ class LoginView extends StatelessWidget {
                       child: TextButton(
                         onPressed: onForgotPassword,
                         style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 8), minimumSize: Size.zero),
-                        child: Text('Forgot password?', style: MText.smMedium.copyWith(color: MColors.accentForeground)),
+                        child: Text('Forgot password?', style: MText.smMedium.copyWith(color: context.m.accentForeground)),
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -200,12 +200,12 @@ class LoginView extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text.rich(
                       TextSpan(
-                        style: MText.jakarta(14, 38, FontWeight.w500).copyWith(color: MColors.mutedForeground),
+                        style: MText.jakarta(14, 38, FontWeight.w500).copyWith(color: context.m.mutedForeground),
                         children: [
                           const TextSpan(text: 'Don’t have an account? '),
                           TextSpan(
                             text: 'Sign Up',
-                            style: const TextStyle(color: MColors.accentForeground),
+                            style: TextStyle(color: context.m.accentForeground),
                             recognizer: TapGestureRecognizer()..onTap = onSignUp,
                           ),
                         ],
