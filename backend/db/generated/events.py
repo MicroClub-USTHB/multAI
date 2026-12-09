@@ -36,7 +36,7 @@ RETURNING id
 CREATE_EVENT = """-- name: create_event \\:one
 INSERT INTO events (name, event_code, event_date, end_date, status, created_by)
 VALUES (:p1, :p2, :p3, :p4, :p5, :p6)
-RETURNING id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id
+RETURNING id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id, logo_key, logo_color, description, cover_photo_id, event_type
 """
 
 
@@ -54,7 +54,7 @@ CREATE_SYNCED_EVENT = """-- name: create_synced_event \\:one
 INSERT INTO events (name, event_code, event_date, end_date, status, external_id)
 VALUES (:p1, :p2, :p3, :p4, :p5, :p6)
 ON CONFLICT (external_id) DO NOTHING
-RETURNING id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id
+RETURNING id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id, logo_key, logo_color, description, cover_photo_id, event_type
 """
 
 
@@ -75,25 +75,25 @@ WHERE id = :p1
 
 
 GET_EVENT_BY_CODE = """-- name: get_event_by_code \\:one
-SELECT id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id FROM events 
+SELECT id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id, logo_key, logo_color, description, cover_photo_id, event_type FROM events 
 WHERE event_code = :p1
 """
 
 
 GET_EVENT_BY_EXTERNAL_ID = """-- name: get_event_by_external_id \\:one
-SELECT id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id FROM events
+SELECT id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id, logo_key, logo_color, description, cover_photo_id, event_type FROM events
 WHERE external_id = :p1
 """
 
 
 GET_EVENT_BY_ID = """-- name: get_event_by_id \\:one
-SELECT id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id FROM events 
+SELECT id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id, logo_key, logo_color, description, cover_photo_id, event_type FROM events 
 WHERE id = :p1
 """
 
 
 GET_EVENTS_BY_NAME = """-- name: get_events_by_name \\:many
-SELECT id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id FROM events 
+SELECT id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id, logo_key, logo_color, description, cover_photo_id, event_type FROM events 
 WHERE name ILIKE '%' || :p1 || '%'
 ORDER BY event_date DESC
 """
@@ -110,12 +110,12 @@ WHERE id = (
     FOR UPDATE SKIP LOCKED
 )
 AND external_id IS NULL
-RETURNING id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id
+RETURNING id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id, logo_key, logo_color, description, cover_photo_id, event_type
 """
 
 
 LIST_EVENTS = """-- name: list_events \\:many
-SELECT id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id FROM events 
+SELECT id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id, logo_key, logo_color, description, cover_photo_id, event_type FROM events 
 WHERE 
     -- Filter by Status (Optional)
     (:p3\\:\\:event_status IS NULL OR status = :p3)
@@ -150,12 +150,31 @@ class ListEventsParams:
     sort_order: str
 
 
+SET_EVENT_LOGO = """-- name: set_event_logo \\:one
+UPDATE events
+SET logo_key = :p2,
+    logo_color = :p3
+WHERE id = :p1
+RETURNING id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id, logo_key, logo_color, description, cover_photo_id, event_type
+"""
+
+
+UPDATE_EVENT_DETAILS = """-- name: update_event_details \\:one
+UPDATE events
+SET description = :p1,
+    event_type = :p2,
+    cover_photo_id = :p3
+WHERE id = :p4
+RETURNING id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id, logo_key, logo_color, description, cover_photo_id, event_type
+"""
+
+
 UPDATE_EVENT_STATUS = """-- name: update_event_status \\:one
 UPDATE events 
 SET status = :p2, 
     archived_at = CASE WHEN :p2 = 'archived'\\:\\:event_status THEN NOW() ELSE archived_at END
 WHERE id = :p1
-RETURNING id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id
+RETURNING id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id, logo_key, logo_color, description, cover_photo_id, event_type
 """
 
 
@@ -165,16 +184,8 @@ SET name = :p2,
     event_date = :p3,
     end_date = :p4
 WHERE external_id = :p1
-RETURNING id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id
+RETURNING id, name, event_code, event_date, status, created_by, created_at, archived_at, end_date, external_id, logo_key, logo_color, description, cover_photo_id, event_type
 """
-
-
-@dataclasses.dataclass()
-class UpdateSyncedEventParams:
-    external_id: Optional[str]
-    name: str
-    event_date: datetime.datetime
-    end_date: Optional[datetime.datetime]
 
 
 class AsyncQuerier:
@@ -213,6 +224,11 @@ class AsyncQuerier:
             archived_at=row[7],
             end_date=row[8],
             external_id=row[9],
+            logo_key=row[10],
+            logo_color=row[11],
+            description=row[12],
+            cover_photo_id=row[13],
+            event_type=row[14],
         )
 
     async def create_synced_event(self, arg: CreateSyncedEventParams) -> Optional[models.Event]:
@@ -237,6 +253,11 @@ class AsyncQuerier:
             archived_at=row[7],
             end_date=row[8],
             external_id=row[9],
+            logo_key=row[10],
+            logo_color=row[11],
+            description=row[12],
+            cover_photo_id=row[13],
+            event_type=row[14],
         )
 
     async def delete_event(self, *, id: uuid.UUID) -> None:
@@ -257,6 +278,11 @@ class AsyncQuerier:
             archived_at=row[7],
             end_date=row[8],
             external_id=row[9],
+            logo_key=row[10],
+            logo_color=row[11],
+            description=row[12],
+            cover_photo_id=row[13],
+            event_type=row[14],
         )
 
     async def get_event_by_external_id(self, *, external_id: Optional[str]) -> Optional[models.Event]:
@@ -274,6 +300,11 @@ class AsyncQuerier:
             archived_at=row[7],
             end_date=row[8],
             external_id=row[9],
+            logo_key=row[10],
+            logo_color=row[11],
+            description=row[12],
+            cover_photo_id=row[13],
+            event_type=row[14],
         )
 
     async def get_event_by_id(self, *, id: uuid.UUID) -> Optional[models.Event]:
@@ -291,6 +322,11 @@ class AsyncQuerier:
             archived_at=row[7],
             end_date=row[8],
             external_id=row[9],
+            logo_key=row[10],
+            logo_color=row[11],
+            description=row[12],
+            cover_photo_id=row[13],
+            event_type=row[14],
         )
 
     async def get_events_by_name(self, *, dollar_1: Optional[str]) -> AsyncIterator[models.Event]:
@@ -307,6 +343,11 @@ class AsyncQuerier:
                 archived_at=row[7],
                 end_date=row[8],
                 external_id=row[9],
+                logo_key=row[10],
+                logo_color=row[11],
+                description=row[12],
+                cover_photo_id=row[13],
+                event_type=row[14],
             )
 
     async def link_legacy_event(self, *, external_id: Optional[str], name: str, event_date: datetime.datetime) -> Optional[models.Event]:
@@ -324,6 +365,11 @@ class AsyncQuerier:
             archived_at=row[7],
             end_date=row[8],
             external_id=row[9],
+            logo_key=row[10],
+            logo_color=row[11],
+            description=row[12],
+            cover_photo_id=row[13],
+            event_type=row[14],
         )
 
     async def list_events(self, arg: ListEventsParams) -> AsyncIterator[models.Event]:
@@ -348,7 +394,61 @@ class AsyncQuerier:
                 archived_at=row[7],
                 end_date=row[8],
                 external_id=row[9],
+                logo_key=row[10],
+                logo_color=row[11],
+                description=row[12],
+                cover_photo_id=row[13],
+                event_type=row[14],
             )
+
+    async def set_event_logo(self, *, id: uuid.UUID, logo_key: Optional[str], logo_color: Optional[str]) -> Optional[models.Event]:
+        row = (await self._conn.execute(sqlalchemy.text(SET_EVENT_LOGO), {"p1": id, "p2": logo_key, "p3": logo_color})).first()
+        if row is None:
+            return None
+        return models.Event(
+            id=row[0],
+            name=row[1],
+            event_code=row[2],
+            event_date=row[3],
+            status=row[4],
+            created_by=row[5],
+            created_at=row[6],
+            archived_at=row[7],
+            end_date=row[8],
+            external_id=row[9],
+            logo_key=row[10],
+            logo_color=row[11],
+            description=row[12],
+            cover_photo_id=row[13],
+            event_type=row[14],
+        )
+
+    async def update_event_details(self, *, description: Optional[str], event_type: str, cover_photo_id: Optional[uuid.UUID], id: uuid.UUID) -> Optional[models.Event]:
+        row = (await self._conn.execute(sqlalchemy.text(UPDATE_EVENT_DETAILS), {
+            "p1": description,
+            "p2": event_type,
+            "p3": cover_photo_id,
+            "p4": id,
+        })).first()
+        if row is None:
+            return None
+        return models.Event(
+            id=row[0],
+            name=row[1],
+            event_code=row[2],
+            event_date=row[3],
+            status=row[4],
+            created_by=row[5],
+            created_at=row[6],
+            archived_at=row[7],
+            end_date=row[8],
+            external_id=row[9],
+            logo_key=row[10],
+            logo_color=row[11],
+            description=row[12],
+            cover_photo_id=row[13],
+            event_type=row[14],
+        )
 
     async def update_event_status(self, *, id: uuid.UUID, status: Any) -> Optional[models.Event]:
         row = (await self._conn.execute(sqlalchemy.text(UPDATE_EVENT_STATUS), {"p1": id, "p2": status})).first()
@@ -365,14 +465,19 @@ class AsyncQuerier:
             archived_at=row[7],
             end_date=row[8],
             external_id=row[9],
+            logo_key=row[10],
+            logo_color=row[11],
+            description=row[12],
+            cover_photo_id=row[13],
+            event_type=row[14],
         )
 
-    async def update_synced_event(self, arg: UpdateSyncedEventParams) -> Optional[models.Event]:
+    async def update_synced_event(self, *, external_id: Optional[str], name: str, event_date: datetime.datetime, end_date: Optional[datetime.datetime]) -> Optional[models.Event]:
         row = (await self._conn.execute(sqlalchemy.text(UPDATE_SYNCED_EVENT), {
-            "p1": arg.external_id,
-            "p2": arg.name,
-            "p3": arg.event_date,
-            "p4": arg.end_date,
+            "p1": external_id,
+            "p2": name,
+            "p3": event_date,
+            "p4": end_date,
         })).first()
         if row is None:
             return None
@@ -387,4 +492,9 @@ class AsyncQuerier:
             archived_at=row[7],
             end_date=row[8],
             external_id=row[9],
+            logo_key=row[10],
+            logo_color=row[11],
+            description=row[12],
+            cover_photo_id=row[13],
+            event_type=row[14],
         )

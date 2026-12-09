@@ -44,19 +44,23 @@ class MobileAuthBaseRequest(BaseModel):
         return stripped
 
 
+def check_password_complexity(value: str) -> str:
+    if not any(c.isupper() for c in value):
+        raise ValueError("Password must contain at least one uppercase letter")
+    if not any(c.islower() for c in value):
+        raise ValueError("Password must contain at least one lowercase letter")
+    if not any(c.isdigit() for c in value):
+        raise ValueError("Password must contain at least one digit")
+    if not any(not c.isalnum() for c in value):
+        raise ValueError("Password must contain at least one special character")
+    return value
+
+
 class MobileRegisterRequest(MobileAuthBaseRequest):
     @field_validator("password")
     @classmethod
     def _validate_password_complexity(cls, value: str) -> str:
-        if not any(c.isupper() for c in value):
-            raise ValueError("Password must contain at least one uppercase letter")
-        if not any(c.islower() for c in value):
-            raise ValueError("Password must contain at least one lowercase letter")
-        if not any(c.isdigit() for c in value):
-            raise ValueError("Password must contain at least one digit")
-        if not any(not c.isalnum() for c in value):
-            raise ValueError("Password must contain at least one special character")
-        return value
+        return check_password_complexity(value)
 
 
 class MobileLoginRequest(MobileAuthBaseRequest):
@@ -123,3 +127,32 @@ class SsoDeviceRequest(BaseModel):
         if not stripped:
             raise ValueError(f"{info.field_name} must not be empty")
         return stripped.lower() if info.field_name == "device_type" else stripped
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Issue #142, step 1."""
+
+    email: EmailStr = Field(..., max_length=255)
+
+
+class ForgotPasswordVerifyRequest(BaseModel):
+    """Issue #142, step 2."""
+
+    email: EmailStr = Field(..., max_length=255)
+    otp: str = Field(..., min_length=6, max_length=6)
+
+
+class ResetPasswordRequest(BaseModel):
+    """Issue #142, step 3: same rules as registration."""
+
+    reset_token: str = Field(..., min_length=20, max_length=200)
+    new_password: str = Field(
+        ...,
+        min_length=settings.MOBILE_AUTH_PASSWORD_MIN_LEN,
+        max_length=settings.MOBILE_AUTH_PASSWORD_MAX_LEN,
+    )
+
+    @field_validator("new_password")
+    @classmethod
+    def _validate_password_complexity(cls, value: str) -> str:
+        return check_password_complexity(value)

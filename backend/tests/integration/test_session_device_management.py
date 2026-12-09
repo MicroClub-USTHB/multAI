@@ -116,8 +116,7 @@ async def test_relogin_on_same_device_replaces_not_duplicates_real_db(
 
     user = await user_queries.AsyncQuerier(db_conn).create_user(
         email=email,
-        hashed_password=hash_password(password),
-    )
+        hashed_password=hash_password(password), discord_id=None)
     assert user is not None
     user_id = user.id
 
@@ -178,7 +177,7 @@ async def test_revoke_device_cascades_delete_session_real_db(
     device_querier = device_queries.AsyncQuerier(db_conn)
     session_querier = session_queries.AsyncQuerier(db_conn)
 
-    user = await user_querier.create_user(email=email, hashed_password="hash")
+    user = await user_querier.create_user(email=email, hashed_password="hash", discord_id=None)
     assert user is not None
     user_id = user.id
 
@@ -253,8 +252,7 @@ async def test_concurrent_new_device_logins_settle_at_cap_real_db(
 
     user = await user_queries.AsyncQuerier(db_conn).create_user(
         email=email,
-        hashed_password=hash_password(password),
-    )
+        hashed_password=hash_password(password), discord_id=None)
     assert user is not None
     user_id = user.id
 
@@ -363,8 +361,7 @@ async def test_concurrent_block_and_login_never_leaves_blocked_user_with_session
 
         user = await user_queries.AsyncQuerier(db_conn).create_user(
             email=email,
-            hashed_password=hash_password(password),
-        )
+            hashed_password=hash_password(password), discord_id=None)
         assert user is not None
         user_id = user.id
         await db_conn.commit()
