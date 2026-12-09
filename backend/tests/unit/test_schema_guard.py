@@ -12,7 +12,12 @@ def _script(revisions: list[str], *, fail: bool = False) -> MagicMock:
     script = MagicMock()
     script.get_current_head.return_value = "c"
     if fail:
-        script.iterate_revisions.side_effect = ValueError("no path")
+
+        def failing() -> object:
+            raise ValueError("no path")
+            yield
+
+        script.iterate_revisions.return_value = failing()
     else:
         script.iterate_revisions.return_value = iter(
             SimpleNamespace(revision=revision) for revision in revisions

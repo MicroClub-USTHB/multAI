@@ -40,9 +40,9 @@ def is_behind(current: str | None, head: str, script: ScriptDirectory) -> bool:
         return True
     try:
         revisions = script.iterate_revisions(head, "base")
+        return any(revision.revision == current for revision in revisions)
     except Exception:
         return False
-    return any(revision.revision == current for revision in revisions)
 
 
 async def read_schema_version() -> str | None:
