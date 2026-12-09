@@ -32,6 +32,9 @@ class AuditEventType(str, Enum):
 
 
 IMAGE_ALLOWED_TYPES = {"image/jpeg", "image/png", "image/heic", "image/heif"}
+# Photos stored in MinIO, whose type the uploader chose (a direct upload's PUT
+# sets it): the only types confirmed on upload and served inline.
+STORED_PHOTO_TYPES = IMAGE_ALLOWED_TYPES | {"image/webp"}
 
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
 DRIVE_ALLOWED_HOSTS = {"drive.google.com", "docs.google.com"}

@@ -10,7 +10,7 @@ import uuid
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
-from app.core.constant import AuditEventType
+from app.core.constant import STORED_PHOTO_TYPES, AuditEventType
 from app.core.exceptions import AppException
 from app.core.logger import logger
 from app.infra.google_drive import (
@@ -970,10 +970,20 @@ class UploadRequestsService:
                 "Upload did not complete — file not found in storage. Retry the upload."
             )
 
+        # The presigned PUT doesn't sign the type: the uploader chose it.
+        content_type = (stat.content_type or "").split(";", 1)[0].strip().lower()
+        if content_type not in STORED_PHOTO_TYPES:
+            await self.upload_request_photo_querier.fail_upload_request_photo_transfer(
+                id=photo_id
+            )
+            raise AppException.bad_request(
+                "Only JPEG, PNG, HEIC and WebP photos can be uploaded."
+            )
+
         confirmed = await self.upload_request_photo_querier.confirm_upload_request_photo_transfer(
             id=photo_id,
             size_bytes=stat.size,
-            mime_type=stat.content_type,
+            mime_type=content_type,
         )
         if confirmed is None:
             raise AppException.internal_error("Failed to confirm upload")

@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import HTTPException
 
 from app.schema.internal.uploads import DirectFileInput
 from app.service.staged_upload_storage import StoredObject
@@ -348,6 +349,79 @@ async def test_confirm_direct_upload_marks_failed_when_object_missing(
     mock_upload_request_photo_querier.fail_upload_request_photo_transfer.assert_awaited_once_with(
         id=photo_id
     )
+
+
+@pytest.mark.parametrize(
+    "content_type", ["text/html", "image/svg+xml", "application/octet-stream", ""]
+)
+@pytest.mark.asyncio
+async def test_confirm_direct_upload_rejects_files_that_are_not_photos(
+    upload_requests_service,
+    mock_upload_request_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+    content_type,
+):
+    from app.infra.minio import ObjectStat
+
+    photo_id = uuid.uuid4()
+    request_id = uuid.uuid4()
+    mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
+        _make_photo(photo_id, request_id, transfer_status="pending_upload")
+    )
+    mock_staged_upload_storage.stat_staging_object.return_value = ObjectStat(
+        size=1000, content_type=content_type
+    )
+    mock_upload_request_photo_querier.fail_upload_request_photo_transfer.return_value = _make_photo(
+        photo_id,
+        request_id,
+        transfer_status="failed",
+    )
+
+    with pytest.raises(HTTPException) as raised:
+        await upload_requests_service.confirm_direct_upload(
+            photo_id=photo_id,
+            requested_by=mock_staff_user,
+        )
+
+    assert raised.value.status_code == 400
+    mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.assert_not_awaited()
+    mock_upload_request_photo_querier.fail_upload_request_photo_transfer.assert_awaited_once_with(
+        id=photo_id
+    )
+
+
+@pytest.mark.parametrize("content_type", ["image/webp", "IMAGE/PNG; charset=binary"])
+@pytest.mark.asyncio
+async def test_confirm_direct_upload_accepts_every_photo_type(
+    upload_requests_service,
+    mock_upload_request_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+    content_type,
+):
+    from app.infra.minio import ObjectStat
+
+    photo_id = uuid.uuid4()
+    request_id = uuid.uuid4()
+    mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
+        _make_photo(photo_id, request_id, transfer_status="pending_upload")
+    )
+    mock_staged_upload_storage.stat_staging_object.return_value = ObjectStat(
+        size=1000, content_type=content_type
+    )
+    mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.return_value = _make_photo(
+        photo_id,
+        request_id,
+        transfer_status="uploaded",
+    )
+
+    await upload_requests_service.confirm_direct_upload(
+        photo_id=photo_id,
+        requested_by=mock_staff_user,
+    )
+
+    mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.assert_awaited_once()
 
 
 @pytest.mark.asyncio
