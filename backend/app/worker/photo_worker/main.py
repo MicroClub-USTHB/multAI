@@ -140,7 +140,11 @@ class PhotoWorker:
             return None
         payload = await (load_image or cls._load_image)(event.image_ref)
         try:
-            faces = await face_service.detect_faces(payload, look_again=event.check > 1)
+            faces = await face_service.detect_faces(
+                payload,
+                look_again=event.check > 1,
+                second_look_only=event.check > 1,
+            )
         except UndecodableImage:
             return AnalyzedPhoto(event=event, faces=[], unreadable=True)
         if variant_service is not None and event.check == 1:
