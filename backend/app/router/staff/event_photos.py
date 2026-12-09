@@ -25,6 +25,9 @@ class EventPhotoItem(BaseModel):
     status: str
     face_count: int
     faces: list[FaceBox]
+    # Times face detection has looked at the photo: 2 means nobody was found
+    # the first time and it went round the queue again.
+    checks: int
     needs_look: bool
     day_number: int | None
     taken_at: str | None
@@ -86,6 +89,7 @@ async def list_event_photos(
             status=str(getattr(p.status, "value", p.status)),
             face_count=p.face_count,
             faces=faces.get(p.id, []),
+            checks=p.checks,
             needs_look=bool(
                 p.low_confidence_faces and p.low_confidence_reviewed_at is None
             ),

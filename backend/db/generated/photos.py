@@ -151,7 +151,18 @@ class ListEventPhotosForUserRow:
 
 LIST_EVENT_PHOTOS_FOR_STAFF = """-- name: list_event_photos_for_staff \\:many
 SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at, p.low_confidence_faces, p.low_confidence_reviewed_at,
-  (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)\\:\\:int AS face_count
+  (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)\\:\\:int AS face_count,
+  COALESCE((
+    SELECT CASE
+        WHEN j.job_type = 'face_recheck' AND j.status = 'completed' THEN 2
+        WHEN j.job_type = 'face_recheck' OR j.status = 'completed' THEN 1
+        ELSE 0
+      END
+    FROM processing_jobs j
+    WHERE j.photo_id = p.id
+    ORDER BY j.created_at DESC
+    LIMIT 1
+  ), 0)\\:\\:int AS checks
 FROM photos p
 WHERE p.event_id = :p1
 ORDER BY p.created_at DESC, p.id
@@ -177,6 +188,7 @@ class ListEventPhotosForStaffRow:
     low_confidence_faces: bool
     low_confidence_reviewed_at: Optional[datetime.datetime]
     face_count: int
+    checks: int
 
 
 COUNT_EVENT_PHOTOS_FOR_STAFF = """-- name: count_event_photos_for_staff \\:one
@@ -188,7 +200,18 @@ WHERE p.event_id = :p1
 
 LIST_EVENT_PHOTOS_NEEDING_REVIEW = """-- name: list_event_photos_needing_review \\:many
 SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at, p.low_confidence_faces, p.low_confidence_reviewed_at,
-  (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)\\:\\:int AS face_count
+  (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)\\:\\:int AS face_count,
+  COALESCE((
+    SELECT CASE
+        WHEN j.job_type = 'face_recheck' AND j.status = 'completed' THEN 2
+        WHEN j.job_type = 'face_recheck' OR j.status = 'completed' THEN 1
+        ELSE 0
+      END
+    FROM processing_jobs j
+    WHERE j.photo_id = p.id
+    ORDER BY j.created_at DESC
+    LIMIT 1
+  ), 0)\\:\\:int AS checks
 FROM photos p
 WHERE p.event_id = :p1
   AND p.low_confidence_faces
@@ -404,6 +427,7 @@ class AsyncQuerier:
                 low_confidence_faces=row[13],
                 low_confidence_reviewed_at=row[14],
                 face_count=row[15],
+                checks=row[16],
             )
 
     async def count_event_photos_for_staff(self, *, event_id: uuid.UUID) -> Optional[int]:
@@ -437,6 +461,7 @@ class AsyncQuerier:
                 low_confidence_faces=row[13],
                 low_confidence_reviewed_at=row[14],
                 face_count=row[15],
+                checks=row[16],
             )
 
     async def count_event_photos_needing_review(

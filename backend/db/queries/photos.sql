@@ -149,8 +149,20 @@ WHERE id = $1
 RETURNING *;
 
 -- name: ListEventPhotosForStaff :many
+-- checks: how many times face detection has looked at the photo (0, 1 or 2).
 SELECT p.*,
-  (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)::int AS face_count
+  (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)::int AS face_count,
+  COALESCE((
+    SELECT CASE
+        WHEN j.job_type = 'face_recheck' AND j.status = 'completed' THEN 2
+        WHEN j.job_type = 'face_recheck' OR j.status = 'completed' THEN 1
+        ELSE 0
+      END
+    FROM processing_jobs j
+    WHERE j.photo_id = p.id
+    ORDER BY j.created_at DESC
+    LIMIT 1
+  ), 0)::int AS checks
 FROM photos p
 WHERE p.event_id = $1
 ORDER BY p.created_at DESC, p.id
@@ -163,7 +175,18 @@ WHERE p.event_id = $1;
 
 -- name: ListEventPhotosNeedingReview :many
 SELECT p.*,
-  (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)::int AS face_count
+  (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)::int AS face_count,
+  COALESCE((
+    SELECT CASE
+        WHEN j.job_type = 'face_recheck' AND j.status = 'completed' THEN 2
+        WHEN j.job_type = 'face_recheck' OR j.status = 'completed' THEN 1
+        ELSE 0
+      END
+    FROM processing_jobs j
+    WHERE j.photo_id = p.id
+    ORDER BY j.created_at DESC
+    LIMIT 1
+  ), 0)::int AS checks
 FROM photos p
 WHERE p.event_id = $1
   AND p.low_confidence_faces
