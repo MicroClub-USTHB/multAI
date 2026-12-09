@@ -7,7 +7,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.schema.internal.uploads import DirectFileInput
-from app.service.staged_upload_storage import StoredObject
+from app.service.staged_upload_storage import StoredObject, ValidatedUploadObject
 from app.service.upload_requests import UploadRequestsService
 from db.generated.models import (
     StaffUser,
@@ -46,6 +46,12 @@ def mock_staged_upload_storage():
     mock.create_presigned_staging_upload.return_value = (
         "staging/upload-requests/req1/photo1.jpg",
         "https://minio.local/signed-url",
+    )
+    mock.validate_and_freeze_direct_upload.return_value = ValidatedUploadObject(
+        storage_key="staging/confirmed-upload-requests/snapshot.jpg",
+        content_type="image/jpeg",
+        file_name="a.jpg",
+        size_bytes=1000,
     )
     return mock
 
@@ -293,7 +299,6 @@ async def test_confirm_direct_upload_success_updates_transfer_status(
     mock_staff_user,
     monkeypatch,
 ):
-    from app.infra.minio import ObjectStat
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "AUTO_APPROVE", False)
@@ -306,9 +311,6 @@ async def test_confirm_direct_upload_success_updates_transfer_status(
     )
     mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
         existing_photo
-    )
-    mock_staged_upload_storage.stat_staging_object.return_value = ObjectStat(
-        size=1000, content_type="image/jpeg"
     )
     mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.return_value = _make_photo(
         photo_id,
@@ -326,6 +328,11 @@ async def test_confirm_direct_upload_success_updates_transfer_status(
         id=photo_id,
         size_bytes=1000,
         mime_type="image/jpeg",
+        staging_storage_key="staging/confirmed-upload-requests/snapshot.jpg",
+    )
+    mock_staged_upload_storage.validate_and_freeze_direct_upload.assert_awaited_once_with(
+        staging_storage_key=existing_photo.staging_storage_key,
+        file_name=existing_photo.file_name,
     )
 
 
@@ -346,7 +353,9 @@ async def test_confirm_direct_upload_marks_failed_when_object_missing(
     mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
         existing_photo
     )
-    mock_staged_upload_storage.stat_staging_object.return_value = None
+    mock_staged_upload_storage.validate_and_freeze_direct_upload.side_effect = (
+        HTTPException(status_code=400, detail="Upload file not found")
+    )
     mock_upload_request_photo_querier.fail_upload_request_photo_transfer.return_value = _make_photo(
         photo_id,
         request_id,
@@ -376,8 +385,6 @@ async def test_confirm_direct_upload_rejects_files_that_are_not_photos(
     mock_staff_user,
     content_type,
 ):
-    from app.infra.minio import ObjectStat
-
     photo_id = uuid.uuid4()
     request_id = uuid.uuid4()
     mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
@@ -386,8 +393,10 @@ async def test_confirm_direct_upload_rejects_files_that_are_not_photos(
     mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
         _make_photo(photo_id, request_id, transfer_status="pending_upload")
     )
-    mock_staged_upload_storage.stat_staging_object.return_value = ObjectStat(
-        size=1000, content_type=content_type
+    mock_staged_upload_storage.validate_and_freeze_direct_upload.side_effect = (
+        HTTPException(
+            status_code=400, detail=f"Unsupported image format: {content_type}"
+        )
     )
     mock_upload_request_photo_querier.fail_upload_request_photo_transfer.return_value = _make_photo(
         photo_id,
@@ -408,7 +417,10 @@ async def test_confirm_direct_upload_rejects_files_that_are_not_photos(
     )
 
 
-@pytest.mark.parametrize("content_type", ["image/webp", "IMAGE/PNG; charset=binary"])
+@pytest.mark.parametrize(
+    "content_type",
+    ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"],
+)
 @pytest.mark.asyncio
 async def test_confirm_direct_upload_accepts_every_photo_type(
     upload_requests_service,
@@ -419,7 +431,6 @@ async def test_confirm_direct_upload_accepts_every_photo_type(
     content_type,
     monkeypatch,
 ):
-    from app.infra.minio import ObjectStat
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "AUTO_APPROVE", False)
@@ -432,8 +443,13 @@ async def test_confirm_direct_upload_accepts_every_photo_type(
     mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
         _make_photo(photo_id, request_id, transfer_status="pending_upload")
     )
-    mock_staged_upload_storage.stat_staging_object.return_value = ObjectStat(
-        size=1000, content_type=content_type
+    mock_staged_upload_storage.validate_and_freeze_direct_upload.return_value = (
+        ValidatedUploadObject(
+            storage_key="staging/confirmed-upload-requests/snapshot",
+            content_type=content_type,
+            file_name="a.jpg",
+            size_bytes=1000,
+        )
     )
     mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.return_value = _make_photo(
         photo_id,
@@ -447,6 +463,12 @@ async def test_confirm_direct_upload_accepts_every_photo_type(
     )
 
     mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.assert_awaited_once()
+    assert (
+        mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.call_args.kwargs[
+            "mime_type"
+        ]
+        == content_type
+    )
 
 
 @pytest.mark.asyncio
@@ -535,8 +557,9 @@ async def test_resume_direct_group_reissues_urls_for_pending_and_failed_only(
             yield p
 
     mock_upload_request_photo_querier.list_upload_request_photos_by_upload_request_ids = _photos_iter
+    resumed_key = "staging/direct-upload-sources/request/resumed.jpg"
     mock_staged_upload_storage.create_presigned_staging_upload.return_value = (
-        "staging/fail.jpg",
+        resumed_key,
         "https://minio.local/resumed",
     )
     mock_upload_request_photo_querier.reset_upload_request_photo_transfer_to_pending.return_value = _make_photo(
@@ -555,6 +578,9 @@ async def test_resume_direct_group_reissues_urls_for_pending_and_failed_only(
     photo, url = results[0]
     assert photo.id == failed_photo_id
     assert url == "https://minio.local/resumed"
+    mock_upload_request_photo_querier.reset_upload_request_photo_transfer_to_pending.assert_awaited_once_with(
+        id=failed_photo_id, staging_storage_key=resumed_key
+    )
 
 
 @pytest.mark.asyncio
@@ -671,8 +697,6 @@ async def _confirm_in_approved_group(
 ):
     """Confirm one file of a batch added after its group was approved, with
     the batch's other file in the ``other_file`` transfer state."""
-    from app.infra.minio import ObjectStat
-
     group_id, request_id, photo_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     group = _make_group(group_id, uuid.uuid4(), staff.id, status="approved")
     group_querier.lock_upload_request_group.return_value = group
@@ -686,9 +710,6 @@ async def _confirm_in_approved_group(
     confirmed = _make_photo(photo_id, request_id, transfer_status="uploaded")
     photo_querier.get_upload_request_photo_by_id.return_value = confirmed
     photo_querier.confirm_upload_request_photo_transfer.return_value = confirmed
-    storage.stat_staging_object.return_value = ObjectStat(
-        size=1000, content_type="image/jpeg"
-    )
 
     async def photos(**_):
         yield confirmed
@@ -776,6 +797,7 @@ async def test_other_staff_cannot_confirm_or_fail_an_upload(
 
     assert raised.value.status_code == 403
     mock_staged_upload_storage.stat_staging_object.assert_not_awaited()
+    mock_staged_upload_storage.validate_and_freeze_direct_upload.assert_not_awaited()
     mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.assert_not_awaited()
     mock_upload_request_photo_querier.fail_upload_request_photo_transfer.assert_not_awaited()
 
@@ -807,3 +829,139 @@ async def test_a_team_lead_can_fail_another_staff_members_upload(
     mock_upload_request_photo_querier.fail_upload_request_photo_transfer.assert_awaited_once_with(
         id=photo_id
     )
+
+
+@pytest.mark.asyncio
+async def test_confirming_an_uploaded_photo_keeps_its_accepted_snapshot(
+    upload_requests_service,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+    monkeypatch,
+):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AUTO_APPROVE", False)
+    photo = _make_photo(
+        uuid.uuid4(),
+        uuid.uuid4(),
+        transfer_status="uploaded",
+        staging_storage_key="staging/confirmed-upload-requests/winner.jpg",
+    )
+    mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
+        photo
+    )
+    mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
+        photo.upload_request_id, uuid.uuid4(), mock_staff_user.id, None
+    )
+
+    result = await upload_requests_service.confirm_direct_upload(
+        photo_id=photo.id, requested_by=mock_staff_user
+    )
+
+    assert result == photo
+    mock_staged_upload_storage.validate_and_freeze_direct_upload.assert_not_awaited()
+    mock_staged_upload_storage.delete_storage_key.assert_not_awaited()
+    mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cleanup_fails", [False, True])
+async def test_confirmation_database_failure_discards_only_its_snapshot(
+    upload_requests_service,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+    cleanup_fails,
+):
+    photo = _make_photo(uuid.uuid4(), uuid.uuid4())
+    mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
+        photo
+    )
+    mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
+        photo.upload_request_id, uuid.uuid4(), mock_staff_user.id, None
+    )
+    mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.side_effect = RuntimeError(
+        "database unavailable"
+    )
+    if cleanup_fails:
+        mock_staged_upload_storage.delete_storage_key.side_effect = RuntimeError(
+            "cleanup unavailable"
+        )
+
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        await upload_requests_service.confirm_direct_upload(
+            photo_id=photo.id, requested_by=mock_staff_user
+        )
+
+    mock_staged_upload_storage.delete_storage_key.assert_awaited_once_with(
+        "staging/confirmed-upload-requests/snapshot.jpg"
+    )
+    mock_upload_request_photo_querier.fail_upload_request_photo_transfer.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_losing_confirmation_returns_winner_without_deleting_it(
+    upload_requests_service,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+    monkeypatch,
+):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AUTO_APPROVE", False)
+    pending = _make_photo(uuid.uuid4(), uuid.uuid4())
+    winner = dataclasses.replace(
+        pending,
+        transfer_status="uploaded",
+        staging_storage_key="staging/confirmed-upload-requests/winner.jpg",
+    )
+    mock_upload_request_photo_querier.get_upload_request_photo_by_id.side_effect = [
+        pending,
+        winner,
+    ]
+    mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
+        pending.upload_request_id, uuid.uuid4(), mock_staff_user.id, None
+    )
+    mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.return_value = None
+
+    result = await upload_requests_service.confirm_direct_upload(
+        photo_id=pending.id, requested_by=mock_staff_user
+    )
+
+    assert result == winner
+    mock_staged_upload_storage.delete_storage_key.assert_awaited_once_with(
+        "staging/confirmed-upload-requests/snapshot.jpg"
+    )
+
+
+@pytest.mark.asyncio
+async def test_transient_storage_failure_keeps_upload_retryable(
+    upload_requests_service,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+):
+    photo = _make_photo(uuid.uuid4(), uuid.uuid4())
+    mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
+        photo
+    )
+    mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
+        photo.upload_request_id, uuid.uuid4(), mock_staff_user.id, None
+    )
+    mock_staged_upload_storage.validate_and_freeze_direct_upload.side_effect = (
+        RuntimeError("storage unavailable")
+    )
+
+    with pytest.raises(RuntimeError, match="storage unavailable"):
+        await upload_requests_service.confirm_direct_upload(
+            photo_id=photo.id, requested_by=mock_staff_user
+        )
+
+    mock_upload_request_photo_querier.fail_upload_request_photo_transfer.assert_not_awaited()
+    mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.assert_not_awaited()

@@ -72,7 +72,8 @@ RETURNING *;
 UPDATE upload_request_photos
 SET transfer_status = 'uploaded',
     size_bytes = $2,
-    mime_type = $3
+    mime_type = $3,
+    staging_storage_key = $4
 WHERE id = $1
   AND transfer_status IN ('pending_upload', 'failed')
 RETURNING *;
@@ -86,7 +87,8 @@ RETURNING *;
 
 -- name: ResetUploadRequestPhotoTransferToPending :one
 UPDATE upload_request_photos
-SET transfer_status = 'pending_upload'
+SET transfer_status = 'pending_upload',
+    staging_storage_key = $2
 WHERE id = $1
   AND transfer_status IN ('pending_upload', 'failed')
 RETURNING *;

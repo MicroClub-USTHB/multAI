@@ -17,7 +17,8 @@ CONFIRM_UPLOAD_REQUEST_PHOTO_TRANSFER = """-- name: confirm_upload_request_photo
 UPDATE upload_request_photos
 SET transfer_status = 'uploaded',
     size_bytes = :p2,
-    mime_type = :p3
+    mime_type = :p3,
+    staging_storage_key = :p4
 WHERE id = :p1
   AND transfer_status IN ('pending_upload', 'failed')
 RETURNING id, upload_request_id, drive_file_id, file_name, mime_type, size_bytes, staging_storage_key, final_storage_key, taken_at, day_number, visibility, status, created_at, source, transfer_status
@@ -141,7 +142,8 @@ ORDER BY created_at ASC
 
 RESET_UPLOAD_REQUEST_PHOTO_TRANSFER_TO_PENDING = """-- name: reset_upload_request_photo_transfer_to_pending \\:one
 UPDATE upload_request_photos
-SET transfer_status = 'pending_upload'
+SET transfer_status = 'pending_upload',
+    staging_storage_key = :p2
 WHERE id = :p1
   AND transfer_status IN ('pending_upload', 'failed')
 RETURNING id, upload_request_id, drive_file_id, file_name, mime_type, size_bytes, staging_storage_key, final_storage_key, taken_at, day_number, visibility, status, created_at, source, transfer_status
@@ -169,8 +171,13 @@ class AsyncQuerier:
     def __init__(self, conn: sqlalchemy.ext.asyncio.AsyncConnection):
         self._conn = conn
 
-    async def confirm_upload_request_photo_transfer(self, *, id: uuid.UUID, size_bytes: int, mime_type: str) -> Optional[models.UploadRequestPhoto]:
-        row = (await self._conn.execute(sqlalchemy.text(CONFIRM_UPLOAD_REQUEST_PHOTO_TRANSFER), {"p1": id, "p2": size_bytes, "p3": mime_type})).first()
+    async def confirm_upload_request_photo_transfer(self, *, id: uuid.UUID, size_bytes: int, mime_type: str, staging_storage_key: str) -> Optional[models.UploadRequestPhoto]:
+        row = (await self._conn.execute(sqlalchemy.text(CONFIRM_UPLOAD_REQUEST_PHOTO_TRANSFER), {
+            "p1": id,
+            "p2": size_bytes,
+            "p3": mime_type,
+            "p4": staging_storage_key,
+        })).first()
         if row is None:
             return None
         return models.UploadRequestPhoto(
@@ -365,8 +372,8 @@ class AsyncQuerier:
                 transfer_status=row[14],
             )
 
-    async def reset_upload_request_photo_transfer_to_pending(self, *, id: uuid.UUID) -> Optional[models.UploadRequestPhoto]:
-        row = (await self._conn.execute(sqlalchemy.text(RESET_UPLOAD_REQUEST_PHOTO_TRANSFER_TO_PENDING), {"p1": id})).first()
+    async def reset_upload_request_photo_transfer_to_pending(self, *, id: uuid.UUID, staging_storage_key: str) -> Optional[models.UploadRequestPhoto]:
+        row = (await self._conn.execute(sqlalchemy.text(RESET_UPLOAD_REQUEST_PHOTO_TRANSFER_TO_PENDING), {"p1": id, "p2": staging_storage_key})).first()
         if row is None:
             return None
         return models.UploadRequestPhoto(

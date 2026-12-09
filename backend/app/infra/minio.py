@@ -5,9 +5,10 @@ import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 from fastapi import UploadFile
-from miniopy_async.commonconfig import CopySource
+from miniopy_async.commonconfig import ENABLED, CopySource, Filter
 from miniopy_async.error import S3Error
 from miniopy_async.api import Minio
+from miniopy_async.lifecycleconfig import Expiration, LifecycleConfig, Rule
 
 from app.core.utils import check_extension
 from app.core.exceptions import AppException
@@ -23,6 +24,7 @@ from app.core.constant import (
 IMAGES_BUCKET_NAME = CORE_IMAGES_BUCKET_NAME
 DOCUMENTS_BUCKET_NAME = CORE_DOCUMENTS_BUCKET_NAME
 WA_SIM_BUCKET_NAME = CORE_WA_SIM_BUCKET_NAME
+DIRECT_UPLOAD_SOURCE_PREFIX = "staging/direct-upload-sources/"
 
 
 async def init_minio_client(
@@ -62,6 +64,45 @@ async def init_minio_client(
     for bucket_name in [IMAGES_BUCKET_NAME, DOCUMENTS_BUCKET_NAME, WA_SIM_BUCKET_NAME]:
         if not await Bucket.client.bucket_exists(bucket_name):
             await Bucket.client.make_bucket(bucket_name)
+    await _ensure_direct_upload_source_expiration(Bucket.client)
+
+
+async def _ensure_direct_upload_source_expiration(client: Minio) -> None:
+    """Expire raw PUT targets without expiring accepted or Drive photos."""
+    try:
+        config = await client.get_bucket_lifecycle(IMAGES_BUCKET_NAME)
+    except S3Error as exc:
+        if exc.code != "NoSuchLifecycleConfiguration":
+            raise
+        config = None
+    rules = list(config.rules) if config is not None else []
+    if any(
+        rule.status == ENABLED
+        and rule.rule_filter is not None
+        and rule.rule_filter.prefix == DIRECT_UPLOAD_SOURCE_PREFIX
+        and rule.expiration is not None
+        and rule.expiration.days == 1
+        for rule in rules
+    ):
+        return
+
+    # Retain every existing rule, even if an administrator used our preferred ID.
+    base_rule_id = "multai-direct-upload-sources"
+    rule_id = base_rule_id
+    used_ids = {rule.rule_id for rule in rules}
+    suffix = 1
+    while rule_id in used_ids:
+        rule_id = f"{base_rule_id}-{suffix}"
+        suffix += 1
+    rules.append(
+        Rule(
+            ENABLED,
+            rule_filter=Filter(prefix=DIRECT_UPLOAD_SOURCE_PREFIX),
+            rule_id=rule_id,
+            expiration=Expiration(days=1),
+        )
+    )
+    await client.set_bucket_lifecycle(IMAGES_BUCKET_NAME, LifecycleConfig(rules))
 
 
 @dataclass(frozen=True)
@@ -109,7 +150,9 @@ class Bucket:
         )
         return object_name
 
-    async def get(self, object_name: str) -> tuple[bytes, str, str]:
+    async def get(
+        self, object_name: str, *, max_size: int | None = None
+    ) -> tuple[bytes, str, str]:
         try:
             res = await self.client.get_object(
                 bucket_name=self.bucket_name,
@@ -121,12 +164,29 @@ class Bucket:
             else:
                 raise e
 
-        data = await res.read()
-        content_type = res.content_type if res.content_type else DEFAULT_CONTENT_TYPE
-        filename = res.headers.get("x-amz-meta-filename", f"{object_name}")
-
-        res.close()
-        return (data, filename, content_type)
+        try:
+            if max_size is None:
+                data = await res.read()
+            else:
+                # Stat and GET may see different objects: a presigned PUT can
+                # replace the file between them. Bound the actual response.
+                chunks: list[bytes] = []
+                total = 0
+                while chunk := await res.content.read(min(65536, max_size - total + 1)):
+                    total += len(chunk)
+                    if total > max_size:
+                        raise AppException.bad_request(
+                            f"File exceeds maximum allowed size of {max_size} bytes"
+                        )
+                    chunks.append(chunk)
+                data = b"".join(chunks)
+            content_type = (
+                res.content_type if res.content_type else DEFAULT_CONTENT_TYPE
+            )
+            filename = res.headers.get("x-amz-meta-filename", f"{object_name}")
+            return (data, filename, content_type)
+        finally:
+            res.close()
 
     async def delete(self, object_name: str) -> None:
         await self.client.remove_object(

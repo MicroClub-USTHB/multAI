@@ -4,8 +4,17 @@ from dataclasses import dataclass
 from pathlib import Path
 import uuid
 
+import filetype  # type: ignore[import-untyped]
+from fastapi import HTTPException
+
+from app.core.constant import MAX_DIRECT_UPLOAD_SIZE, STORED_PHOTO_TYPES
 from app.core.exceptions import AppException
-from app.infra.minio import Bucket, IMAGES_BUCKET_NAME, ObjectStat
+from app.infra.minio import (
+    Bucket,
+    DIRECT_UPLOAD_SOURCE_PREFIX,
+    IMAGES_BUCKET_NAME,
+    ObjectStat,
+)
 
 
 @dataclass(frozen=True)
@@ -13,6 +22,11 @@ class StoredObject:
     storage_key: str
     content_type: str
     file_name: str
+
+
+@dataclass(frozen=True)
+class ValidatedUploadObject(StoredObject):
+    size_bytes: int
 
 
 @dataclass(frozen=True)
@@ -111,10 +125,11 @@ class StagedUploadStorageService:
         file_name: str,
         expires_seconds: int,
     ) -> tuple[str, str]:
-        storage_key = self.build_staging_key(
-            upload_request_id=upload_request_id,
-            photo_id=photo_id,
-            file_name=file_name,
+        # Raw direct uploads have their own expiring prefix. Drive staging and
+        # accepted snapshots must never inherit this temporary-object policy.
+        extension = Path(file_name).suffix.lower()
+        storage_key = (
+            f"{DIRECT_UPLOAD_SOURCE_PREFIX}{upload_request_id}/{photo_id}{extension}"
         )
         url = await self.bucket.presigned_put_url(
             storage_key, expires_seconds=expires_seconds
@@ -123,3 +138,59 @@ class StagedUploadStorageService:
 
     async def stat_staging_object(self, storage_key: str) -> ObjectStat | None:
         return await self.bucket.stat(storage_key)
+
+    async def validate_and_freeze_direct_upload(
+        self, *, staging_storage_key: str, file_name: str
+    ) -> ValidatedUploadObject:
+        """Accept a bounded image snapshot outside the presigned PUT's key.
+
+        Neither the stat metadata nor the PUT destination is trusted. Validate
+        the exact downloaded bytes, then store those bytes at a fresh key that
+        no client can overwrite with an outstanding upload URL.
+        """
+        stat = await self.stat_staging_object(staging_storage_key)
+        if stat is None:
+            raise AppException.bad_request(
+                "Upload did not complete — file not found in storage. Retry the upload."
+            )
+        if stat.size <= 0 or stat.size > MAX_DIRECT_UPLOAD_SIZE:
+            raise AppException.bad_request(
+                f"File must contain between 1 and {MAX_DIRECT_UPLOAD_SIZE} bytes"
+            )
+        content_type = (stat.content_type or "").split(";", 1)[0].strip().lower()
+        if content_type not in STORED_PHOTO_TYPES:
+            raise AppException.image_format_error(
+                "Only JPEG, PNG, HEIC and WebP photos can be uploaded."
+            )
+
+        try:
+            data, _, _ = await self.bucket.get(
+                staging_storage_key, max_size=MAX_DIRECT_UPLOAD_SIZE
+            )
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                raise AppException.bad_request(
+                    "Upload did not complete — file not found in storage. Retry the upload."
+                ) from exc
+            raise
+        kind = filetype.guess(data)
+        if kind is None or kind.mime not in STORED_PHOTO_TYPES:
+            raise AppException.image_format_error(
+                "Only JPEG, PNG, HEIC and WebP photos can be uploaded."
+            )
+
+        storage_key = (
+            f"staging/confirmed-upload-requests/{uuid.uuid4()}.{kind.extension}"
+        )
+        await self.bucket.put_bytes(
+            data=data,
+            object_name=storage_key,
+            content_type=kind.mime,
+            filename=file_name,
+        )
+        return ValidatedUploadObject(
+            storage_key=storage_key,
+            content_type=kind.mime,
+            file_name=file_name,
+            size_bytes=len(data),
+        )

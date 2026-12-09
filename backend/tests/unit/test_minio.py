@@ -4,7 +4,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import UploadFile
 from miniopy_async.api import Minio
+from miniopy_async.commonconfig import ENABLED, Filter
 from miniopy_async.error import S3Error
+from miniopy_async.lifecycleconfig import Expiration, LifecycleConfig, Rule
 
 from app.infra.minio import (
     Bucket,
@@ -20,6 +22,7 @@ def mock_minio_client():
     client = AsyncMock()
     # Mocking standard methods
     client.put_object = AsyncMock()
+    client.get_bucket_lifecycle.return_value = None
 
     mock_get_response = AsyncMock()
     mock_get_response.read = AsyncMock(return_value=b"fake_content")
@@ -53,6 +56,91 @@ async def test_init_minio_client(mock_minio_client):
         assert mock_minio_client.bucket_exists.call_count == 3
         assert mock_minio_client.make_bucket.call_count == 3
         assert Bucket.client == mock_minio_client
+
+
+@pytest.mark.asyncio
+async def test_init_minio_expires_only_raw_direct_upload_sources(mock_minio_client):
+    with patch("app.infra.minio.Minio", return_value=mock_minio_client):
+        await init_minio_client("minio", 9000, "root", "password")
+
+    mock_minio_client.get_bucket_lifecycle.assert_awaited_once_with("images")
+    call = mock_minio_client.set_bucket_lifecycle.call_args
+    assert call.args[0] == "images"
+    (rule,) = call.args[1].rules
+    assert rule.status == ENABLED
+    assert rule.rule_filter.prefix == "staging/direct-upload-sources/"
+    assert rule.expiration.days == 1
+
+
+@pytest.mark.asyncio
+async def test_init_minio_preserves_existing_rules_and_colliding_rule_id(
+    mock_minio_client,
+):
+    existing = Rule(
+        ENABLED,
+        rule_filter=Filter(prefix="events/"),
+        rule_id="multai-direct-upload-sources",
+        expiration=Expiration(days=365),
+    )
+    mock_minio_client.get_bucket_lifecycle.return_value = LifecycleConfig([existing])
+
+    with patch("app.infra.minio.Minio", return_value=mock_minio_client):
+        await init_minio_client("minio", 9000, "root", "password")
+
+    rules = mock_minio_client.set_bucket_lifecycle.call_args.args[1].rules
+    assert rules[0] is existing
+    assert len(rules) == 2
+    assert rules[1].rule_id == "multai-direct-upload-sources-1"
+    assert rules[1].rule_filter.prefix == "staging/direct-upload-sources/"
+    assert existing.expiration.days == 365
+
+
+@pytest.mark.asyncio
+async def test_init_minio_source_lifecycle_is_idempotent(mock_minio_client):
+    with patch("app.infra.minio.Minio", return_value=mock_minio_client):
+        await init_minio_client("minio", 9000, "root", "password")
+        config = mock_minio_client.set_bucket_lifecycle.call_args.args[1]
+        mock_minio_client.get_bucket_lifecycle.return_value = config
+        await init_minio_client("minio", 9000, "root", "password")
+
+    mock_minio_client.set_bucket_lifecycle.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_init_minio_accepts_missing_lifecycle_configuration(mock_minio_client):
+    mock_minio_client.get_bucket_lifecycle.side_effect = S3Error(
+        code="NoSuchLifecycleConfiguration",
+        message="missing",
+        resource="",
+        request_id="",
+        host_id="",
+        response=MagicMock(),
+    )
+
+    with patch("app.infra.minio.Minio", return_value=mock_minio_client):
+        await init_minio_client("minio", 9000, "root", "password")
+
+    mock_minio_client.set_bucket_lifecycle.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_init_minio_never_overwrites_an_unreadable_lifecycle_configuration(
+    mock_minio_client,
+):
+    mock_minio_client.get_bucket_lifecycle.side_effect = S3Error(
+        code="AccessDenied",
+        message="denied",
+        resource="",
+        request_id="",
+        host_id="",
+        response=MagicMock(),
+    )
+
+    with patch("app.infra.minio.Minio", return_value=mock_minio_client):
+        with pytest.raises(S3Error):
+            await init_minio_client("minio", 9000, "root", "password")
+
+    mock_minio_client.set_bucket_lifecycle.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -121,6 +209,54 @@ async def test_bucket_get_not_found(mock_minio_client):
         await bucket.get("test.jpg")
     assert exc.value.status_code == 404
     assert exc.value.detail == "File not found"
+
+
+@pytest.mark.asyncio
+async def test_bucket_get_with_limit_reads_complete_body_and_closes_response(
+    mock_minio_client,
+):
+    Bucket.client = mock_minio_client
+    response = mock_minio_client.get_object.return_value
+    stream = io.BytesIO(b"abcd")
+    response.content.read = AsyncMock(side_effect=lambda count: stream.read(count))
+
+    data, filename, content_type = await Bucket("images", "").get(
+        "photo.jpg", max_size=4
+    )
+
+    assert (data, filename, content_type) == (b"abcd", "test.jpg", "image/jpeg")
+    response.read.assert_not_awaited()
+    response.close.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_bucket_get_size_limit_stops_after_one_excess_byte(mock_minio_client):
+    from fastapi import HTTPException
+
+    Bucket.client = mock_minio_client
+    response = mock_minio_client.get_object.return_value
+    stream = io.BytesIO(b"abcdefghij")
+    response.content.read = AsyncMock(side_effect=lambda count: stream.read(count))
+
+    with pytest.raises(HTTPException) as raised:
+        await Bucket("images", "").get("photo.jpg", max_size=4)
+
+    assert raised.value.status_code == 400
+    assert stream.tell() == 5
+    response.read.assert_not_awaited()
+    response.close.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_bucket_get_read_failure_always_closes_response(mock_minio_client):
+    Bucket.client = mock_minio_client
+    response = mock_minio_client.get_object.return_value
+    response.content.read = AsyncMock(side_effect=RuntimeError("read failed"))
+
+    with pytest.raises(RuntimeError, match="read failed"):
+        await Bucket("images", "").get("photo.jpg", max_size=10)
+
+    response.close.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -313,7 +449,9 @@ async def test_presigned_put_url_uses_internal_client_without_signing_client(
     mock_minio_client,
 ):
     Bucket.client = mock_minio_client
-    mock_minio_client.presigned_put_object = AsyncMock(return_value="http://minio:9000/x")
+    mock_minio_client.presigned_put_object = AsyncMock(
+        return_value="http://minio:9000/x"
+    )
 
     url = await Bucket("images", "").presigned_put_url("a.jpg", expires_seconds=60)
 

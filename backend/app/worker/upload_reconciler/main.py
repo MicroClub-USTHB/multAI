@@ -1,5 +1,7 @@
 import asyncio
 
+from fastapi import HTTPException
+
 from app.core.config import settings
 from app.core.logger import logger
 from app.infra.database import engine
@@ -7,6 +9,15 @@ from app.service.staged_upload_storage import StagedUploadStorageService
 from db.generated import upload_request_photos as upload_request_photo_queries
 
 storage_service = StagedUploadStorageService()
+
+
+async def _delete_snapshot_best_effort(storage_key: str) -> None:
+    try:
+        await storage_service.delete_storage_key(storage_key)
+    except Exception:
+        logger.exception(
+            "upload_reconciler: failed to delete unused snapshot %s", storage_key
+        )
 
 
 async def run_reconcile_pass() -> None:
@@ -26,17 +37,35 @@ async def run_reconcile_pass() -> None:
         confirmed = 0
         failed = 0
         for photo in stale_photos:
-            stat = await storage_service.stat_staging_object(photo.staging_storage_key)
-            if stat is not None:
-                await querier.confirm_upload_request_photo_transfer(
-                    id=photo.id,
-                    size_bytes=stat.size,
-                    mime_type=stat.content_type,
+            try:
+                snapshot = await storage_service.validate_and_freeze_direct_upload(
+                    staging_storage_key=photo.staging_storage_key,
+                    file_name=photo.file_name,
                 )
-                confirmed += 1
+            except HTTPException as exc:
+                if exc.status_code != 400:
+                    raise
+                result = await querier.fail_upload_request_photo_transfer(id=photo.id)
+                if result is not None:
+                    failed += 1
+                continue
+
+            try:
+                result = await querier.confirm_upload_request_photo_transfer(
+                    id=photo.id,
+                    size_bytes=snapshot.size_bytes,
+                    mime_type=snapshot.content_type,
+                    staging_storage_key=snapshot.storage_key,
+                )
+            except Exception:
+                await _delete_snapshot_best_effort(snapshot.storage_key)
+                raise
+            if result is None:
+                # Another confirmer won. Its independently named snapshot must
+                # stay intact; only this attempt's unused object is removed.
+                await _delete_snapshot_best_effort(snapshot.storage_key)
             else:
-                await querier.fail_upload_request_photo_transfer(id=photo.id)
-                failed += 1
+                confirmed += 1
 
         logger.info(
             "upload_reconciler: reconciled %d stale photo(s) — %d confirmed, %d failed",

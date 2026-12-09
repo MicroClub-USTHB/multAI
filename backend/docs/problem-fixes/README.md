@@ -19,3 +19,4 @@ Each problem note should include:
 - [005 - Mobile auth bcrypt 72-byte truncation](005-mobile-auth-bcrypt-truncation.md)
 - [006 - Mobile auth password complexity policy](006-mobile-auth-password-complexity-policy.md)
 - [007 - Mobile auth rate limiting and brute-force protection](007-mobile-auth-rate-limiting-bruteforce.md)
+- [008 - Direct upload confirmation replay](008-direct-upload-confirmation-replay.md)

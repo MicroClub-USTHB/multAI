@@ -7,10 +7,11 @@ import json
 from typing import Literal
 import uuid
 
+from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
-from app.core.constant import STORED_PHOTO_TYPES, AuditEventType
+from app.core.constant import MAX_DIRECT_UPLOAD_SIZE, AuditEventType
 from app.core.exceptions import AppException
 from app.core.logger import logger
 from app.infra.google_drive import (
@@ -62,7 +63,7 @@ class UploadRequestGroupDetails:
 
 class UploadRequestsService:
     _allowed_mime_types = {"image/jpeg", "image/png", "image/webp"}
-    _max_photo_size_bytes = 20 * 1024 * 1024
+    _max_photo_size_bytes = MAX_DIRECT_UPLOAD_SIZE
     _max_request_batch_size = 20
     _promote_concurrency = 8
     _import_finished_statuses = {"completed", "failed"}
@@ -971,36 +972,11 @@ class UploadRequestsService:
             raise AppException.not_found("Upload photo not found")
         await self._ensure_photo_access(photo, requested_by)
 
-        stat = await self.staged_upload_storage.stat_staging_object(
-            photo.staging_storage_key
+        confirmed = (
+            photo
+            if photo.transfer_status == "uploaded"
+            else await self._confirm_direct_photo_snapshot(photo)
         )
-        if stat is None:
-            failed = await self.upload_request_photo_querier.fail_upload_request_photo_transfer(
-                id=photo_id
-            )
-            if failed is None:
-                raise AppException.internal_error("Failed to mark upload as failed")
-            raise AppException.bad_request(
-                "Upload did not complete — file not found in storage. Retry the upload."
-            )
-
-        # The presigned PUT doesn't sign the type: the uploader chose it.
-        content_type = (stat.content_type or "").split(";", 1)[0].strip().lower()
-        if content_type not in STORED_PHOTO_TYPES:
-            await self.upload_request_photo_querier.fail_upload_request_photo_transfer(
-                id=photo_id
-            )
-            raise AppException.bad_request(
-                "Only JPEG, PNG, HEIC and WebP photos can be uploaded."
-            )
-
-        confirmed = await self.upload_request_photo_querier.confirm_upload_request_photo_transfer(
-            id=photo_id,
-            size_bytes=stat.size,
-            mime_type=content_type,
-        )
-        if confirmed is None:
-            raise AppException.internal_error("Failed to confirm upload")
 
         if settings.AUTO_APPROVE:
             await self._maybe_auto_approve_group(
@@ -1009,6 +985,54 @@ class UploadRequestsService:
             )
 
         return confirmed
+
+    async def _confirm_direct_photo_snapshot(
+        self, photo: UploadRequestPhoto
+    ) -> UploadRequestPhoto:
+        try:
+            snapshot = (
+                await self.staged_upload_storage.validate_and_freeze_direct_upload(
+                    staging_storage_key=photo.staging_storage_key,
+                    file_name=photo.file_name,
+                )
+            )
+        except HTTPException as exc:
+            if exc.status_code in (400, 404):
+                await self.upload_request_photo_querier.fail_upload_request_photo_transfer(
+                    id=photo.id
+                )
+            raise
+
+        try:
+            confirmed = await self.upload_request_photo_querier.confirm_upload_request_photo_transfer(
+                id=photo.id,
+                size_bytes=snapshot.size_bytes,
+                mime_type=snapshot.content_type,
+                staging_storage_key=snapshot.storage_key,
+            )
+        except Exception:
+            await self._cleanup_unused_upload_snapshot(snapshot.storage_key)
+            raise
+        if confirmed is not None:
+            return confirmed
+
+        # Another confirmer may have won the conditional update. Its snapshot
+        # has a different key, so only delete the one created by this attempt.
+        await self._cleanup_unused_upload_snapshot(snapshot.storage_key)
+        latest = await self.upload_request_photo_querier.get_upload_request_photo_by_id(
+            id=photo.id
+        )
+        if latest is not None and latest.transfer_status == "uploaded":
+            return latest
+        raise AppException.conflict(
+            "Upload changed while it was being confirmed. Retry."
+        )
+
+    async def _cleanup_unused_upload_snapshot(self, storage_key: str) -> None:
+        try:
+            await self.staged_upload_storage.delete_storage_key(storage_key)
+        except Exception:
+            logger.exception("Failed to delete unused upload snapshot %s", storage_key)
 
     async def _pending_request_ids(self, group_id: uuid.UUID) -> list[uuid.UUID]:
         requests = self.upload_request_querier.list_upload_requests_by_group_id(
@@ -1141,7 +1165,7 @@ class UploadRequestsService:
                 expires_seconds=settings.DIRECT_UPLOAD_PRESIGN_EXPIRES_SECONDS,
             )
             reset_photo = await self.upload_request_photo_querier.reset_upload_request_photo_transfer_to_pending(
-                id=photo.id
+                id=photo.id, staging_storage_key=storage_key
             )
             if reset_photo is None:
                 continue
