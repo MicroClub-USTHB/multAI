@@ -79,8 +79,7 @@ async def test_blocked_user_access(client):
     async with engine.begin() as conn:
         uq = user_queries.AsyncQuerier(conn)
         user = await uq.create_user(
-            email=f"blocked-{uuid.uuid4()}@test.com", hashed_password="hash"
-        )
+            email=f"blocked-{uuid.uuid4()}@test.com", hashed_password="hash", discord_id=None)
         user_id = user.id
 
         # We need a session ID to put in the JWT, otherwise the auth dependency fails with "Invalid token"
@@ -126,8 +125,7 @@ async def test_rate_limiting(client):
     async with engine.begin() as conn:
         uq = user_queries.AsyncQuerier(conn)
         user = await uq.create_user(
-            email=f"rate-{uuid.uuid4()}@test.com", hashed_password="hash"
-        )
+            email=f"rate-{uuid.uuid4()}@test.com", hashed_password="hash", discord_id=None)
         user_id = user.id
         session_id = uuid.uuid4()
 
@@ -180,8 +178,7 @@ async def test_fast_path_rejects_idle_expired_cached_session(client):
     async with engine.begin() as conn:
         uq = user_queries.AsyncQuerier(conn)
         user = await uq.create_user(
-            email=f"idle-expired-{uuid.uuid4()}@test.com", hashed_password="hash"
-        )
+            email=f"idle-expired-{uuid.uuid4()}@test.com", hashed_password="hash", discord_id=None)
         user_id = user.id
         session_id = uuid.uuid4()
 
@@ -223,8 +220,7 @@ async def test_fast_path_rejects_absolute_expired_cached_session(client):
     async with engine.begin() as conn:
         uq = user_queries.AsyncQuerier(conn)
         user = await uq.create_user(
-            email=f"abs-expired-{uuid.uuid4()}@test.com", hashed_password="hash"
-        )
+            email=f"abs-expired-{uuid.uuid4()}@test.com", hashed_password="hash", discord_id=None)
         user_id = user.id
         session_id = uuid.uuid4()
 
