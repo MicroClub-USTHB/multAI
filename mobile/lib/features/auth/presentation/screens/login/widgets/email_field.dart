@@ -7,6 +7,7 @@ import '../../../../../../core/theme/app_theme_text_styles.dart';
 import '../../../../../../core/validators/validators.dart';
 import '../../../../../../core/widgets/app_svg_icon.dart';
 import '../../../../../../l10n/app_localizations.dart';
+import '../../../widgets/auth_field_error.dart';
 
 class EmailField extends StatelessWidget {
   final TextEditingController controller;
@@ -52,6 +53,7 @@ class EmailField extends StatelessWidget {
           minHeight: AppThemeMetrics.iconSm,
         ),
       ),
+      errorBuilder: (_, errorText) => AuthFieldError(errorText: errorText),
       validator: AppValidators.validateEmail,
     );
   }

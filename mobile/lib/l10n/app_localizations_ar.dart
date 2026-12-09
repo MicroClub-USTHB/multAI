@@ -317,4 +317,51 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get signUp => 'إنشاء حساب';
+
+  @override
+  String get joinTheAlbum => 'انضم إلى الألبوم';
+
+  @override
+  String get fullNameLabel => 'الاسم الكامل';
+
+  @override
+  String get fullNameHint => 'أدخل اسمك الكامل';
+
+  @override
+  String get fullNameRequired => 'الاسم الكامل مطلوب';
+
+  @override
+  String get confirmPasswordLabel => 'تأكيد كلمة المرور';
+
+  @override
+  String get confirmPasswordHint => 'أعد إدخال نفس كلمة المرور';
+
+  @override
+  String get signUpAction => 'إنشاء حساب';
+
+  @override
+  String get alreadyHaveAccount => 'لديك حساب بالفعل؟ ';
+
+  @override
+  String get checkYourEmail => 'تحقق من بريدك الإلكتروني';
+
+  @override
+  String get otpSentSubtitle => 'أرسلنا رمزًا مكونًا من 6 أرقام إلى ';
+
+  @override
+  String get verify => 'تحقق';
+
+  @override
+  String get resendCode => 'إعادة إرسال الرمز';
+
+  @override
+  String resendCodeCountdown(int seconds) {
+    return 'إعادة إرسال الرمز ($secondsث)';
+  }
+
+  @override
+  String get wrongEmail => 'بريد إلكتروني خاطئ؟ ';
+
+  @override
+  String get goBack => 'رجوع';
 }

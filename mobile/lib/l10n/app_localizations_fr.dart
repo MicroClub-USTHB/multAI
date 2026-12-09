@@ -321,4 +321,51 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get signUp => 'S\'inscrire';
+
+  @override
+  String get joinTheAlbum => 'Rejoindre l\'album';
+
+  @override
+  String get fullNameLabel => 'Nom complet';
+
+  @override
+  String get fullNameHint => 'Entrez votre nom complet';
+
+  @override
+  String get fullNameRequired => 'Le nom complet est requis';
+
+  @override
+  String get confirmPasswordLabel => 'Confirmer le mot de passe';
+
+  @override
+  String get confirmPasswordHint => 'saisissez à nouveau le mot de passe';
+
+  @override
+  String get signUpAction => 'S\'inscrire';
+
+  @override
+  String get alreadyHaveAccount => 'Vous avez déjà un compte ? ';
+
+  @override
+  String get checkYourEmail => 'Vérifiez votre e-mail';
+
+  @override
+  String get otpSentSubtitle => 'Nous avons envoyé un code à 6 chiffres à ';
+
+  @override
+  String get verify => 'Vérifier';
+
+  @override
+  String get resendCode => 'Renvoyer le code';
+
+  @override
+  String resendCodeCountdown(int seconds) {
+    return 'Renvoyer le code (${seconds}s)';
+  }
+
+  @override
+  String get wrongEmail => 'Mauvais e-mail ? ';
+
+  @override
+  String get goBack => 'Retour';
 }

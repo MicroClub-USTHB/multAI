@@ -110,5 +110,27 @@
   "passwordHint": "entrez votre mot de passe",
   "logIn": "Se connecter",
   "dontHaveAccount": "Vous n'avez pas de compte ? ",
-  "signUp": "S'inscrire"
+  "signUp": "S'inscrire",
+  "joinTheAlbum": "Rejoindre l'album",
+  "fullNameLabel": "Nom complet",
+  "fullNameHint": "Entrez votre nom complet",
+  "fullNameRequired": "Le nom complet est requis",
+  "confirmPasswordLabel": "Confirmer le mot de passe",
+  "confirmPasswordHint": "saisissez à nouveau le mot de passe",
+  "signUpAction": "S'inscrire",
+  "alreadyHaveAccount": "Vous avez déjà un compte ? ",
+  "checkYourEmail": "Vérifiez votre e-mail",
+  "otpSentSubtitle": "Nous avons envoyé un code à 6 chiffres à ",
+  "verify": "Vérifier",
+  "resendCode": "Renvoyer le code",
+  "resendCodeCountdown": "Renvoyer le code ({seconds}s)",
+  "@resendCodeCountdown": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "wrongEmail": "Mauvais e-mail ? ",
+  "goBack": "Retour"
 }

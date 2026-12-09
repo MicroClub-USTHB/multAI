@@ -7,6 +7,7 @@ import '../../../../../../core/theme/app_theme_text_styles.dart';
 import '../../../../../../core/validators/validators.dart';
 import '../../../../../../core/widgets/app_svg_icon.dart';
 import '../../../../../../l10n/app_localizations.dart';
+import '../../../widgets/auth_field_error.dart';
 
 class PasswordField extends StatelessWidget {
   final TextEditingController controller;
@@ -16,6 +17,7 @@ class PasswordField extends StatelessWidget {
   final VoidCallback onSubmit;
   final String? Function(String?)? validator;
   final String? hintText;
+  final TextInputAction textInputAction;
 
   const PasswordField({
     super.key,
@@ -26,6 +28,7 @@ class PasswordField extends StatelessWidget {
     required this.onSubmit,
     this.validator,
     this.hintText,
+    this.textInputAction = TextInputAction.done,
   });
 
   @override
@@ -37,7 +40,7 @@ class PasswordField extends StatelessWidget {
       controller: controller,
       focusNode: focusNode,
       obscureText: obscure,
-      textInputAction: TextInputAction.done,
+      textInputAction: textInputAction,
       autocorrect: false,
       enableSuggestions: false,
       style: AppThemeTextStyles.paragraphMdRegular(color: colors.primaryText),
@@ -53,6 +56,7 @@ class PasswordField extends StatelessWidget {
           ),
         ),
       ),
+      errorBuilder: (_, errorText) => AuthFieldError(errorText: errorText),
       validator: validator ?? AppValidators.validatePassword,
     );
   }

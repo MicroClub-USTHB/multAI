@@ -110,5 +110,27 @@
   "passwordHint": "أدخل كلمة المرور",
   "logIn": "تسجيل الدخول",
   "dontHaveAccount": "ليس لديك حساب؟ ",
-  "signUp": "إنشاء حساب"
+  "signUp": "إنشاء حساب",
+  "joinTheAlbum": "انضم إلى الألبوم",
+  "fullNameLabel": "الاسم الكامل",
+  "fullNameHint": "أدخل اسمك الكامل",
+  "fullNameRequired": "الاسم الكامل مطلوب",
+  "confirmPasswordLabel": "تأكيد كلمة المرور",
+  "confirmPasswordHint": "أعد إدخال نفس كلمة المرور",
+  "signUpAction": "إنشاء حساب",
+  "alreadyHaveAccount": "لديك حساب بالفعل؟ ",
+  "checkYourEmail": "تحقق من بريدك الإلكتروني",
+  "otpSentSubtitle": "أرسلنا رمزًا مكونًا من 6 أرقام إلى ",
+  "verify": "تحقق",
+  "resendCode": "إعادة إرسال الرمز",
+  "resendCodeCountdown": "إعادة إرسال الرمز ({seconds}ث)",
+  "@resendCodeCountdown": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "wrongEmail": "بريد إلكتروني خاطئ؟ ",
+  "goBack": "رجوع"
 }

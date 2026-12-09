@@ -317,4 +317,51 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get signUp => 'Sign Up';
+
+  @override
+  String get joinTheAlbum => 'Join the album';
+
+  @override
+  String get fullNameLabel => 'Full Name';
+
+  @override
+  String get fullNameHint => 'Enter your full name';
+
+  @override
+  String get fullNameRequired => 'Full name is required';
+
+  @override
+  String get confirmPasswordLabel => 'Confirm password';
+
+  @override
+  String get confirmPasswordHint => 're-enter the same password';
+
+  @override
+  String get signUpAction => 'Sign up';
+
+  @override
+  String get alreadyHaveAccount => 'Already have an account? ';
+
+  @override
+  String get checkYourEmail => 'Check your email';
+
+  @override
+  String get otpSentSubtitle => 'We sent a 6-digit code to ';
+
+  @override
+  String get verify => 'Verify';
+
+  @override
+  String get resendCode => 'Resend code';
+
+  @override
+  String resendCodeCountdown(int seconds) {
+    return 'Resend code (${seconds}s)';
+  }
+
+  @override
+  String get wrongEmail => 'Wrong email? ';
+
+  @override
+  String get goBack => 'Go back';
 }
