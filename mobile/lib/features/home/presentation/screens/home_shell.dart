@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:multai_mobile/core/constants/nav_items.dart';
+import 'package:multai_mobile/core/theme/app_palette.dart';
 import '../../../../../core/widgets/app_bottom_nav_bar.dart';
 
 class HomeShell extends StatelessWidget {
@@ -24,7 +25,8 @@ class HomeShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: context.colors.background,
+      extendBody: true,
       body: child,
       bottomNavigationBar: AppBottomNavBar(
         currentIndex: _currentNavIndex(context),

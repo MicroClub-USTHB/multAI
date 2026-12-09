@@ -292,6 +292,30 @@ abstract class AppLocalizations {
   /// **'ACCOUNT'**
   String get account;
 
+  /// No description provided for @navHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get navHome;
+
+  /// No description provided for @navEvents.
+  ///
+  /// In en, this message translates to:
+  /// **'Events'**
+  String get navEvents;
+
+  /// No description provided for @navGallery.
+  ///
+  /// In en, this message translates to:
+  /// **'Gallery'**
+  String get navGallery;
+
+  /// No description provided for @navProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile'**
+  String get navProfile;
+
   /// No description provided for @eventsTitle.
   ///
   /// In en, this message translates to:

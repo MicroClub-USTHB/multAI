@@ -110,6 +110,18 @@ class AppLocalizationsFr extends AppLocalizations {
   String get account => 'COMPTE';
 
   @override
+  String get navHome => 'Accueil';
+
+  @override
+  String get navEvents => 'Événements';
+
+  @override
+  String get navGallery => 'Galerie';
+
+  @override
+  String get navProfile => 'Profil';
+
+  @override
   String get eventsTitle => 'Événements MultiAi';
 
   @override

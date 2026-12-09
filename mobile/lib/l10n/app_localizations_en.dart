@@ -109,6 +109,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get account => 'ACCOUNT';
 
   @override
+  String get navHome => 'Home';
+
+  @override
+  String get navEvents => 'Events';
+
+  @override
+  String get navGallery => 'Gallery';
+
+  @override
+  String get navProfile => 'Profile';
+
+  @override
   String get eventsTitle => 'MultiAi Events';
 
   @override

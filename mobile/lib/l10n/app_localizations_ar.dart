@@ -110,6 +110,18 @@ class AppLocalizationsAr extends AppLocalizations {
   String get account => 'الحساب';
 
   @override
+  String get navHome => 'الرئيسية';
+
+  @override
+  String get navEvents => 'الفعاليات';
+
+  @override
+  String get navGallery => 'المعرض';
+
+  @override
+  String get navProfile => 'الملف';
+
+  @override
   String get eventsTitle => 'فعاليات MultiAi';
 
   @override
