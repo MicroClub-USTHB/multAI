@@ -9,6 +9,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.container import Container, get_container
+from app.core.stored_photo_response import stored_photo_response
 from app.deps.cookie_auth import get_current_staff_user, require_multi_team_lead_staff
 from app.router.mobile.uploads import upload_item
 from db.generated import models
@@ -42,10 +43,8 @@ async def preview_member_upload(
     container: Container = Depends(get_container),
 ) -> Response:
     data, filename, content_type = await container.member_upload_service.preview(upload_id)
-    return Response(
-        content=data,
-        media_type=content_type,
-        headers={"Content-Disposition": f'inline; filename="{filename}"', "Cache-Control": "private, no-store"},
+    return stored_photo_response(
+        data, filename, content_type, {"Cache-Control": "private, no-store"}
     )
 
 

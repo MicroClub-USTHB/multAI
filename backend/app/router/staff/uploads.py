@@ -7,6 +7,7 @@ from fastapi.responses import Response
 
 from app.container import Container, get_container
 from app.core.http_cache import etag_matches
+from app.core.stored_photo_response import stored_photo_response
 from app.deps.cookie_auth import (
     get_current_staff_user,
     require_multi_team_lead_staff,
@@ -186,15 +187,11 @@ async def preview_upload_request_photo(
         current_staff_user=current_staff_user,
     )
     etag = f'"{hashlib.sha256(preview.data).hexdigest()[:32]}"'
-    headers = {
-        "Content-Disposition": f'inline; filename="{preview.file_name}"',
-        "Cache-Control": "private, no-cache",
-        "ETag": etag,
-    }
+    headers = {"Cache-Control": "private, no-cache", "ETag": etag}
     if etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=headers)
-    return Response(
-        content=preview.data, media_type=preview.content_type, headers=headers
+    return stored_photo_response(
+        preview.data, preview.file_name, preview.content_type, headers
     )
 
 
