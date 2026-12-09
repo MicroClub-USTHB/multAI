@@ -26,6 +26,8 @@ def test_v1_quota() -> None:
 
 def test_thread_count_rounds_down_and_keeps_one() -> None:
     assert thread_count_for_quota(4.0, 32) == 4
+    # A cpuset can allow fewer CPUs than the quota.
+    assert thread_count_for_quota(8.0, 2) == 2
     assert thread_count_for_quota(1.5, 32) == 1
     assert thread_count_for_quota(0.5, 32) == 1
     assert thread_count_for_quota(None, 6) == 6

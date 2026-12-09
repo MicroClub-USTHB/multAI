@@ -40,10 +40,10 @@ def parse_cgroup_v1_cpu_quota(quota: str, period: str) -> float | None:
 
 
 def thread_count_for_quota(quota: float | None, affinity: int) -> int:
-    """Whole threads that fit in the quota, at least one."""
+    """Whole threads that fit in both the quota and the affinity, at least one."""
     if quota is None:
         return max(1, affinity)
-    return max(1, math.floor(quota))
+    return max(1, min(math.floor(quota), affinity))
 
 
 def _read(path: str) -> str | None:

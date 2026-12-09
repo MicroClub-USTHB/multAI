@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import onnxruntime  # type: ignore[import-untyped]
+import pytest
 
 from app.core.cpu import available_cpus
 from app.service.face_embedding import FaceEmbedding
@@ -49,3 +50,17 @@ def test_only_detection_and_recognition_are_loaded_with_session_options(
         assert opts.execution_mode == onnxruntime.ExecutionMode.ORT_SEQUENTIAL
     assert fe.model is not None
     assert set(fe.model.models) == {"detection", "recognition"}
+
+
+def test_a_missing_recognition_model_is_an_error(tmp_path) -> None:
+    (tmp_path / "det_10g.onnx").write_bytes(b"")
+    router = MagicMock()
+    router.get_model.return_value = SimpleNamespace(taskname="detection")
+
+    fe = FaceEmbedding(providers=["CPUExecutionProvider"])
+    with (
+        patch("app.service.face_embedding.ensure_available", return_value=str(tmp_path)),
+        patch("app.service.face_embedding.model_zoo.ModelRouter", return_value=router),
+    ):
+        with pytest.raises(RuntimeError, match="recognition"):
+            fe.load_model()

@@ -153,8 +153,11 @@ class FaceEmbedding:
                 models[model.taskname] = model
             else:
                 del model
-        if "detection" not in models:
-            raise RuntimeError(f"Detection model not found in {model_dir}")
+        missing = {"detection", "recognition"} - models.keys()
+        if missing:
+            raise RuntimeError(
+                f"Model(s) {', '.join(sorted(missing))} not found in {model_dir}"
+            )
 
         analysis = FaceAnalysis.__new__(FaceAnalysis)
         analysis.model_dir = model_dir
