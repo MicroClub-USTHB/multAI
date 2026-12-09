@@ -5,11 +5,15 @@ abstract class AppRoutes {
   // ── Auth ───────────────────────────────────────────────────────────────────
   static const String login = '/login';
   static const String register = '/register';
+  static const String forgotPassword = '/forgot-password';
 
   // ── Home shell ─────────────────────────────────────────────────────────────
   static const String home = '/home';
   static const String events = '/home/events';
-  static const String eventGrid = '/home/event-grid';
+
+  /// One event (its id); the route is [eventDetailPath].
+  static String eventDetail(String id) => '/home/events/$id';
+  static const String eventDetailPath = ':id';
   static const String gallery = '/home/gallery';
   static const String account = '/home/account';
 
@@ -19,7 +23,9 @@ abstract class AppRoutes {
   static const String notifications = '/home/notifications';
 
   // ── Backup & Albums ──────────────────────────────────────────────────────
-  static const String backup = '/backup';
-  static const String albums = '/albums';
-  static const String albumDetail = '/album-detail';
+  static const String albums = '/home/albums';
+  static const String albumDetail = '/home/album';
+  static const String favorites = '/home/favorites';
+  static const String uploads = '/home/uploads';
+
 }
