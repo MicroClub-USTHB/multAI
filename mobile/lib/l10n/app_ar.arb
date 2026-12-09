@@ -132,5 +132,20 @@
     }
   },
   "wrongEmail": "بريد إلكتروني خاطئ؟ ",
-  "goBack": "رجوع"
+  "goBack": "رجوع",
+  "verifyYourEmail": "تحقق من بريدك الإلكتروني",
+  "otpEnterCodeSubtitle": "يُرجى إدخال الرمز المكوّن من 6 أرقام الذي أرسلناه إلى بريدك الإلكتروني",
+  "otpIncorrectCode": "رمز غير صحيح. يُرجى المحاولة مرة أخرى.",
+  "didntReceiveAnything": "لم تتلقَ أي شيء؟",
+  "tryAgain": "حاول مرة أخرى",
+  "changeEmail": "تغيير البريد الإلكتروني",
+  "resendCodeQuestion": "إعادة إرسال الرمز؟",
+  "resendCodeModalPrefix": "سنرسل رمز تحقق جديدًا مكوّنًا من 6 أرقام إلى ",
+  "resendCodeModalSuffix": ".\nقد لا يعمل رمزك السابق بعد الآن.",
+  "resendAction": "إعادة إرسال",
+  "codeSentTitle": "تم إرسال الرمز",
+  "codeSentBody": "تم إرسال رمز تحقق جديد إلى عنوان بريدك الإلكتروني.",
+  "continueAction": "متابعة",
+  "couldntSendCodeTitle": "تعذّر إرسال الرمز",
+  "couldntSendCodeBody": "لم نتمكن من إرسال رمز تحقق جديد إلى عنوان بريدك الإلكتروني. يُرجى المحاولة مرة أخرى."
 }

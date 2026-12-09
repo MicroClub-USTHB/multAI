@@ -195,10 +195,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('Check your email'), findsOneWidget);
+    expect(find.text('Verify your email'), findsOneWidget);
     expect(find.text('Verify'), findsOneWidget);
     expect(find.text('Resend code'), findsOneWidget);
-    expect(find.text('Go back'), findsOneWidget);
+    expect(find.text('Change email'), findsOneWidget);
   });
 
   testWidgets('sends VerifyOtpRequested when Verify is tapped', (
@@ -217,6 +217,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     await tester.enterText(find.byType(TextFormField).first, '123456');
+    await tester.pump();
 
     await tester.ensureVisible(find.text('Verify'));
     await tester.tap(find.text('Verify'));

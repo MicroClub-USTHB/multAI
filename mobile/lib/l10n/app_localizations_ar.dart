@@ -364,4 +364,53 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get goBack => 'رجوع';
+
+  @override
+  String get verifyYourEmail => 'تحقق من بريدك الإلكتروني';
+
+  @override
+  String get otpEnterCodeSubtitle =>
+      'يُرجى إدخال الرمز المكوّن من 6 أرقام الذي أرسلناه إلى بريدك الإلكتروني';
+
+  @override
+  String get otpIncorrectCode => 'رمز غير صحيح. يُرجى المحاولة مرة أخرى.';
+
+  @override
+  String get didntReceiveAnything => 'لم تتلقَ أي شيء؟';
+
+  @override
+  String get tryAgain => 'حاول مرة أخرى';
+
+  @override
+  String get changeEmail => 'تغيير البريد الإلكتروني';
+
+  @override
+  String get resendCodeQuestion => 'إعادة إرسال الرمز؟';
+
+  @override
+  String get resendCodeModalPrefix =>
+      'سنرسل رمز تحقق جديدًا مكوّنًا من 6 أرقام إلى ';
+
+  @override
+  String get resendCodeModalSuffix => '.\nقد لا يعمل رمزك السابق بعد الآن.';
+
+  @override
+  String get resendAction => 'إعادة إرسال';
+
+  @override
+  String get codeSentTitle => 'تم إرسال الرمز';
+
+  @override
+  String get codeSentBody =>
+      'تم إرسال رمز تحقق جديد إلى عنوان بريدك الإلكتروني.';
+
+  @override
+  String get continueAction => 'متابعة';
+
+  @override
+  String get couldntSendCodeTitle => 'تعذّر إرسال الرمز';
+
+  @override
+  String get couldntSendCodeBody =>
+      'لم نتمكن من إرسال رمز تحقق جديد إلى عنوان بريدك الإلكتروني. يُرجى المحاولة مرة أخرى.';
 }

@@ -22,7 +22,12 @@ import '../../blocs/auth_bloc.dart';
 import '../../widgets/auth_primary_button.dart';
 import '../login/widgets/email_field.dart';
 import '../login/widgets/password_field.dart';
+import '../otp/otp_verification_view.dart';
+import '../otp/widgets/otp_code_input.dart';
+import '../otp/widgets/otp_resend_modals.dart';
 import 'widgets/full_name_field.dart';
+
+enum _OtpAction { none, verify, resend }
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
@@ -47,7 +52,15 @@ class _RegisterPageState extends State<RegisterPage> {
   bool _obscurePassword = true;
   bool _obscureConfirm = true;
   bool _hasError = false;
+
+  // OTP step state kept sticky across AuthLoading / AuthFailure / ResendOtpSuccess.
+  bool _isOtpStep = false;
+  bool _otpHasError = false;
+  _OtpAction _pendingOtpAction = _OtpAction.none;
   String? _pendingToken;
+  String _otpEmail = '';
+  int _resendCooldown = 0;
+  Timer? _resendTimer;
 
   @override
   void initState() {
@@ -56,10 +69,18 @@ class _RegisterPageState extends State<RegisterPage> {
     _emailFocusNode.addListener(_onFocusChanged);
     _passwordFocusNode.addListener(_onFocusChanged);
     _confirmPasswordFocusNode.addListener(_onFocusChanged);
+
+    final initialState = context.read<AuthBloc>().state;
+    if (initialState is AuthOtpSent) {
+      _isOtpStep = true;
+      _pendingToken = initialState.pendingToken;
+      _otpEmail = initialState.email;
+    }
   }
 
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _fullNameFocusNode.removeListener(_onFocusChanged);
     _emailFocusNode.removeListener(_onFocusChanged);
     _passwordFocusNode.removeListener(_onFocusChanged);
@@ -88,9 +109,8 @@ class _RegisterPageState extends State<RegisterPage> {
     });
   }
 
-  MascotPose _mascotPose(bool isOtpStep) {
+  MascotPose get _mascotPose {
     if (_hasError) return MascotPose.sad;
-    if (isOtpStep) return MascotPose.neutral;
     if (_passwordFocusNode.hasFocus) {
       return _obscurePassword ? MascotPose.lookUp : MascotPose.lookDown;
     }
@@ -102,6 +122,9 @@ class _RegisterPageState extends State<RegisterPage> {
     }
     return MascotPose.neutral;
   }
+
+  String get _activeOtpEmail =>
+      _otpEmail.isNotEmpty ? _otpEmail : _emailController.text.trim();
 
   /// Clears data left over from a previous account so a freshly registered
   /// user never sees the previous session's events, photos or notifications.
@@ -121,6 +144,23 @@ class _RegisterPageState extends State<RegisterPage> {
     }
   }
 
+  void _startResendCooldown() {
+    _resendTimer?.cancel();
+    setState(() => _resendCooldown = 60);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_resendCooldown <= 1) {
+        timer.cancel();
+        setState(() => _resendCooldown = 0);
+      } else {
+        setState(() => _resendCooldown -= 1);
+      }
+    });
+  }
+
   void _onSendOtpPressed() {
     if (!_formKey.currentState!.validate()) {
       setState(() => _hasError = true);
@@ -138,19 +178,72 @@ class _RegisterPageState extends State<RegisterPage> {
 
   void _onVerifyOtpPressed() {
     final otp = _otpController.text.trim();
-    if (otp.length != 6) {
-      setState(() => _hasError = true);
-      return;
-    }
-    setState(() => _hasError = false);
+    if (otp.length != OtpCodeInput.codeLength) return;
+    setState(() {
+      _otpHasError = false;
+      _pendingOtpAction = _OtpAction.verify;
+    });
     context.unfocus();
     context.read<AuthBloc>().add(
       VerifyOtpRequested(
-        email: _emailController.text.trim(),
+        email: _activeOtpEmail,
         password: _passwordController.text,
         otp: otp,
       ),
     );
+  }
+
+  void _onOtpTryAgainPressed() {
+    _otpController.clear();
+    setState(() {
+      _otpHasError = false;
+      _pendingOtpAction = _OtpAction.none;
+    });
+  }
+
+  void _onOtpCodeChanged(String _) {
+    if (_otpHasError) {
+      setState(() => _otpHasError = false);
+    }
+  }
+
+  void _onChangeEmailPressed() {
+    _resendTimer?.cancel();
+    _otpController.clear();
+    setState(() {
+      _isOtpStep = false;
+      _otpHasError = false;
+      _pendingOtpAction = _OtpAction.none;
+      _resendCooldown = 0;
+      _hasError = false;
+    });
+    context.read<AuthBloc>().add(ResetAuth());
+  }
+
+  Future<void> _onResendCodeTap() async {
+    final token = _pendingToken;
+    if (token == null || token.isEmpty || _resendCooldown > 0) return;
+
+    final confirmed = await showResendOtpConfirmDialog(
+      context,
+      email: _activeOtpEmail,
+    );
+    if (!mounted || confirmed != true) return;
+    _dispatchResendOtp(token);
+  }
+
+  void _dispatchResendOtp(String token) {
+    setState(() => _pendingOtpAction = _OtpAction.resend);
+    context.read<AuthBloc>().add(ResendOtpRequested(pendingToken: token));
+  }
+
+  Future<void> _handleResendFailure() async {
+    final retry = await showResendOtpErrorDialog(context);
+    if (!mounted || retry != true) return;
+    final token = _pendingToken;
+    if (token != null && token.isNotEmpty) {
+      _dispatchResendOtp(token);
+    }
   }
 
   @override
@@ -168,21 +261,46 @@ class _RegisterPageState extends State<RegisterPage> {
           _syncInitialProfileName();
           context.go(AppRoutes.faceEnrollment);
         } else if (state is AuthOtpSent) {
+          _otpController.clear();
           setState(() {
+            _isOtpStep = true;
             _pendingToken = state.pendingToken;
+            _otpEmail = state.email.isNotEmpty
+                ? state.email
+                : _emailController.text.trim();
+            _otpHasError = false;
+            _pendingOtpAction = _OtpAction.none;
             _hasError = false;
           });
         } else if (state is ResendOtpSuccess) {
-          setState(() => _pendingToken = state.pendingToken);
-        }
-        if (state is AuthFailure) {
-          setState(() => _hasError = true);
-          context.showErrorSnackBar(state.message);
+          _otpController.clear();
+          setState(() {
+            _pendingToken = state.pendingToken;
+            _otpHasError = false;
+            _pendingOtpAction = _OtpAction.none;
+          });
+          _startResendCooldown();
+          unawaited(showResendOtpSuccessDialog(context));
+        } else if (state is AuthFailure) {
+          if (_isOtpStep) {
+            final wasResend = _pendingOtpAction == _OtpAction.resend;
+            setState(() {
+              _pendingOtpAction = _OtpAction.none;
+              if (!wasResend) {
+                _otpHasError = true;
+              }
+            });
+            if (wasResend) {
+              unawaited(_handleResendFailure());
+            }
+          } else {
+            setState(() => _hasError = true);
+            context.showErrorSnackBar(state.message);
+          }
         }
       },
       builder: (context, state) {
         final isLoading = state is AuthLoading;
-        final isOtpStep = state is AuthOtpSent;
 
         return Scaffold(
           backgroundColor: colors.background,
@@ -209,74 +327,70 @@ class _RegisterPageState extends State<RegisterPage> {
                         constraints: const BoxConstraints(
                           maxWidth: AppThemeMetrics.authFormMaxWidth,
                         ),
-                        child: Form(
-                          key: _formKey,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Center(
-                                child: MultiAiMascot(
-                                  pose: _mascotPose(isOtpStep),
-                                  size: AppThemeMetrics.mascotSizeMd,
-                                ),
-                              ),
-                              const SizedBox(height: AppThemeMetrics.spacingXl),
-                              if (isOtpStep)
-                                _OtpFormContent(
-                                  email: _emailController.text.trim(),
-                                  pendingToken: _pendingToken,
-                                  otpController: _otpController,
-                                  isLoading: isLoading,
-                                  onVerify: _onVerifyOtpPressed,
-                                  onResend: (pendingToken) =>
-                                      context.read<AuthBloc>().add(
-                                        ResendOtpRequested(
-                                          pendingToken: pendingToken,
-                                        ),
+                        child: _isOtpStep
+                            ? OtpVerificationView(
+                                otpController: _otpController,
+                                isLoading: isLoading,
+                                hasError: _otpHasError,
+                                resendCooldownSeconds: _resendCooldown,
+                                canResend:
+                                    _pendingToken != null &&
+                                    _pendingToken!.isNotEmpty,
+                                onVerify: _onVerifyOtpPressed,
+                                onTryAgain: _onOtpTryAgainPressed,
+                                onChangeEmail: _onChangeEmailPressed,
+                                onResendTap: _onResendCodeTap,
+                                onCodeChanged: _onOtpCodeChanged,
+                              )
+                            : Form(
+                                key: _formKey,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Center(
+                                      child: MultiAiMascot(
+                                        pose: _mascotPose,
+                                        size: AppThemeMetrics.mascotSizeMd,
                                       ),
-                                )
-                              else
-                                _RegisterFormContent(
-                                  fullNameController: _fullNameController,
-                                  fullNameFocusNode: _fullNameFocusNode,
-                                  emailController: _emailController,
-                                  emailFocusNode: _emailFocusNode,
-                                  passwordController: _passwordController,
-                                  passwordFocusNode: _passwordFocusNode,
-                                  confirmPasswordController:
-                                      _confirmPasswordController,
-                                  confirmPasswordFocusNode:
-                                      _confirmPasswordFocusNode,
-                                  obscurePassword: _obscurePassword,
-                                  obscureConfirm: _obscureConfirm,
-                                  isLoading: isLoading,
-                                  onTogglePassword: () => setState(
-                                    () => _obscurePassword = !_obscurePassword,
-                                  ),
-                                  onToggleConfirm: () => setState(
-                                    () => _obscureConfirm = !_obscureConfirm,
-                                  ),
-                                  onSubmit: _onSendOtpPressed,
+                                    ),
+                                    const SizedBox(
+                                      height: AppThemeMetrics.spacingXl,
+                                    ),
+                                    _RegisterFormContent(
+                                      fullNameController: _fullNameController,
+                                      fullNameFocusNode: _fullNameFocusNode,
+                                      emailController: _emailController,
+                                      emailFocusNode: _emailFocusNode,
+                                      passwordController: _passwordController,
+                                      passwordFocusNode: _passwordFocusNode,
+                                      confirmPasswordController:
+                                          _confirmPasswordController,
+                                      confirmPasswordFocusNode:
+                                          _confirmPasswordFocusNode,
+                                      obscurePassword: _obscurePassword,
+                                      obscureConfirm: _obscureConfirm,
+                                      isLoading: isLoading,
+                                      onTogglePassword: () => setState(
+                                        () => _obscurePassword =
+                                            !_obscurePassword,
+                                      ),
+                                      onToggleConfirm: () => setState(
+                                        () =>
+                                            _obscureConfirm = !_obscureConfirm,
+                                      ),
+                                      onSubmit: _onSendOtpPressed,
+                                    ),
+                                    const SizedBox(
+                                      height: AppThemeMetrics.spacingSmMd,
+                                    ),
+                                    _BottomSignInLink(
+                                      onTap: () => context.go(AppRoutes.login),
+                                    ),
+                                  ],
                                 ),
-                              const SizedBox(
-                                height: AppThemeMetrics.spacingSmMd,
                               ),
-                              _BottomLink(
-                                isOtpStep: isOtpStep,
-                                onTap: () {
-                                  if (isOtpStep) {
-                                    _otpController.clear();
-                                    setState(() => _hasError = false);
-                                    context.read<AuthBloc>().add(ResetAuth());
-                                  } else {
-                                    context.go(AppRoutes.login);
-                                  }
-                                },
-                              ),
-                            ],
-                          ),
-                        ),
                       ),
                     ),
                   ),
@@ -433,150 +547,6 @@ class _RegisterFormContent extends StatelessWidget {
   }
 }
 
-// ── OTP step (step 2) ──────────────────────────────────────────────────────────
-
-class _OtpFormContent extends StatefulWidget {
-  final String email;
-  final String? pendingToken;
-  final TextEditingController otpController;
-  final bool isLoading;
-  final VoidCallback onVerify;
-  final void Function(String pendingToken) onResend;
-
-  const _OtpFormContent({
-    required this.email,
-    required this.pendingToken,
-    required this.otpController,
-    required this.isLoading,
-    required this.onVerify,
-    required this.onResend,
-  });
-
-  @override
-  State<_OtpFormContent> createState() => _OtpFormContentState();
-}
-
-class _OtpFormContentState extends State<_OtpFormContent> {
-  int _countdown = 0;
-  Timer? _timer;
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  void _startCountdown() {
-    _timer?.cancel();
-    setState(() => _countdown = 60);
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_countdown <= 1) {
-        timer.cancel();
-        setState(() => _countdown = 0);
-      } else {
-        setState(() => _countdown = _countdown - 1);
-      }
-    });
-  }
-
-  void _onResendPressed() {
-    final token = widget.pendingToken;
-    if (token == null || token.isEmpty || _countdown > 0) return;
-    widget.onResend(token);
-    _startCountdown();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final l10n = AppLocalizations.of(context);
-    final canResend = _countdown == 0 && widget.pendingToken != null;
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          l10n?.checkYourEmail ?? 'Check your email',
-          textAlign: TextAlign.center,
-          style: AppThemeTextStyles.headerSmSemiBold(
-            color: colors.primaryAccent,
-          ),
-        ),
-        const SizedBox(height: AppThemeMetrics.spacingSm),
-        RichText(
-          textAlign: TextAlign.center,
-          text: TextSpan(
-            style: AppThemeTextStyles.paragraphMdMedium(
-              color: colors.primaryText,
-            ),
-            children: [
-              TextSpan(
-                text: l10n?.otpSentSubtitle ?? 'We sent a 6-digit code to ',
-              ),
-              TextSpan(
-                text: widget.email,
-                style: AppThemeTextStyles.paragraphMdSemiBold(
-                  color: colors.primaryAccent,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppThemeMetrics.spacingXl),
-
-        // OTP input — centered, spaced digits (full 6-box redesign in #182)
-        TextFormField(
-          controller: widget.otpController,
-          keyboardType: TextInputType.number,
-          maxLength: 6,
-          textAlign: TextAlign.center,
-          autofocus: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          autofillHints: const [AutofillHints.oneTimeCode],
-          style: AppThemeTextStyles.headerSmBold(
-            color: colors.primaryText,
-          ).copyWith(letterSpacing: AppThemeMetrics.spacingSmMd),
-          decoration: InputDecoration(
-            counterText: '',
-            hintText: '------',
-            hintStyle: AppThemeTextStyles.headerSmBold(
-              color: colors.mutedForeground,
-            ).copyWith(letterSpacing: AppThemeMetrics.spacingSmMd),
-          ),
-        ),
-        const SizedBox(height: AppThemeMetrics.spacingXl),
-
-        AuthPrimaryButton(
-          label: l10n?.verify ?? 'Verify',
-          isLoading: widget.isLoading,
-          onPressed: widget.onVerify,
-        ),
-        const SizedBox(height: AppThemeMetrics.spacingMd),
-
-        // Resend link with countdown
-        Center(
-          child: TextButton(
-            onPressed: widget.isLoading || !canResend
-                ? null
-                : _onResendPressed,
-            child: Text(
-              _countdown > 0
-                  ? (l10n?.resendCodeCountdown(_countdown) ??
-                        'Resend code (${_countdown}s)')
-                  : (l10n?.resendCode ?? 'Resend code'),
-              style: AppThemeTextStyles.paragraphSmSemiBold(
-                color: canResend ? colors.accent : colors.mutedForeground,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 // ── Password strength indicator ────────────────────────────────────────────────
 
 class _PasswordStrengthIndicator extends StatefulWidget {
@@ -676,13 +646,12 @@ class _PasswordStrengthIndicatorState
   }
 }
 
-// ── Bottom sign-in / go-back link ──────────────────────────────────────────────
+// ── Bottom sign-in link ────────────────────────────────────────────────────────
 
-class _BottomLink extends StatelessWidget {
-  final bool isOtpStep;
+class _BottomSignInLink extends StatelessWidget {
   final VoidCallback onTap;
 
-  const _BottomLink({required this.isOtpStep, required this.onTap});
+  const _BottomSignInLink({required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -694,9 +663,7 @@ class _BottomLink extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text(
-          isOtpStep
-              ? (l10n?.wrongEmail ?? 'Wrong email? ')
-              : (l10n?.alreadyHaveAccount ?? 'Already have an account? '),
+          l10n?.alreadyHaveAccount ?? 'Already have an account? ',
           style: AppThemeTextStyles.paragraphSmMedium(
             color: colors.mutedForeground,
           ),
@@ -708,9 +675,7 @@ class _BottomLink extends StatelessWidget {
               vertical: AppThemeMetrics.spacingXs,
             ),
             child: Text(
-              isOtpStep
-                  ? (l10n?.goBack ?? 'Go back')
-                  : (l10n?.logIn ?? 'Log in'),
+              l10n?.logIn ?? 'Log in',
               style: AppThemeTextStyles.paragraphSmSemiBold(
                 color: colors.accent,
               ),

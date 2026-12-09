@@ -148,6 +148,8 @@ abstract class AppThemeMetrics {
 
   // Card and layout measurements.
   static const double authFormMaxWidth = 375.0;
+  static const double otpCellHeight = 64.0;
+  static const double otpActiveRingWidth = 3.0;
   static const double activeCardAspectWidth = 358.0;
   static const double activeCardBreakpoint = 350.0;
   static const double statusDotSize = 10.0;

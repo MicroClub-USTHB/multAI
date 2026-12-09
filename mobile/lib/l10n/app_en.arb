@@ -127,5 +127,20 @@
     }
   },
   "wrongEmail": "Wrong email? ",
-  "goBack": "Go back"
+  "goBack": "Go back",
+  "verifyYourEmail": "Verify your email",
+  "otpEnterCodeSubtitle": "Please enter the 6 digit code we sent to your email",
+  "otpIncorrectCode": "Incorrect code. Please try again.",
+  "didntReceiveAnything": "Didn't receive anything?",
+  "tryAgain": "Try again",
+  "changeEmail": "Change email",
+  "resendCodeQuestion": "Resend code?",
+  "resendCodeModalPrefix": "We'll send a new 6-digit verification code to ",
+  "resendCodeModalSuffix": ".\nYour previous code may no longer work.",
+  "resendAction": "Resend",
+  "codeSentTitle": "Code sent",
+  "codeSentBody": "A new verification code has been sent to your email address.",
+  "continueAction": "Continue",
+  "couldntSendCodeTitle": "Couldn't send code",
+  "couldntSendCodeBody": "We couldn't send a new verification code to your email address. Please try again."
 }

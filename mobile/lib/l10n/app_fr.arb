@@ -132,5 +132,20 @@
     }
   },
   "wrongEmail": "Mauvais e-mail ? ",
-  "goBack": "Retour"
+  "goBack": "Retour",
+  "verifyYourEmail": "Vérifiez votre e-mail",
+  "otpEnterCodeSubtitle": "Veuillez entrer le code à 6 chiffres envoyé à votre e-mail",
+  "otpIncorrectCode": "Code incorrect. Veuillez réessayer.",
+  "didntReceiveAnything": "Vous n'avez rien reçu ?",
+  "tryAgain": "Réessayer",
+  "changeEmail": "Changer d'e-mail",
+  "resendCodeQuestion": "Renvoyer le code ?",
+  "resendCodeModalPrefix": "Nous allons envoyer un nouveau code de vérification à 6 chiffres à ",
+  "resendCodeModalSuffix": ".\nVotre code précédent risque de ne plus fonctionner.",
+  "resendAction": "Renvoyer",
+  "codeSentTitle": "Code envoyé",
+  "codeSentBody": "Un nouveau code de vérification a été envoyé à votre adresse e-mail.",
+  "continueAction": "Continuer",
+  "couldntSendCodeTitle": "Impossible d'envoyer le code",
+  "couldntSendCodeBody": "Nous n'avons pas pu envoyer de nouveau code de vérification à votre adresse e-mail. Veuillez réessayer."
 }

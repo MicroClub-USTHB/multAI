@@ -364,4 +364,54 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get goBack => 'Go back';
+
+  @override
+  String get verifyYourEmail => 'Verify your email';
+
+  @override
+  String get otpEnterCodeSubtitle =>
+      'Please enter the 6 digit code we sent to your email';
+
+  @override
+  String get otpIncorrectCode => 'Incorrect code. Please try again.';
+
+  @override
+  String get didntReceiveAnything => 'Didn\'t receive anything?';
+
+  @override
+  String get tryAgain => 'Try again';
+
+  @override
+  String get changeEmail => 'Change email';
+
+  @override
+  String get resendCodeQuestion => 'Resend code?';
+
+  @override
+  String get resendCodeModalPrefix =>
+      'We\'ll send a new 6-digit verification code to ';
+
+  @override
+  String get resendCodeModalSuffix =>
+      '.\nYour previous code may no longer work.';
+
+  @override
+  String get resendAction => 'Resend';
+
+  @override
+  String get codeSentTitle => 'Code sent';
+
+  @override
+  String get codeSentBody =>
+      'A new verification code has been sent to your email address.';
+
+  @override
+  String get continueAction => 'Continue';
+
+  @override
+  String get couldntSendCodeTitle => 'Couldn\'t send code';
+
+  @override
+  String get couldntSendCodeBody =>
+      'We couldn\'t send a new verification code to your email address. Please try again.';
 }

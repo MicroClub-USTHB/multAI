@@ -368,4 +368,54 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get goBack => 'Retour';
+
+  @override
+  String get verifyYourEmail => 'Vérifiez votre e-mail';
+
+  @override
+  String get otpEnterCodeSubtitle =>
+      'Veuillez entrer le code à 6 chiffres envoyé à votre e-mail';
+
+  @override
+  String get otpIncorrectCode => 'Code incorrect. Veuillez réessayer.';
+
+  @override
+  String get didntReceiveAnything => 'Vous n\'avez rien reçu ?';
+
+  @override
+  String get tryAgain => 'Réessayer';
+
+  @override
+  String get changeEmail => 'Changer d\'e-mail';
+
+  @override
+  String get resendCodeQuestion => 'Renvoyer le code ?';
+
+  @override
+  String get resendCodeModalPrefix =>
+      'Nous allons envoyer un nouveau code de vérification à 6 chiffres à ';
+
+  @override
+  String get resendCodeModalSuffix =>
+      '.\nVotre code précédent risque de ne plus fonctionner.';
+
+  @override
+  String get resendAction => 'Renvoyer';
+
+  @override
+  String get codeSentTitle => 'Code envoyé';
+
+  @override
+  String get codeSentBody =>
+      'Un nouveau code de vérification a été envoyé à votre adresse e-mail.';
+
+  @override
+  String get continueAction => 'Continuer';
+
+  @override
+  String get couldntSendCodeTitle => 'Impossible d\'envoyer le code';
+
+  @override
+  String get couldntSendCodeBody =>
+      'Nous n\'avons pas pu envoyer de nouveau code de vérification à votre adresse e-mail. Veuillez réessayer.';
 }

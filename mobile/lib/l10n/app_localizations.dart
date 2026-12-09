@@ -789,6 +789,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Go back'**
   String get goBack;
+
+  /// No description provided for @verifyYourEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify your email'**
+  String get verifyYourEmail;
+
+  /// No description provided for @otpEnterCodeSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter the 6 digit code we sent to your email'**
+  String get otpEnterCodeSubtitle;
+
+  /// No description provided for @otpIncorrectCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Incorrect code. Please try again.'**
+  String get otpIncorrectCode;
+
+  /// No description provided for @didntReceiveAnything.
+  ///
+  /// In en, this message translates to:
+  /// **'Didn\'t receive anything?'**
+  String get didntReceiveAnything;
+
+  /// No description provided for @tryAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get tryAgain;
+
+  /// No description provided for @changeEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Change email'**
+  String get changeEmail;
+
+  /// No description provided for @resendCodeQuestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Resend code?'**
+  String get resendCodeQuestion;
+
+  /// No description provided for @resendCodeModalPrefix.
+  ///
+  /// In en, this message translates to:
+  /// **'We\'ll send a new 6-digit verification code to '**
+  String get resendCodeModalPrefix;
+
+  /// No description provided for @resendCodeModalSuffix.
+  ///
+  /// In en, this message translates to:
+  /// **'.\nYour previous code may no longer work.'**
+  String get resendCodeModalSuffix;
+
+  /// No description provided for @resendAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Resend'**
+  String get resendAction;
+
+  /// No description provided for @codeSentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Code sent'**
+  String get codeSentTitle;
+
+  /// No description provided for @codeSentBody.
+  ///
+  /// In en, this message translates to:
+  /// **'A new verification code has been sent to your email address.'**
+  String get codeSentBody;
+
+  /// No description provided for @continueAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get continueAction;
+
+  /// No description provided for @couldntSendCodeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t send code'**
+  String get couldntSendCodeTitle;
+
+  /// No description provided for @couldntSendCodeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'We couldn\'t send a new verification code to your email address. Please try again.'**
+  String get couldntSendCodeBody;
 }
 
 class _AppLocalizationsDelegate
