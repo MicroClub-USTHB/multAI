@@ -107,13 +107,17 @@ class PhotoVariantService:
         is still served, as its original."""
         try:
             rendered = await asyncio.to_thread(render_variants, original)
-            for size, data in rendered.items():
-                await self.bucket.put_bytes(
-                    data=data,
-                    object_name=variant_key(photo_id, size),
-                    content_type=VARIANT_CONTENT_TYPE,
-                    filename=variant_filename(photo_id, size),
+            await asyncio.gather(
+                *(
+                    self.bucket.put_bytes(
+                        data=data,
+                        object_name=variant_key(photo_id, size),
+                        content_type=VARIANT_CONTENT_TYPE,
+                        filename=variant_filename(photo_id, size),
+                    )
+                    for size, data in rendered.items()
                 )
+            )
         except Exception as exc:
             logger.warning(
                 "Could not make smaller copies of photo %s: %s", photo_id, exc
