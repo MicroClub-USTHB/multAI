@@ -601,6 +601,19 @@ class UploadRequestsService:
             "You are not allowed to access this upload request"
         )
 
+    async def _ensure_photo_access(
+        self, photo: UploadRequestPhoto, current_staff_user: StaffUser
+    ) -> None:
+        upload_request = await self.upload_request_querier.get_upload_request_by_id(
+            id=photo.upload_request_id
+        )
+        if upload_request is None:
+            raise AppException.not_found("Upload request not found")
+        self._ensure_request_access(
+            current_staff_user=current_staff_user,
+            upload_request=upload_request,
+        )
+
     def _ensure_group_access(
         self,
         *,
@@ -956,6 +969,7 @@ class UploadRequestsService:
         )
         if photo is None:
             raise AppException.not_found("Upload photo not found")
+        await self._ensure_photo_access(photo, requested_by)
 
         stat = await self.staged_upload_storage.stat_staging_object(
             photo.staging_storage_key
@@ -1068,6 +1082,7 @@ class UploadRequestsService:
         )
         if photo is None:
             raise AppException.not_found("Upload photo not found")
+        await self._ensure_photo_access(photo, requested_by)
 
         failed = (
             await self.upload_request_photo_querier.fail_upload_request_photo_transfer(
