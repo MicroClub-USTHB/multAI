@@ -181,6 +181,7 @@ class Container:
         self.photo_approval_service = PhotoApprovalService(
             photo_approval_querier=self.photo_approval_querier,
             photo_querier=self.photo_querier,
+            photo_face_querier=self.photo_face_querier,
             storage_service=self.staged_upload_storage_service,
             audit_service=self.audit_service,
             variant_service=self.photo_variant_service,

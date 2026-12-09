@@ -18,6 +18,7 @@ from db.generated import staff_user as staff_queries
 from db.generated import events as event_queries
 from db.generated import photos as photo_queries
 from db.generated import photo_approvals as approval_queries
+from db.generated import photo_faces as photo_face_queries
 
 
 # ===========================================================================
@@ -64,6 +65,7 @@ def approval_service(
     return PhotoApprovalService(
         photo_approval_querier=approval_queries.AsyncQuerier(db_conn),
         photo_querier=photo_queries.AsyncQuerier(db_conn),
+        photo_face_querier=photo_face_queries.AsyncQuerier(db_conn),
         storage_service=mock_storage,
         audit_service=mock_audit,
     )
@@ -246,6 +248,24 @@ async def test_group_photo_rejection_deletes_storage(
     await aq.create_photo_approval(
         photo_id=photo_id, user_id=user1_id, decision="pending"
     )
+    # The face the worker found on it, matched to user 1.
+    embedding = "[" + ",".join(["0.1"] * 512) + "]"
+    face_id = (
+        await db_conn.execute(
+            text(
+                "INSERT INTO photo_faces (photo_id, face_index, embedding) "
+                "VALUES (:photo_id, 0, CAST(:embedding AS vector)) RETURNING id"
+            ),
+            {"photo_id": photo_id, "embedding": embedding},
+        )
+    ).scalar_one()
+    await db_conn.execute(
+        text(
+            "INSERT INTO face_matches (photo_face_id, user_id, confidence) "
+            "VALUES (:face_id, :user_id, 0.9)"
+        ),
+        {"face_id": face_id, "user_id": user1_id},
+    )
 
     try:
         # 2. User 1 rejects
@@ -259,6 +279,18 @@ async def test_group_photo_rejection_deletes_storage(
 
         photo = await photo_queries.AsyncQuerier(db_conn).get_photo_by_id(id=photo_id)
         assert photo.status == "rejected"
+
+        # No face data is kept from a rejected photo.
+        faces_left = await db_conn.execute(
+            text("SELECT COUNT(*) FROM photo_faces WHERE photo_id = :photo_id"),
+            {"photo_id": photo_id},
+        )
+        assert faces_left.scalar_one() == 0
+        matches_left = await db_conn.execute(
+            text("SELECT COUNT(*) FROM face_matches WHERE photo_face_id = :face_id"),
+            {"face_id": face_id},
+        )
+        assert matches_left.scalar_one() == 0
 
     finally:
         await db_conn.execute(

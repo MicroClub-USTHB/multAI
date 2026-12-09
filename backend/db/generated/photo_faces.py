@@ -25,6 +25,12 @@ RETURNING photo_face_id
 """
 
 
+DELETE_PHOTO_FACES_BY_PHOTO_ID = """-- name: delete_photo_faces_by_photo_id \\:exec
+DELETE FROM photo_faces
+WHERE photo_id = :p1
+"""
+
+
 FIND_PAST_FACES_FOR_USER = """-- name: find_past_faces_for_user \\:many
 WITH me AS MATERIALIZED (
     SELECT u.id AS member_id, u.face_embedding
@@ -354,6 +360,9 @@ class AsyncQuerier:
         result = await self._conn.stream(sqlalchemy.text(DELETE_FACE_MATCHES_FOR_USER), {"p1": user_id})
         async for row in result:
             yield row[0]
+
+    async def delete_photo_faces_by_photo_id(self, *, photo_id: uuid.UUID) -> None:
+        await self._conn.execute(sqlalchemy.text(DELETE_PHOTO_FACES_BY_PHOTO_ID), {"p1": photo_id})
 
     async def find_past_faces_for_user(self, *, max_distance: float, user_id: uuid.UUID, event_id: Optional[uuid.UUID], max_faces: int) -> AsyncIterator[FindPastFacesForUserRow]:
         result = await self._conn.stream(sqlalchemy.text(FIND_PAST_FACES_FOR_USER), {
