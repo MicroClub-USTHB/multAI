@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import 'app_theme_colors.dart';
+import 'app_theme_colors_light.dart';
 import 'app_theme_data.dart';
 import 'app_theme_metrics.dart';
 import 'app_theme_text_styles.dart';
 
+export '../constants/app_icons.dart';
 export 'app_palette.dart';
 export 'app_theme_colors.dart';
+export 'app_theme_colors_light.dart';
 export 'app_theme_data.dart';
 export 'app_theme_metrics.dart';
 export 'app_theme_text_styles.dart';
@@ -16,18 +19,19 @@ abstract class AppTheme {
   AppTheme._();
 
   static final ValueNotifier<ThemeMode> themeMode = ValueNotifier(
-    ThemeMode.dark,
+    ThemeMode.light,
   );
 
   static ThemeData get lightTheme => AppThemeData.lightTheme;
   static ThemeData get darkTheme => AppThemeData.darkTheme;
 
-  // Color aliases.
-  static const Color primaryColor = AppThemeColors.primaryAccent;
-  static const Color primaryAccent = AppThemeColors.primaryAccent;
-  static const Color secondaryColor = AppThemeColors.secondaryAccent;
-  static const Color secondaryAccent = AppThemeColors.secondaryAccent;
-  static const Color accentColor = AppThemeColors.accent;
+  // Brand & primary color aliases (light-first brand defaults).
+  static const Color brandBlue = AppThemeColorsLight.brandBlue;
+  static const Color primaryColor = AppThemeColorsLight.primaryAccent;
+  static const Color primaryAccent = AppThemeColorsLight.primaryAccent;
+  static const Color secondaryColor = AppThemeColorsLight.secondaryAccent;
+  static const Color secondaryAccent = AppThemeColorsLight.secondaryAccent;
+  static const Color accentColor = AppThemeColorsLight.accent;
   static const Color backgroundColor = AppThemeColors.background;
   static const Color surfaceColor = AppThemeColors.surface;
   static const Color cardColor = AppThemeColors.card;
@@ -53,7 +57,7 @@ abstract class AppTheme {
   static const Color dividerTextColor = AppThemeColors.dividerText;
   static const Color dividerColor = AppThemeColors.divider;
   static const Color gradientOverlayColor = AppThemeColors.gradientOverlay;
-  static const Color buttonColor = AppThemeColors.button;
+  static const Color buttonColor = AppThemeColorsLight.button;
   static const Color selectedColor = AppThemeColors.selected;
   static const Color borderColor = AppThemeColors.border;
   static const Color inputFillColor = AppThemeColors.inputFill;
@@ -90,7 +94,9 @@ abstract class AppTheme {
   static const double spacing2xs = AppThemeMetrics.spacing2xs;
   static const double spacingXs = AppThemeMetrics.spacingXs;
   static const double spacingSm = AppThemeMetrics.spacingSm;
+  static const double spacingSmMd = AppThemeMetrics.spacingSmMd;
   static const double spacingMd = AppThemeMetrics.spacingMd;
+  static const double spacingMdLg = AppThemeMetrics.spacingMdLg;
   static const double spacingLg = AppThemeMetrics.spacingLg;
   static const double spacingXl = AppThemeMetrics.spacingXl;
   static const double spacingXxl = AppThemeMetrics.spacingXxl;

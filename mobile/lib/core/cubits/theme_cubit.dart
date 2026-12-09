@@ -7,18 +7,18 @@ const _themeKey = 'theme_mode';
 class ThemeCubit extends Cubit<ThemeMode> {
   final AppLocalStorage _localStorage;
 
-  ThemeCubit(this._localStorage) : super(ThemeMode.dark) {
+  ThemeCubit(this._localStorage) : super(ThemeMode.light) {
     _loadTheme();
   }
 
   void _loadTheme() {
     final saved = _localStorage.getString(_themeKey);
-    if (saved == 'light') {
-      emit(ThemeMode.light);
+    if (saved == 'dark') {
+      emit(ThemeMode.dark);
     } else if (saved == 'system') {
       emit(ThemeMode.system);
     } else {
-      emit(ThemeMode.dark);
+      emit(ThemeMode.light);
     }
   }
 

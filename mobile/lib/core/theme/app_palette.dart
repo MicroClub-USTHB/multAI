@@ -6,15 +6,21 @@ import 'app_theme_colors_light.dart';
 /// A complete, mode-aware color palette.
 ///
 /// Screens should read colors from [AppPalette] through the `context.colors`
-/// extension instead of referencing [AppThemeColors] (the dark palette)
-/// directly. That way every widget repaints correctly when the app switches
-/// between dark and light mode.
+/// extension instead of referencing [AppThemeColors] or [AppThemeColorsLight]
+/// directly so every widget repaints correctly when switching themes.
 @immutable
 class AppPalette {
   const AppPalette({
+    required this.brandBlue,
     required this.primaryAccent,
+    required this.onPrimary,
+    required this.secondary,
+    required this.secondaryForeground,
     required this.secondaryAccent,
     required this.accent,
+    required this.accentSurface,
+    required this.accentForeground,
+    required this.ring,
     required this.neutral0,
     required this.neutral100,
     required this.neutral200,
@@ -31,9 +37,15 @@ class AppPalette {
     required this.surface,
     required this.surfaceHigh,
     required this.card,
+    required this.cardForeground,
+    required this.sidebarBackground,
+    required this.muted,
+    required this.mutedForeground,
     required this.onboardingBackground,
     required this.splashBackground,
     required this.readingBackground,
+    required this.homeGradientStart,
+    required this.homeGradientEnd,
     required this.activeCardBackground,
     required this.activeCardBorder,
     required this.archivedCardBackground,
@@ -51,6 +63,7 @@ class AppPalette {
     required this.gradientAccentStart,
     required this.gradientAccentEnd,
     required this.scrim,
+    required this.modalScrim,
     required this.button,
     required this.selected,
     required this.border,
@@ -58,7 +71,10 @@ class AppPalette {
     required this.inputBorder,
     required this.formCard,
     required this.success,
+    required this.successTint,
     required this.error,
+    required this.errorTint,
+    required this.destructiveSolid,
     required this.warning,
     required this.info,
     required this.activeEventDot,
@@ -77,9 +93,16 @@ class AppPalette {
     required this.tabDivider,
   });
 
+  final Color brandBlue;
   final Color primaryAccent;
+  final Color onPrimary;
+  final Color secondary;
+  final Color secondaryForeground;
   final Color secondaryAccent;
   final Color accent;
+  final Color accentSurface;
+  final Color accentForeground;
+  final Color ring;
 
   final Color neutral0;
   final Color neutral100;
@@ -98,9 +121,15 @@ class AppPalette {
   final Color surface;
   final Color surfaceHigh;
   final Color card;
+  final Color cardForeground;
+  final Color sidebarBackground;
+  final Color muted;
+  final Color mutedForeground;
   final Color onboardingBackground;
   final Color splashBackground;
   final Color readingBackground;
+  final Color homeGradientStart;
+  final Color homeGradientEnd;
   final Color activeCardBackground;
   final Color activeCardBorder;
   final Color archivedCardBackground;
@@ -120,6 +149,7 @@ class AppPalette {
   final Color gradientAccentStart;
   final Color gradientAccentEnd;
   final Color scrim;
+  final Color modalScrim;
 
   final Color button;
   final Color selected;
@@ -129,7 +159,10 @@ class AppPalette {
   final Color formCard;
 
   final Color success;
+  final Color successTint;
   final Color error;
+  final Color errorTint;
+  final Color destructiveSolid;
   final Color warning;
   final Color info;
   final Color activeEventDot;
@@ -149,11 +182,18 @@ class AppPalette {
   final Color tabUnselectedText;
   final Color tabDivider;
 
-  /// Dark-mode palette, derived from the original [AppThemeColors] tokens.
+  /// Dark-mode palette from the Figma `Primary` collection (Dark Mode).
   static const AppPalette dark = AppPalette(
+    brandBlue: AppThemeColors.brandBlue,
     primaryAccent: AppThemeColors.primaryAccent,
+    onPrimary: AppThemeColors.onPrimary,
+    secondary: AppThemeColors.secondary,
+    secondaryForeground: AppThemeColors.secondaryForeground,
     secondaryAccent: AppThemeColors.secondaryAccent,
     accent: AppThemeColors.accent,
+    accentSurface: AppThemeColors.accentSurface,
+    accentForeground: AppThemeColors.accentForeground,
+    ring: AppThemeColors.ring,
     neutral0: AppThemeColors.neutral0,
     neutral100: AppThemeColors.neutral100,
     neutral200: AppThemeColors.neutral200,
@@ -170,9 +210,15 @@ class AppPalette {
     surface: AppThemeColors.surface,
     surfaceHigh: AppThemeColors.surfaceHigh,
     card: AppThemeColors.card,
+    cardForeground: AppThemeColors.cardForeground,
+    sidebarBackground: AppThemeColors.sidebarBackground,
+    muted: AppThemeColors.muted,
+    mutedForeground: AppThemeColors.mutedForeground,
     onboardingBackground: AppThemeColors.onboardingBackground,
     splashBackground: AppThemeColors.splashBackground,
     readingBackground: AppThemeColors.readingBackground,
+    homeGradientStart: AppThemeColors.homeGradientStart,
+    homeGradientEnd: AppThemeColors.homeGradientEnd,
     activeCardBackground: AppThemeColors.activeCardBackground,
     activeCardBorder: AppThemeColors.activeCardBorder,
     archivedCardBackground: AppThemeColors.archivedCardBackground,
@@ -190,6 +236,7 @@ class AppPalette {
     gradientAccentStart: AppThemeColors.gradientAccentStart,
     gradientAccentEnd: AppThemeColors.gradientAccentEnd,
     scrim: AppThemeColors.scrim,
+    modalScrim: AppThemeColors.modalScrim,
     button: AppThemeColors.button,
     selected: AppThemeColors.selected,
     border: AppThemeColors.border,
@@ -197,7 +244,10 @@ class AppPalette {
     inputBorder: AppThemeColors.inputBorder,
     formCard: AppThemeColors.formCard,
     success: AppThemeColors.success,
+    successTint: AppThemeColors.successTint,
     error: AppThemeColors.error,
+    errorTint: AppThemeColors.errorTint,
+    destructiveSolid: AppThemeColors.destructiveSolid,
     warning: AppThemeColors.warning,
     info: AppThemeColors.info,
     activeEventDot: AppThemeColors.activeEventDot,
@@ -216,12 +266,18 @@ class AppPalette {
     tabDivider: AppThemeColors.tabDivider,
   );
 
-  /// Light-mode palette, derived from [AppThemeColorsLight] with light
-  /// equivalents for the tokens that only existed in the dark palette.
+  /// Light-mode palette from the Figma `Primary` collection (Light Mode).
   static const AppPalette light = AppPalette(
+    brandBlue: AppThemeColorsLight.brandBlue,
     primaryAccent: AppThemeColorsLight.primaryAccent,
+    onPrimary: AppThemeColorsLight.onPrimary,
+    secondary: AppThemeColorsLight.secondary,
+    secondaryForeground: AppThemeColorsLight.secondaryForeground,
     secondaryAccent: AppThemeColorsLight.secondaryAccent,
     accent: AppThemeColorsLight.accent,
+    accentSurface: AppThemeColorsLight.accentSurface,
+    accentForeground: AppThemeColorsLight.accentForeground,
+    ring: AppThemeColorsLight.ring,
     neutral0: AppThemeColorsLight.neutral0,
     neutral100: AppThemeColorsLight.neutral100,
     neutral200: AppThemeColorsLight.neutral200,
@@ -238,50 +294,60 @@ class AppPalette {
     surface: AppThemeColorsLight.surface,
     surfaceHigh: AppThemeColorsLight.surfaceHigh,
     card: AppThemeColorsLight.card,
-    onboardingBackground: AppThemeColorsLight.neutral900,
-    splashBackground: AppThemeColorsLight.neutral950,
-    readingBackground: AppThemeColorsLight.neutral900,
-    activeCardBackground: AppThemeColorsLight.neutral950,
-    activeCardBorder: AppThemeColorsLight.neutral600,
-    archivedCardBackground: AppThemeColorsLight.neutral850,
-    archivedCardBorder: AppThemeColorsLight.neutral700,
-    cardDateText: AppThemeColorsLight.neutral300,
-    archivedTitle: AppThemeColorsLight.neutral200,
-    archivedDate: AppThemeColorsLight.neutral400,
+    cardForeground: AppThemeColorsLight.cardForeground,
+    sidebarBackground: AppThemeColorsLight.sidebarBackground,
+    muted: AppThemeColorsLight.muted,
+    mutedForeground: AppThemeColorsLight.mutedForeground,
+    onboardingBackground: AppThemeColorsLight.background,
+    splashBackground: AppThemeColorsLight.background,
+    readingBackground: AppThemeColorsLight.background,
+    homeGradientStart: AppThemeColorsLight.homeGradientStart,
+    homeGradientEnd: AppThemeColorsLight.homeGradientEnd,
+    activeCardBackground: AppThemeColorsLight.card,
+    activeCardBorder: AppThemeColorsLight.border,
+    archivedCardBackground: AppThemeColorsLight.surfaceHigh,
+    archivedCardBorder: AppThemeColorsLight.border,
+    cardDateText: AppThemeColorsLight.mutedForeground,
+    archivedTitle: AppThemeColorsLight.primaryText,
+    archivedDate: AppThemeColorsLight.mutedForeground,
     primaryText: AppThemeColorsLight.primaryText,
     secondaryText: AppThemeColorsLight.secondaryText,
     hintText: AppThemeColorsLight.hintText,
     subtitleText: AppThemeColorsLight.subtitleText,
-    dividerText: AppThemeColorsLight.neutral300,
+    dividerText: AppThemeColorsLight.mutedForeground,
     divider: AppThemeColorsLight.divider,
     gradientOverlay: AppThemeColors.gradientOverlay,
     gradientAccentStart: AppThemeColors.gradientAccentStart,
     gradientAccentEnd: AppThemeColors.gradientAccentEnd,
-    scrim: AppThemeColors.scrim,
+    scrim: AppThemeColorsLight.modalScrim,
+    modalScrim: AppThemeColorsLight.modalScrim,
     button: AppThemeColorsLight.button,
     selected: AppThemeColorsLight.selected,
     border: AppThemeColorsLight.border,
     inputFill: AppThemeColorsLight.inputFill,
     inputBorder: AppThemeColorsLight.inputBorder,
-    formCard: AppThemeColors.formCard,
+    formCard: AppThemeColorsLight.surfaceHigh,
     success: AppThemeColorsLight.success,
+    successTint: AppThemeColorsLight.successTint,
     error: AppThemeColorsLight.error,
+    errorTint: AppThemeColorsLight.errorTint,
+    destructiveSolid: AppThemeColorsLight.destructiveSolid,
     warning: AppThemeColorsLight.warning,
     info: AppThemeColorsLight.info,
     activeEventDot: AppThemeColorsLight.success,
     highlight: AppThemeColorsLight.accent,
     bookmark: AppThemeColorsLight.primaryAccent,
     google: AppThemeColors.google,
-    apple: Color(0xFF000000),
-    overlay: AppThemeColors.overlay,
-    shimmer: AppThemeColorsLight.neutral700,
-    photoSlot: AppThemeColorsLight.neutral600,
-    tipsBackground: Color(0x14000000),
-    enrollDisabled: Color(0x33BDBDC8),
+    apple: Color(0xFF000350),
+    overlay: AppThemeColorsLight.modalScrim,
+    shimmer: AppThemeColorsLight.neutral600,
+    photoSlot: AppThemeColorsLight.neutral850,
+    tipsBackground: AppThemeColorsLight.surfaceHigh,
+    enrollDisabled: Color(0x80E6E9FF),
     shadowSoft: AppThemeColorsLight.shadowSoft,
     shadowMedium: AppThemeColorsLight.shadowMedium,
     tabUnselectedText: AppThemeColorsLight.tabUnselectedText,
-    tabDivider: Color.fromRGBO(0, 0, 0, 0.08),
+    tabDivider: AppThemeColorsLight.border,
   );
 }
 

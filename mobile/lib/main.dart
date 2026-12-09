@@ -102,12 +102,9 @@ Future<void> _preloadFonts() async {
       FontWeight.w600,
       FontWeight.w700,
     ]) {
+      GoogleFonts.plusJakartaSans(fontWeight: weight);
       GoogleFonts.dmSans(fontWeight: weight);
-      GoogleFonts.raleway(fontWeight: weight);
     }
-    GoogleFonts.montserrat();
-    GoogleFonts.playfairDisplay();
-    GoogleFonts.playfairDisplay(fontStyle: FontStyle.italic);
     await GoogleFonts.pendingFonts().timeout(const Duration(seconds: 3));
   } catch (e) {
     debugPrint('Font preload skipped: $e');
