@@ -148,6 +148,125 @@ async def test_handle_message_success_single_face(
 
 
 @pytest.mark.asyncio
+async def test_unmatched_low_confidence_face_is_flagged_for_staff_review(
+    photo_worker,
+    sample_event,
+    mock_face_service,
+    mock_single_face_service,
+    mock_photo_querier,
+):
+    photo_worker._load_image = AsyncMock(
+        return_value=FaceImagePayload(
+            filename="test.jpg", content_type="image/jpeg", bytes=b"data"
+        )
+    )
+    mock_face_service.detect_faces.return_value = [
+        DetectedFace(
+            bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.42
+        )
+    ]
+    mock_single_face_service.process_detected_face.return_value = False
+
+    with patch("app.worker.photo_worker.main.NatsClient.js_publish"):
+        await photo_worker.handle_message(
+            sample_event.model_dump_json().encode("utf-8")
+        )
+
+    mock_photo_querier.mark_photo_low_confidence_private.assert_awaited_once_with(
+        id=sample_event.photo_id
+    )
+
+
+@pytest.mark.asyncio
+async def test_matched_low_confidence_face_is_not_flagged_for_review(
+    photo_worker,
+    sample_event,
+    mock_face_service,
+    mock_single_face_service,
+    mock_photo_querier,
+):
+    photo_worker._load_image = AsyncMock(
+        return_value=FaceImagePayload(
+            filename="test.jpg", content_type="image/jpeg", bytes=b"data"
+        )
+    )
+    mock_face_service.detect_faces.return_value = [
+        DetectedFace(
+            bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.42
+        )
+    ]
+    mock_single_face_service.process_detected_face.return_value = True
+
+    with patch("app.worker.photo_worker.main.NatsClient.js_publish"):
+        await photo_worker.handle_message(
+            sample_event.model_dump_json().encode("utf-8")
+        )
+
+    mock_photo_querier.mark_photo_low_confidence_private.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unmatched_normal_confidence_face_is_not_flagged_for_review(
+    photo_worker,
+    sample_event,
+    mock_face_service,
+    mock_single_face_service,
+    mock_photo_querier,
+):
+    photo_worker._load_image = AsyncMock(
+        return_value=FaceImagePayload(
+            filename="test.jpg", content_type="image/jpeg", bytes=b"data"
+        )
+    )
+    mock_face_service.detect_faces.return_value = [
+        DetectedFace(
+            bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.82
+        )
+    ]
+    mock_single_face_service.process_detected_face.return_value = False
+
+    with patch("app.worker.photo_worker.main.NatsClient.js_publish"):
+        await photo_worker.handle_message(
+            sample_event.model_dump_json().encode("utf-8")
+        )
+
+    mock_photo_querier.mark_photo_low_confidence_private.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unmatched_low_confidence_group_faces_are_flagged_for_review(
+    photo_worker,
+    sample_event,
+    mock_face_service,
+    mock_photo_face_querier,
+    mock_photo_querier,
+):
+    photo_worker._load_image = AsyncMock(
+        return_value=FaceImagePayload(
+            filename="test.jpg", content_type="image/jpeg", bytes=b"data"
+        )
+    )
+    mock_face_service.detect_faces.return_value = [
+        DetectedFace(
+            bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.42
+        ),
+        DetectedFace(
+            bbox=(100, 100, 200, 200), embedding=[0.2] * 512, det_score=0.35
+        ),
+    ]
+    mock_photo_face_querier.insert_photo_face_with_approval.return_value = None
+
+    with patch("app.worker.photo_worker.main.NatsClient.js_publish"):
+        await photo_worker.handle_message(
+            sample_event.model_dump_json().encode("utf-8")
+        )
+
+    mock_photo_querier.mark_photo_low_confidence_private.assert_awaited_once_with(
+        id=sample_event.photo_id
+    )
+
+
+@pytest.mark.asyncio
 async def test_handle_message_success_group_face(
     photo_worker,
     sample_event,

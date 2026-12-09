@@ -20,6 +20,7 @@ from app.infra.redis import RedisClient
 from app.schema.internal.notification import NotificationPriority, UnifiedNotification
 from app.schema.internal.single_face_match import BBoxPayload
 from app.service.face_embedding import (
+    STANDARD_DETECTION_THRESHOLD,
     DetectedFace,
     FaceEmbeddingService,
     FaceImagePayload,
@@ -53,6 +54,7 @@ class PhotoNotFound(Exception):
 class AnalyzedPhoto:
     event: PhotoProcessEvent
     faces: list[DetectedFace]
+    low_confidence_only: bool = False
 
 
 class PhotoWorker:
@@ -124,11 +126,16 @@ class PhotoWorker:
             return None
         payload = await (load_image or cls._load_image)(event.image_ref)
         faces = await face_service.detect_faces(payload)
+        low_confidence_only = bool(faces) and all(
+            face.det_score < STANDARD_DETECTION_THRESHOLD for face in faces
+        )
         if variant_service is not None:
             # Before persist: once matched, the photo shows up in galleries,
             # which ask for the thumbnail.
             await variant_service.store(event.photo_id, payload["bytes"])
-        return AnalyzedPhoto(event=event, faces=faces)
+        return AnalyzedPhoto(
+            event=event, faces=faces, low_confidence_only=low_confidence_only
+        )
 
     async def persist(self, analyzed: AnalyzedPhoto) -> None:
         # The transaction is owned by run_worker, which opens a fresh
@@ -140,7 +147,9 @@ class PhotoWorker:
 
         if not faces:
             logger.info(
-                "No faces detected in photo %s, marking as public", event.photo_id
+                "photo_published_no_faces event_id=%s photo_id=%s",
+                event.event_id,
+                event.photo_id,
             )
             await self._photo_querier.update_photo_status(
                 id=event.photo_id, status="approved"
@@ -152,16 +161,27 @@ class PhotoWorker:
             return
 
         if len(faces) == 1:
-            await self._handle_single_face(event, faces[0])
+            matched = await self._handle_single_face(event, faces[0])
         else:
-            await self._handle_group_photo(event, faces)
+            matched = await self._handle_group_photo(event, faces)
+
+        if analyzed.low_confidence_only and not matched:
+            await self._photo_querier.mark_photo_low_confidence_private(
+                id=event.photo_id
+            )
+            logger.info(
+                "low_confidence_faces_unmatched event_id=%s photo_id=%s face_count=%d",
+                event.event_id,
+                event.photo_id,
+                len(faces),
+            )
 
         await self._update_job(job, "completed")
         await self._publish_audit(event, len(faces))
 
     async def _handle_single_face(
         self, event: PhotoProcessEvent, face: DetectedFace
-    ) -> None:
+    ) -> bool:
         from app.schema.internal.single_face_match import SingleFaceMatchJob
 
         bbox = self._bbox_of(face)
@@ -174,18 +194,13 @@ class PhotoWorker:
             faces_detected=1,
         )
 
-        try:
-            await self._single_face_service.process_detected_face(
-                job, face.embedding, bbox
-            )
-        except Exception as exc:
-            logger.exception(
-                "Single face match failed for photo %s: %s", event.photo_id, exc
-            )
+        return await self._single_face_service.process_detected_face(
+            job, face.embedding, bbox
+        )
 
     async def _handle_group_photo(
         self, event: PhotoProcessEvent, faces: list[DetectedFace]
-    ) -> None:
+    ) -> bool:
         logger.info(
             "Processing group photo %s with %d faces", event.photo_id, len(faces)
         )
@@ -249,6 +264,7 @@ class PhotoWorker:
             logger.info(
                 "No users matched in group photo %s, leaving as pending", event.photo_id
             )
+        return approvals_created > 0
 
     @staticmethod
     def _bbox_of(face: DetectedFace) -> BBoxPayload:

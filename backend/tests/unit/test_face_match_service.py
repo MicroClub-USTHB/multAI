@@ -398,13 +398,13 @@ class TestIdempotencyGuards:
 
 
 # ===========================================================================
-# 5. Resilience — DB errors don't crash the worker
+# 5. Resilience — failed writes propagate so JetStream can retry
 # ===========================================================================
 
 
 class TestResilience:
     @pytest.mark.asyncio
-    async def test_db_error_is_handled_gracefully(
+    async def test_db_error_propagates_for_retry(
         self,
         service: SingleFaceMatchService,
         job: SingleFaceMatchJob,
@@ -420,12 +420,13 @@ class TestResilience:
             "DB down"
         )
 
-        # Should not raise — worker must stay alive
-        await service.process_detected_face(job, _make_embedding(), bbox=None)
+        # The worker wrapper retries failed messages instead of completing them.
+        with pytest.raises(SQLAlchemyError, match="DB down"):
+            await service.process_detected_face(job, _make_embedding(), bbox=None)
         notification_service.create_notification.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_memory_error_is_handled_gracefully(
+    async def test_memory_error_propagates_for_retry(
         self,
         service: SingleFaceMatchService,
         job: SingleFaceMatchJob,
@@ -433,8 +434,8 @@ class TestResilience:
     ) -> None:
         user_match_service.find_closest_user.side_effect = MemoryError("OOM")
 
-        # Should not raise
-        await service.process_detected_face(job, _make_embedding(), bbox=None)
+        with pytest.raises(MemoryError, match="OOM"):
+            await service.process_detected_face(job, _make_embedding(), bbox=None)
 
 
 # ===========================================================================

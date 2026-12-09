@@ -83,6 +83,7 @@ async def test_detected_faces_carry_the_size_of_the_image() -> None:
     model.get = MagicMock(return_value=[face])
     service = FaceEmbeddingService.__new__(FaceEmbeddingService)
     service.face_embedding = MagicMock(model=model)
+    service.face_embedding.get_faces = MagicMock(side_effect=model.get)
 
     (detected,) = await service.detect_faces(_jpeg(300, 200))
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import AsyncIterable, AsyncIterator
 from dataclasses import dataclass
 from typing import List, Literal, Optional, Sequence, Tuple, TypedDict
@@ -13,6 +14,8 @@ from app.core.exceptions import AppException
 
 
 BBox = tuple[int, int, int, int]
+STANDARD_DETECTION_THRESHOLD = 0.5
+SECOND_LOOK_DETECTION_THRESHOLD = 0.3
 
 
 class FaceImagePayload(TypedDict):
@@ -34,6 +37,7 @@ class FaceStub:
 class DetectedFace:
     embedding: list[float]
     bbox: Tuple[float, float, float, float]
+    det_score: float = 1.0
     # Size of the image the box was measured on, turned upright.
     image_width: int | None = None
     image_height: int | None = None
@@ -91,6 +95,7 @@ class FaceEmbedding:
             )
         self.det_size = det_size
         self._initialized = False
+        self._detection_lock = threading.RLock()
 
     def load_model(self) -> None:
         if self.model is not None:
@@ -118,6 +123,27 @@ class FaceEmbedding:
         self.load_model()
         self.init_model()
 
+    def get_faces(
+        self, image: np.ndarray, *, detection_threshold: float | None = None
+    ) -> list[FaceStub]:
+        if self.model is None or not self._initialized:
+            raise RuntimeError("Model not ready. Call `prepare()` first.")
+
+        with self._detection_lock:
+            detector = getattr(self.model, "det_model", None)
+            if detection_threshold is None or detector is None:
+                return self.model.get(image)  # type: ignore[no-any-return]
+
+            original_threshold = getattr(detector, "det_thresh", None)
+            if original_threshold is None:
+                return self.model.get(image)  # type: ignore[no-any-return]
+
+            detector.det_thresh = detection_threshold
+            try:
+                return self.model.get(image)  # type: ignore[no-any-return]
+            finally:
+                detector.det_thresh = original_threshold
+
     def embed(self, image: np.ndarray, bboxes: Sequence[BBox]) -> list[float]:
         if not bboxes:
             raise ValueError("No faces to embed")
@@ -125,7 +151,7 @@ class FaceEmbedding:
         if self.model is None or not self._initialized:
             raise RuntimeError("Model not ready. Call `prepare()` first.")
 
-        faces: list[FaceStub] = self.model.get(image)  # type: ignore
+        faces = self.get_faces(image)
 
         if not faces:
             raise ValueError("No faces detected by the model")
@@ -185,10 +211,7 @@ class FaceEmbeddingService:
 
             if self.face_embedding.model is None:
                 raise RuntimeError("Model is not initialized")
-            faces: list[FaceStub] = await asyncio.to_thread(  # type: ignore
-                self.face_embedding.model.get,
-                image,  # type: ignore
-            )
+            faces = await asyncio.to_thread(self.face_embedding.get_faces, image)
 
             if not faces:
                 raise AppException.bad_request(
@@ -230,10 +253,7 @@ class FaceEmbeddingService:
 
                 if self.face_embedding.model is None:
                     raise RuntimeError("Model is not initialized")
-                faces: list[FaceStub] = await asyncio.to_thread(  # type: ignore
-                    self.face_embedding.model.get,
-                    image,  # type: ignore
-                )
+                faces = await asyncio.to_thread(self.face_embedding.get_faces, image)
 
                 results[payload["filename"]] = [
                     face.embedding.flatten().tolist()
@@ -258,9 +278,11 @@ class FaceEmbeddingService:
     def _detect_faces_sync(self, payload: FaceImagePayload) -> list[DetectedFace]:
         image = self._decode_image(payload)
 
-        if self.face_embedding.model is None:
-            raise RuntimeError("Model is not initialized")
-        faces: list[FaceStub] = self.face_embedding.model.get(image)  # type: ignore
+        faces = self.face_embedding.get_faces(image)
+        if not faces:
+            faces = self.face_embedding.get_faces(
+                image, detection_threshold=SECOND_LOOK_DETECTION_THRESHOLD
+            )
 
         height, width = image.shape[:2]
         detected: list[DetectedFace] = []
@@ -272,6 +294,7 @@ class FaceEmbeddingService:
                 DetectedFace(
                     embedding=embedding,
                     bbox=face.bbox,
+                    det_score=float(face.det_score),
                     image_width=width,
                     image_height=height,
                 )

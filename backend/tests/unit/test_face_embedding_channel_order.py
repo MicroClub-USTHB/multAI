@@ -26,6 +26,7 @@ def _service(seen: list[np.ndarray]) -> FaceEmbeddingService:
     model.get = MagicMock(side_effect=lambda image: seen.append(image) or [face])
     service = FaceEmbeddingService.__new__(FaceEmbeddingService)
     service.face_embedding = MagicMock(model=model)
+    service.face_embedding.get_faces = MagicMock(side_effect=model.get)
     return service
 
 
