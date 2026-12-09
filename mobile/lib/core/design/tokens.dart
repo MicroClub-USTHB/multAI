@@ -17,9 +17,20 @@ abstract final class MColors {
   static const accentForeground = Color(0xFF0092B8);
   static const destructive = Color(0xFFE7000B);
   static const success = Color(0xFF10B981);
+  static const warning = Color(0xFFF59E0B);
+  static const favoriteHeart = Color(0xFFFF4D6D);
   static const background = Color(0xFFFFFFFF);
   static const card = Color(0xFFFFFFFF);
   static const blue50 = Color(0xFFFAFAFA);
+  static const photoBarScrim = Color(0x99000000);
+  static const photoBarScrimClear = Color(0x00000000);
+  static const favoriteShadow = Color(0x66000000);
+  static const popupShadow = Color(0x33000000);
+  static const folderFrontGradient = [
+    Color(0xA8E4E6E9),
+    Color(0xA88FD2FF),
+    Color(0xA8FB752D),
+  ];
 }
 
 /// Dark values, the previous palette (Profile's theme switch).
@@ -82,6 +93,8 @@ class MPalette extends ThemeExtension<MPalette> {
   final Color card;
 
   Color get success => MColors.success;
+  Color get warning => MColors.warning;
+  Color get favoriteHeart => MColors.favoriteHeart;
   bool get isDark => brightness == Brightness.dark;
 
   static const light = MPalette(
@@ -166,6 +179,13 @@ abstract final class MShadows {
   static const xs = [BoxShadow(color: Color(0x0D0A0D12), offset: Offset(0, 1), blurRadius: 2)];
   static const sm = [BoxShadow(color: Color(0x14000000), offset: Offset(0, 4), blurRadius: 12, spreadRadius: -4)];
   static const md = [BoxShadow(color: Color(0x1A000000), offset: Offset(0, 4), blurRadius: 6, spreadRadius: -1)];
+  static const tabPill = [BoxShadow(color: Color(0x40000000), offset: Offset(0, 3), blurRadius: 2)];
+  static const folderLogo = [BoxShadow(color: Color(0x40000000), blurRadius: 2, offset: Offset(0, 1))];
+  static const folderPaper = [
+    BoxShadow(color: Color(0x40092273), offset: Offset(-2, 0), blurRadius: 3.5),
+    BoxShadow(color: Color(0x80092273), offset: Offset(3, 4), blurRadius: 10.5, spreadRadius: -2),
+  ];
+  static const onboardingMascot = [BoxShadow(color: Color(0x73000350), blurRadius: 40, offset: Offset(0, 30))];
 }
 
 /// Figma type scale. `paragraph*` is DM Sans, `header*` is Plus Jakarta Sans

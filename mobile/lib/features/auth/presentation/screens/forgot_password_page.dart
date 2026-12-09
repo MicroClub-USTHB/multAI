@@ -7,6 +7,7 @@ import '../../../../core/design/mascot.dart';
 import '../../../../core/errors/failure.dart';
 import '../../../../core/router/app_routes.dart';
 import '../../../../di/injection_container.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../member/data/member_api.dart';
 import '../widgets/auth_kit.dart';
 
@@ -115,10 +116,11 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     switch (_step) {
       case _Step.code:
         return OtpStep(
-          title: 'Check your email',
+          title: l10n?.checkYourEmail ?? 'Check your email',
           email: _email.text.trim(),
           loading: _busy,
           error: _error,
@@ -128,16 +130,16 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
         );
       case _Step.password:
         return AuthScaffold(
-          title: 'New password',
-          subtitle: 'Choose a strong password you don’t use elsewhere',
+          title: l10n?.createNewPasswordTitle ?? 'New password',
+          subtitle: l10n?.createNewPasswordSubtitle ?? 'Choose a strong password you don’t use elsewhere',
           mood: _passwordFocus.hasFocus ? MascotMood.up : (_error != null ? MascotMood.sad : MascotMood.idle),
           onBack: () => setState(() => _step = _Step.email),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               MInput(
-                label: 'New password',
-                hint: 'enter a new password',
+                label: l10n?.newPasswordLabel ?? 'New password',
+                hint: l10n?.enterNewPasswordHint ?? 'enter a new password',
                 controller: _password,
                 focusNode: _passwordFocus,
                 error: _passwordError,
@@ -149,8 +151,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               PasswordStrength(value: _password.text),
               const SizedBox(height: 16),
               MInput(
-                label: 'Confirm password',
-                hint: 're-enter the same password',
+                label: l10n?.confirmPasswordLabel ?? 'Confirm password',
+                hint: l10n?.confirmPasswordHint ?? 're-enter the same password',
                 controller: _confirm,
                 error: _confirmError,
                 obscure: true,
@@ -159,28 +161,28 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               ),
               if (_error != null) ...[const SizedBox(height: 16), MErrorAlert(message: _error!)],
               const SizedBox(height: 24),
-              MButton(label: 'Change password', loading: _busy, onPressed: _reset),
+              MButton(label: l10n?.changePasswordAction ?? 'Change password', loading: _busy, onPressed: _reset),
             ],
           ),
         );
       case _Step.done:
         return AuthScaffold(
-          title: 'Password changed',
-          subtitle: 'You were signed out everywhere. Log in with your new password.',
-          child: MButton(label: 'Log in', onPressed: _toLogin),
+          title: l10n?.passwordChangedTitle ?? 'Password changed',
+          subtitle: l10n?.passwordChangedSubtitle ?? 'You were signed out everywhere. Log in with your new password.',
+          child: MButton(label: l10n?.logIn ?? 'Log in', onPressed: _toLogin),
         );
       case _Step.email:
         return AuthScaffold(
-          title: 'Forgot password?',
-          subtitle: 'Enter your email and we’ll send you a code',
+          title: l10n?.forgotPasswordLink ?? 'Forgot password?',
+          subtitle: l10n?.forgotPasswordSubtitle ?? 'Enter your email and we’ll send you a code',
           mood: _emailFocus.hasFocus ? MascotMood.down : (_error != null ? MascotMood.sad : MascotMood.idle),
           onBack: _toLogin,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               MInput(
-                label: 'Email',
-                hint: 'you@example.com',
+                label: l10n?.emailLabel ?? 'Email',
+                hint: l10n?.emailHint ?? 'you@example.com',
                 icon: LucideIcons.mail,
                 controller: _email,
                 focusNode: _emailFocus,
@@ -192,9 +194,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               ),
               if (_error != null) ...[const SizedBox(height: 16), MErrorAlert(message: _error!)],
               const SizedBox(height: 24),
-              MButton(label: 'Send code', loading: _busy, onPressed: _sendCode),
+              MButton(label: l10n?.sendCode ?? 'Send code', loading: _busy, onPressed: _sendCode),
               const SizedBox(height: 4),
-              AuthFooterLink(text: 'Remembered it?', link: 'Log in', onTap: _toLogin),
+              AuthFooterLink(text: l10n?.rememberedIt ?? 'Remembered it?', link: l10n?.logIn ?? 'Log in', onTap: _toLogin),
             ],
           ),
         );

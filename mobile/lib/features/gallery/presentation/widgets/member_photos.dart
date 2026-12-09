@@ -264,7 +264,7 @@ class _Tile extends StatelessWidget {
                       Positioned(
                         right: 6,
                         top: 6,
-                        child: Icon(LucideIcons.heart, size: 16, color: Colors.white, shadows: const [Shadow(blurRadius: 4, color: Color(0x66000000))]),
+                        child: Icon(LucideIcons.heart, size: 16, color: Colors.white, shadows: const [Shadow(blurRadius: 4, color: MColors.favoriteShadow)]),
                       ),
                   ],
                 ),
@@ -331,7 +331,7 @@ class PhotoMenuButton extends StatelessWidget {
       padding: EdgeInsets.zero,
       color: m.card,
       elevation: 4,
-      shadowColor: const Color(0x33000000),
+      shadowColor: MColors.popupShadow,
       surfaceTintColor: Colors.transparent,
       position: PopupMenuPosition.under,
       constraints: const BoxConstraints(minWidth: 176),

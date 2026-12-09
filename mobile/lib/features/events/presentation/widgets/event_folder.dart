@@ -193,7 +193,7 @@ class _FolderArt extends StatelessWidget {
           top: logoUrl != null ? 71 : 73,
           child: logoUrl != null
               ? DecoratedBox(
-                  decoration: const BoxDecoration(boxShadow: [BoxShadow(color: Color(0x40000000), blurRadius: 2, offset: Offset(0, 1))]),
+                  decoration: const BoxDecoration(boxShadow: MShadows.folderLogo),
                   child: EventLogo(logoUrl: logoUrl!),
                 )
               : Container(
@@ -236,10 +236,7 @@ class _Paper extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10.5),
-            boxShadow: const [
-              BoxShadow(color: Color(0x40092273), offset: Offset(-2, 0), blurRadius: 3.5),
-              BoxShadow(color: Color(0x80092273), offset: Offset(3, 4), blurRadius: 10.5, spreadRadius: -2),
-            ],
+            boxShadow: MShadows.folderPaper,
           ),
           child: PhotoThumb(photoId: photoId, radius: 10.5, decodeWidth: 100),
         ),
@@ -262,7 +259,7 @@ class _BackPainter extends CustomPainter {
     canvas.drawPath(
       _path,
       Paint()
-        ..color = const Color(0xFFE6E9FF)
+        ..color = MColors.secondary
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2),
     );
   }
@@ -285,7 +282,7 @@ class _FrontPainter extends CustomPainter {
         ..shader = ui.Gradient.linear(
           const Offset(73, -20.5),
           const Offset(86.58, 99.97),
-          const [Color(0xA8E4E6E9), Color(0xA88FD2FF), Color(0xA8FB752D)],
+          MColors.folderFrontGradient,
           const [0, .334944, 1],
         )
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5.15),
