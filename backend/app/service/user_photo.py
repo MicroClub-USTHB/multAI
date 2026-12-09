@@ -106,8 +106,9 @@ class UserPhotoService:
         if photo is None:
             raise AppException.not_found("Photo not found")
 
-        # Members see the photos they are on and the photos with nobody on
-        # them of the events they joined: never photos of others, public or not.
+        # Members see their matches, no-face event photos, and low-confidence
+        # photos staff explicitly published. Visibility alone never exposes
+        # other face-bearing photos.
         if not await self._user_has_access(
             user_id, photo_id
         ) and not await self._photo_querier.is_event_photo_for_member(

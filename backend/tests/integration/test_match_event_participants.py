@@ -209,10 +209,18 @@ async def test_participants_see_their_photos_and_the_event_ones(conn) -> None:
     event = await _event(conn)
     sara = await _member(conn, 1, event)
     stranger = await _member(conn, 2)  # did not join
-    # Photos of someone else, even public, stay hidden.
+    # Public face-bearing photos are hidden unless staff review them explicitly.
     other_person = await _photo(conn, event, 5, visibility="public")
     venue = await _photo(conn, event, visibility="public")  # nobody on it
     sara_alone = await _photo(conn, event, 1)
+    reviewed_low_confidence = await _photo(conn, event, 2, visibility="public")
+    await conn.execute(
+        text(
+            "UPDATE photos SET low_confidence_faces = true, "
+            "low_confidence_reviewed_at = NOW() WHERE id = :p"
+        ),
+        {"p": reviewed_low_confidence},
+    )
     await conn.execute(
         text(
             "INSERT INTO face_matches (photo_face_id, user_id, confidence) "
@@ -222,10 +230,19 @@ async def test_participants_see_their_photos_and_the_event_ones(conn) -> None:
     )
     photos = photo_queries.AsyncQuerier(conn)
 
-    assert await _gallery(conn, sara, event) == ({venue, sara_alone}, 2)
+    assert await _gallery(conn, sara, event) == (
+        {venue, sara_alone, reviewed_low_confidence},
+        3,
+    )
     assert await _gallery(conn, stranger, event) == (set(), 0)
     assert await photos.is_event_photo_for_member(user_id=sara, photo_id=venue)
     assert not await photos.is_event_photo_for_member(user_id=stranger, photo_id=venue)
     assert not await photos.is_event_photo_for_member(
         user_id=sara, photo_id=other_person
+    )
+    assert await photos.is_event_photo_for_member(
+        user_id=sara, photo_id=reviewed_low_confidence
+    )
+    assert not await photos.is_event_photo_for_member(
+        user_id=stranger, photo_id=reviewed_low_confidence
     )
