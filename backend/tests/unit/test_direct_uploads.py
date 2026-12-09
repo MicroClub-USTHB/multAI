@@ -370,6 +370,7 @@ async def test_confirm_direct_upload_marks_failed_when_object_missing(
 @pytest.mark.asyncio
 async def test_confirm_direct_upload_rejects_files_that_are_not_photos(
     upload_requests_service,
+    mock_upload_request_querier,
     mock_upload_request_photo_querier,
     mock_staged_upload_storage,
     mock_staff_user,
@@ -379,6 +380,9 @@ async def test_confirm_direct_upload_rejects_files_that_are_not_photos(
 
     photo_id = uuid.uuid4()
     request_id = uuid.uuid4()
+    mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
+        request_id, uuid.uuid4(), mock_staff_user.id, uuid.uuid4()
+    )
     mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
         _make_photo(photo_id, request_id, transfer_status="pending_upload")
     )
@@ -408,15 +412,23 @@ async def test_confirm_direct_upload_rejects_files_that_are_not_photos(
 @pytest.mark.asyncio
 async def test_confirm_direct_upload_accepts_every_photo_type(
     upload_requests_service,
+    mock_upload_request_querier,
     mock_upload_request_photo_querier,
     mock_staged_upload_storage,
     mock_staff_user,
     content_type,
+    monkeypatch,
 ):
     from app.infra.minio import ObjectStat
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AUTO_APPROVE", False)
 
     photo_id = uuid.uuid4()
     request_id = uuid.uuid4()
+    mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
+        request_id, uuid.uuid4(), mock_staff_user.id, uuid.uuid4()
+    )
     mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
         _make_photo(photo_id, request_id, transfer_status="pending_upload")
     )
