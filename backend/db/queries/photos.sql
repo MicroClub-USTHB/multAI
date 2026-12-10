@@ -31,8 +31,19 @@ SELECT p.*,
   (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)::int AS face_count
 FROM photos p
 WHERE p.status = 'approved'
+-- Members see their own photos and low-confidence photos that staff reviewed
+-- and published to an event they joined.
 AND (
-  EXISTS (
+  (
+    p.visibility = 'public'
+    AND p.low_confidence_faces
+    AND p.low_confidence_reviewed_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM event_participants ep
+      WHERE ep.event_id = p.event_id AND ep.user_id = $1
+    )
+  )
+  OR EXISTS (
     SELECT 1 FROM photo_faces pf
     JOIN face_matches fm ON fm.photo_face_id = pf.id
     WHERE pf.photo_id = p.id AND fm.user_id = $1

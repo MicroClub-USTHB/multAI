@@ -272,7 +272,16 @@ SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number,
 FROM photos p
 WHERE p.status = 'approved'
 AND (
-  EXISTS (
+  (
+    p.visibility = 'public'
+    AND p.low_confidence_faces
+    AND p.low_confidence_reviewed_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM event_participants ep
+      WHERE ep.event_id = p.event_id AND ep.user_id = :p1
+    )
+  )
+  OR EXISTS (
     SELECT 1 FROM photo_faces pf
     JOIN face_matches fm ON fm.photo_face_id = pf.id
     WHERE pf.photo_id = p.id AND fm.user_id = :p1
