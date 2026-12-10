@@ -61,6 +61,7 @@ async def list_event_photos(
         )
         or 0
     )
+    total: int
     if needs_look:
         total = needs_look_total
         photos = [
@@ -70,8 +71,11 @@ async def list_event_photos(
             )
         ]
     else:
-        total = await container.photo_querier.count_event_photos_for_staff(
-            event_id=event_id
+        total = (
+            await container.photo_querier.count_event_photos_for_staff(
+                event_id=event_id
+            )
+            or 0
         )
         photos = [
             p
@@ -99,7 +103,7 @@ async def list_event_photos(
         for p in photos
     ]
     return EventPhotosResponse(
-        total=total or 0, needs_look_total=needs_look_total, items=items
+        total=total, needs_look_total=needs_look_total, items=items
     )
 
 
