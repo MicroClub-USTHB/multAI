@@ -31,8 +31,19 @@ SELECT p.*,
   (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)::int AS face_count
 FROM photos p
 WHERE p.status = 'approved'
+-- Members see their own photos and low-confidence photos that staff reviewed
+-- and published to an event they joined.
 AND (
-  EXISTS (
+  (
+    p.visibility = 'public'
+    AND p.low_confidence_faces
+    AND p.low_confidence_reviewed_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM event_participants ep
+      WHERE ep.event_id = p.event_id AND ep.user_id = $1
+    )
+  )
+  OR EXISTS (
     SELECT 1 FROM photo_faces pf
     JOIN face_matches fm ON fm.photo_face_id = pf.id
     WHERE pf.photo_id = p.id AND fm.user_id = $1
@@ -54,11 +65,19 @@ SELECT p.*,
 FROM photos p
 WHERE p.event_id = $2
 AND p.status = 'approved'
--- Members see the photos they are on and, in an event they joined, the
--- photos with nobody on them (the venue, the stage): never photos of others,
--- whatever their visibility.
+-- Members see their own photos, photos with nobody on them, and low-confidence
+-- photos a staff member explicitly reviewed and published to the event.
 AND (
   (
+    p.visibility = 'public'
+    AND p.low_confidence_faces
+    AND p.low_confidence_reviewed_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM event_participants ep
+      WHERE ep.event_id = p.event_id AND ep.user_id = $1
+    )
+  )
+  OR (
     NOT EXISTS (SELECT 1 FROM photo_faces nf WHERE nf.photo_id = p.id)
     AND EXISTS (
       SELECT 1 FROM event_participants ep
@@ -91,6 +110,15 @@ WHERE p.event_id = $2
   AND (
     fm.user_id = $1
     OR pa.user_id = $1
+    OR (
+      p.visibility = 'public'
+      AND p.low_confidence_faces
+      AND p.low_confidence_reviewed_at IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM event_participants ep
+        WHERE ep.event_id = p.event_id AND ep.user_id = $1
+      )
+    )
     OR (
       NOT EXISTS (SELECT 1 FROM photo_faces nf WHERE nf.photo_id = p.id)
       AND EXISTS (
@@ -156,9 +184,55 @@ SELECT COUNT(*)
 FROM photos p
 WHERE p.event_id = $1;
 
+-- name: ListEventPhotosNeedingReview :many
+SELECT p.*,
+  (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)::int AS face_count,
+  COALESCE((
+    SELECT CASE
+        WHEN j.job_type = 'face_recheck' AND j.status = 'completed' THEN 2
+        WHEN j.job_type = 'face_recheck' OR j.status = 'completed' THEN 1
+        ELSE 0
+      END
+    FROM processing_jobs j
+    WHERE j.photo_id = p.id
+    ORDER BY j.created_at DESC
+    LIMIT 1
+  ), 0)::int AS checks
+FROM photos p
+WHERE p.event_id = $1
+  AND p.low_confidence_faces
+  AND p.low_confidence_reviewed_at IS NULL
+ORDER BY p.created_at DESC, p.id
+LIMIT $2 OFFSET $3;
+
+-- name: CountEventPhotosNeedingReview :one
+SELECT COUNT(*)
+FROM photos p
+WHERE p.event_id = $1
+  AND p.low_confidence_faces
+  AND p.low_confidence_reviewed_at IS NULL;
+
+-- name: MarkPhotoLowConfidencePrivate :exec
+UPDATE photos
+SET low_confidence_faces = true,
+    low_confidence_reviewed_at = NULL,
+    status = 'approved',
+    visibility = 'private'
+WHERE id = $1;
+
+-- name: ResolveLowConfidencePhotoReview :one
+UPDATE photos
+SET visibility = $3,
+    low_confidence_reviewed_at = NOW()
+WHERE id = $1
+  AND event_id = $2
+  AND low_confidence_faces
+  AND low_confidence_reviewed_at IS NULL
+RETURNING id;
+
 -- name: IsEventPhotoForMember :one
--- A photo with nobody on it, in an event the member joined: every
--- participant may see it.
+-- Photos with nobody on them and low-confidence photos staff explicitly
+-- published are visible to event participants. Others require a match/approval.
 SELECT EXISTS (
     SELECT 1
     FROM photos p
@@ -166,5 +240,12 @@ SELECT EXISTS (
       ON ep.event_id = p.event_id AND ep.user_id = sqlc.arg(user_id)
     WHERE p.id = sqlc.arg(photo_id)
       AND p.status = 'approved'
-      AND NOT EXISTS (SELECT 1 FROM photo_faces pf WHERE pf.photo_id = p.id)
+      AND (
+        NOT EXISTS (SELECT 1 FROM photo_faces pf WHERE pf.photo_id = p.id)
+        OR (
+          p.visibility = 'public'
+          AND p.low_confidence_faces
+          AND p.low_confidence_reviewed_at IS NOT NULL
+        )
+      )
 );

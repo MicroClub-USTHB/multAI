@@ -190,6 +190,91 @@ async def test_a_face_on_the_second_check_completes_the_waiting_job(
 
 
 @pytest.mark.asyncio
+async def test_unmatched_low_confidence_face_is_flagged_for_staff_review(
+    photo_worker,
+    sample_event,
+    mock_face_service,
+    mock_single_face_service,
+    mock_photo_querier,
+):
+    face = DetectedFace(
+        bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.42
+    )
+    mock_face_service.detect_faces.return_value = [face]
+    mock_single_face_service.process_detected_face.return_value = False
+
+    await _check(photo_worker, sample_event.model_copy(update={"check": 2}))
+
+    mock_photo_querier.mark_photo_low_confidence_private.assert_awaited_once_with(
+        id=sample_event.photo_id
+    )
+
+
+@pytest.mark.asyncio
+async def test_matched_low_confidence_face_is_not_flagged_for_review(
+    photo_worker,
+    sample_event,
+    mock_face_service,
+    mock_single_face_service,
+    mock_photo_querier,
+):
+    face = DetectedFace(
+        bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.42
+    )
+    mock_face_service.detect_faces.return_value = [face]
+    mock_single_face_service.process_detected_face.return_value = True
+
+    await _check(photo_worker, sample_event.model_copy(update={"check": 2}))
+
+    mock_photo_querier.mark_photo_low_confidence_private.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unmatched_normal_confidence_face_is_not_flagged_for_review(
+    photo_worker,
+    sample_event,
+    mock_face_service,
+    mock_single_face_service,
+    mock_photo_querier,
+):
+    face = DetectedFace(
+        bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.82
+    )
+    mock_face_service.detect_faces.return_value = [face]
+    mock_single_face_service.process_detected_face.return_value = False
+
+    await _check(photo_worker, sample_event.model_copy(update={"check": 2}))
+
+    mock_photo_querier.mark_photo_low_confidence_private.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unmatched_low_confidence_group_faces_are_flagged_for_review(
+    photo_worker,
+    sample_event,
+    mock_face_service,
+    mock_photo_face_querier,
+    mock_photo_querier,
+):
+    faces = [
+        DetectedFace(
+            bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.42
+        ),
+        DetectedFace(
+            bbox=(100, 100, 200, 200), embedding=[0.2] * 512, det_score=0.35
+        ),
+    ]
+    mock_face_service.detect_faces.return_value = faces
+    mock_photo_face_querier.insert_photo_face_with_approval.return_value = None
+
+    await _check(photo_worker, sample_event.model_copy(update={"check": 2}))
+
+    mock_photo_querier.mark_photo_low_confidence_private.assert_awaited_once_with(
+        id=sample_event.photo_id
+    )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("check", "look_again"), [(1, False), (2, True)])
 async def test_only_the_second_check_looks_again(
     check, look_again, sample_event, mock_face_service
