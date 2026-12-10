@@ -6,7 +6,12 @@ import pytest
 from fastapi import HTTPException
 
 from app.core.http_cache import photo_etag
-from app.router.staff.event_photos import get_event_photo_image, list_event_photos
+from app.router.staff.event_photos import (
+    LowConfidencePhotoReviewRequest,
+    get_event_photo_image,
+    list_event_photos,
+    review_low_confidence_photo,
+)
 
 
 def _photo(event_id: uuid.UUID) -> MagicMock:
@@ -34,6 +39,9 @@ async def test_list_event_photos() -> None:
 
     container = MagicMock()
     container.photo_querier.count_event_photos_for_staff = AsyncMock(return_value=7)
+    container.photo_querier.count_event_photos_needing_review = AsyncMock(
+        return_value=2
+    )
     container.photo_querier.list_event_photos_for_staff = gen
     container.face_box_service.for_staff = AsyncMock(return_value={})
 
@@ -41,9 +49,113 @@ async def test_list_event_photos() -> None:
         event_id=event_id, limit=24, offset=0, _staff=MagicMock(), container=container
     )
     assert res.total == 7
+    assert res.needs_look_total == 2
     assert [i.face_count for i in res.items] == [2, 2]
     assert [i.checks for i in res.items] == [1, 1]
     assert res.items[0].status == "approved"
+    assert all(not item.needs_look for item in res.items)
+
+
+@pytest.mark.asyncio
+async def test_list_event_photos_needing_look_uses_filtered_queries() -> None:
+    event_id = uuid.uuid4()
+    photo = _photo(event_id)
+    photo.low_confidence_faces = True
+    photo.low_confidence_reviewed_at = None
+
+    async def gen(**_: object):
+        yield photo
+
+    container = MagicMock()
+    container.photo_querier.count_event_photos_needing_review = AsyncMock(
+        return_value=1
+    )
+    container.photo_querier.list_event_photos_needing_review = gen
+    container.face_box_service.for_staff = AsyncMock(return_value={})
+
+    res = await list_event_photos(
+        event_id=event_id,
+        limit=24,
+        offset=0,
+        needs_look=True,
+        _staff=MagicMock(),
+        container=container,
+    )
+
+    assert res.total == 1
+    assert res.needs_look_total == 1
+    assert res.items[0].needs_look
+    container.photo_querier.count_event_photos_for_staff.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_review_low_confidence_photo_publishes_to_event() -> None:
+    event_id = uuid.uuid4()
+    photo = _photo(event_id)
+    container = MagicMock()
+    container.photo_querier.get_photo_by_id = AsyncMock(return_value=photo)
+    container.photo_querier.resolve_low_confidence_photo_review = AsyncMock(
+        return_value=photo.id
+    )
+
+    result = await review_low_confidence_photo(
+        event_id=event_id,
+        photo_id=photo.id,
+        body=LowConfidencePhotoReviewRequest(decision="publish"),
+        _staff=MagicMock(),
+        container=container,
+    )
+
+    assert result == {"photo_id": str(photo.id), "visibility": "public"}
+    container.photo_querier.resolve_low_confidence_photo_review.assert_awaited_once_with(
+        photo_id=photo.id, event_id=event_id, visibility="public"
+    )
+
+
+@pytest.mark.asyncio
+async def test_review_low_confidence_photo_keeps_private() -> None:
+    event_id = uuid.uuid4()
+    photo = _photo(event_id)
+    container = MagicMock()
+    container.photo_querier.get_photo_by_id = AsyncMock(return_value=photo)
+    container.photo_querier.resolve_low_confidence_photo_review = AsyncMock(
+        return_value=photo.id
+    )
+
+    result = await review_low_confidence_photo(
+        event_id=event_id,
+        photo_id=photo.id,
+        body=LowConfidencePhotoReviewRequest(decision="keep_private"),
+        _staff=MagicMock(),
+        container=container,
+    )
+
+    assert result["visibility"] == "private"
+    container.photo_querier.resolve_low_confidence_photo_review.assert_awaited_once_with(
+        photo_id=photo.id, event_id=event_id, visibility="private"
+    )
+
+
+@pytest.mark.asyncio
+async def test_review_low_confidence_photo_rejects_stale_review() -> None:
+    event_id = uuid.uuid4()
+    photo = _photo(event_id)
+    container = MagicMock()
+    container.photo_querier.get_photo_by_id = AsyncMock(return_value=photo)
+    container.photo_querier.resolve_low_confidence_photo_review = AsyncMock(
+        return_value=None
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await review_low_confidence_photo(
+            event_id=event_id,
+            photo_id=photo.id,
+            body=LowConfidencePhotoReviewRequest(decision="keep_private"),
+            _staff=MagicMock(),
+            container=container,
+        )
+
+    assert exc_info.value.status_code == 409
 
 
 @pytest.mark.asyncio
