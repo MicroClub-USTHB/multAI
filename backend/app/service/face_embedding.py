@@ -21,6 +21,7 @@ from app.service.face_second_look import second_look
 
 
 BBox = tuple[int, int, int, int]
+STANDARD_DETECTION_THRESHOLD = 0.5
 
 T = TypeVar("T")
 
@@ -44,6 +45,7 @@ class FaceStub:
 class DetectedFace:
     embedding: list[float]
     bbox: Tuple[float, float, float, float]
+    det_score: float = 1.0
     # Size of the image the box was measured on, turned upright.
     image_width: int | None = None
     image_height: int | None = None
@@ -412,6 +414,7 @@ class FaceEmbeddingService:
                 DetectedFace(
                     embedding=embedding,
                     bbox=face.bbox,
+                    det_score=float(face.det_score),
                     image_width=width,
                     image_height=height,
                 )

@@ -1,11 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowLeft, FolderInput } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 
 import { PageHeader } from '@/components/PageHeader'
 import { EventPhotoGrid } from '@/features/multi/event-photos/components/event-photo-grid'
-import { eventPhotosKey, useEventPhotos } from '@/features/multi/event-photos/hooks'
+import {
+  useEventPhotos,
+  useReviewLowConfidencePhoto,
+} from '@/features/multi/event-photos/hooks'
 import { EventStatusBadge } from '@/features/multi/events/components/event-status-badge'
 import { useMultiEvents } from '@/features/multi/events/hooks'
 import { UploadDropzone } from '@/features/multi/media-upload/components/upload-dropzone'
@@ -25,7 +28,9 @@ function RouteComponent() {
   const { events, isLoading: eventsLoading } = useMultiEvents()
   const event = events.find((e) => e.id === eventId)
 
-  const photos = useEventPhotos(eventId)
+  const [showNeedsLook, setShowNeedsLook] = useState(false)
+  const photos = useEventPhotos(eventId, showNeedsLook)
+  const review = useReviewLowConfidencePhoto(eventId)
   const upload = useBulkUpload(eventId)
 
   // Refresh the grid once the upload batch settles, not once per photo.
@@ -33,7 +38,9 @@ function RouteComponent() {
   const finished = upload.stats.success
   useEffect(() => {
     if (busy === 0 && finished > 0) {
-      void queryClient.invalidateQueries({ queryKey: eventPhotosKey(eventId) })
+      void queryClient.invalidateQueries({
+        queryKey: ['multi', 'event-photos', eventId],
+      })
     }
   }, [busy, finished, eventId, queryClient])
 
@@ -82,10 +89,17 @@ function RouteComponent() {
             eventId={eventId}
             photos={photos.photos}
             total={photos.total}
+            needsLookTotal={photos.needsLookTotal}
+            showingNeedsLook={showNeedsLook}
             isLoading={photos.isLoading}
             isFetchingMore={photos.isFetchingNextPage}
             hasMore={photos.hasNextPage}
+            isReviewing={review.isPending}
             onLoadMore={() => void photos.fetchNextPage()}
+            onShowNeedsLook={setShowNeedsLook}
+            onReview={(photoId, decision) =>
+              review.mutate({ photoId, decision })
+            }
           />
         )}
       </section>
