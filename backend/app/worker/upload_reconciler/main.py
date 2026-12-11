@@ -3,6 +3,7 @@ import asyncio
 from app.core.config import settings
 from app.core.logger import logger
 from app.infra.database import engine
+from app.infra.minio import init_minio_client
 from app.service.staged_upload_storage import StagedUploadStorageService
 from db.generated import upload_request_photos as upload_request_photo_queries
 
@@ -47,6 +48,14 @@ async def run_reconcile_pass() -> None:
 
 
 async def main() -> None:
+    # Standalone worker: the API's lifespan never runs here, so set up the
+    # storage client before any reconcile pass touches MinIO.
+    await init_minio_client(
+        minio_host=settings.MINIO_HOST,
+        minio_port=settings.MINIO_API_PORT,
+        minio_root_user=settings.MINIO_ROOT_USER,
+        minio_root_password=settings.MINIO_ROOT_PASSWORD,
+    )
     logger.info(
         "Upload reconciler worker starting, poll_interval=%ds, stale_after=%dmin",
         settings.DIRECT_UPLOAD_RECONCILE_POLL_INTERVAL_SECONDS,
