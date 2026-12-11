@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.container import Container, get_container
 from app.core.constant import AuditEventType
-from app.deps.cookie_auth import get_current_staff_user
+from app.deps.cookie_auth import require_admin_staff
 from db.generated.models import StaffUser
 from app.schema.response.web.audit import AuditEventListResponse, AuditEventSchema
 
@@ -23,7 +23,7 @@ async def list_audits(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     container: Container = Depends(get_container),
-    _: StaffUser = Depends(get_current_staff_user),
+    _: StaffUser = Depends(require_admin_staff),
 ) -> AuditEventListResponse:
     events = await container.audit_service.list_audit_events(
         event_type=event_type,
