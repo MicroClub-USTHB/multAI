@@ -89,11 +89,22 @@ async def test_bucket_get_success(mock_minio_client):
     data, filename, content_type = await bucket.get("test.jpg")
 
     mock_minio_client.get_object.assert_called_once_with(
-        bucket_name="test_bucket", object_name="prefix/test.jpg"
+        bucket_name="test_bucket", object_name="prefix/test.jpg", length=0
     )
     assert data == b"fake_content"
     assert filename == "test.jpg"
     assert content_type == "image/jpeg"
+
+
+@pytest.mark.asyncio
+async def test_bucket_get_can_read_only_the_start(mock_minio_client):
+    Bucket.client = mock_minio_client
+
+    await Bucket("test_bucket", "prefix").get("test.jpg", length=512)
+
+    mock_minio_client.get_object.assert_called_once_with(
+        bucket_name="test_bucket", object_name="prefix/test.jpg", length=512
+    )
 
 
 @pytest.mark.asyncio

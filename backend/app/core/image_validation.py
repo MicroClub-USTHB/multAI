@@ -13,6 +13,7 @@ from app.core.constant import (
     MAX_IMAGE_DIM,
     MAX_IMAGE_SIZE,
     MIN_IMAGE_DIM,
+    STORED_PHOTO_TYPES,
 )
 from app.core.exceptions import AppException
 
@@ -22,6 +23,19 @@ class ImagePayload:
     filename: str
     content_type: str
     bytes: bytes
+
+
+# filetype looks at no more than this many leading bytes.
+PHOTO_SNIFF_BYTES = 8192
+
+
+def sniff_photo_type(head: bytes) -> str | None:
+    """The photo type these leading bytes belong to, or None when it is not one
+    of the stored photo types."""
+    kind = filetype.guess(head)
+    if kind is None or kind.mime not in STORED_PHOTO_TYPES:
+        return None
+    return str(kind.mime)
 
 
 def sanitise_filename(raw: str | None, extension: str) -> str:
