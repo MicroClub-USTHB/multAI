@@ -8,8 +8,10 @@ from typing import Iterable, Optional, Set
 from fastapi import HTTPException
 from pydantic import BaseModel, ValidationError
 
+from app.core.config import settings as core_settings
 from app.core.logger import logger
 from app.infra.database import engine
+from app.infra.minio import init_minio_client
 from app.infra.nats import NatsClient
 from app.service.staged_upload_storage import StagedUploadStorageService
 from db.generated import upload_request_photos as upload_request_photo_queries
@@ -117,6 +119,14 @@ async def _handle_cleanup_event(
 
 
 async def main() -> None:
+    # Standalone worker: nothing else initializes the storage client, and every
+    # cleanup event needs it to delete objects from MinIO.
+    await init_minio_client(
+        minio_host=core_settings.MINIO_HOST,
+        minio_port=core_settings.MINIO_API_PORT,
+        minio_root_user=core_settings.MINIO_ROOT_USER,
+        minio_root_password=core_settings.MINIO_ROOT_PASSWORD,
+    )
     await NatsClient.connect()
     try:
 
