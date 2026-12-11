@@ -1,7 +1,7 @@
 import dataclasses
 import uuid
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
@@ -24,7 +24,10 @@ def mock_upload_request_group_querier():
 
 @pytest.fixture
 def mock_upload_request_querier():
-    return AsyncMock()
+    querier = AsyncMock()
+    # Auto approval runs in a savepoint on the querier's connection.
+    querier._conn.begin_nested = MagicMock()
+    return querier
 
 
 @pytest.fixture

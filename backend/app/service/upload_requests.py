@@ -1091,15 +1091,21 @@ class UploadRequestsService:
             return
 
         try:
-            if late_batch:
-                self._ensure_group_access(
-                    current_staff_user=approved_by, upload_group=group
-                )
-                await self.approve_request(
-                    request_id=upload_request_id, approved_by=approved_by
-                )
-            else:
-                await self.approve_group(group_id=group_id, approved_by=approved_by)
+            # In a savepoint: a failure is only logged here, and the confirm this
+            # runs in still commits. Without it, a group that fails half way (a
+            # file refused at promotion) would keep its first batches approved.
+            async with self.upload_request_querier._conn.begin_nested():
+                if late_batch:
+                    self._ensure_group_access(
+                        current_staff_user=approved_by, upload_group=group
+                    )
+                    await self.approve_request(
+                        request_id=upload_request_id, approved_by=approved_by
+                    )
+                else:
+                    await self.approve_group(
+                        group_id=group_id, approved_by=approved_by
+                    )
             logger.info("auto_approve: group %s approved automatically", group_id)
         except Exception:
             logger.exception("auto_approve: failed to auto-approve group %s", group_id)
