@@ -398,13 +398,13 @@ class TestIdempotencyGuards:
 
 
 # ===========================================================================
-# 5. Resilience — DB errors don't crash the worker
+# 5. Errors propagate so the worker can roll back and retry
 # ===========================================================================
 
 
-class TestResilience:
+class TestErrorsPropagate:
     @pytest.mark.asyncio
-    async def test_db_error_is_handled_gracefully(
+    async def test_db_error_propagates(
         self,
         service: SingleFaceMatchService,
         job: SingleFaceMatchJob,
@@ -420,21 +420,25 @@ class TestResilience:
             "DB down"
         )
 
-        # Should not raise — worker must stay alive
-        await service.process_detected_face(job, _make_embedding(), bbox=None)
+        # Must raise so the caller's transaction rolls back and the message is
+        # redelivered, instead of completing the photo with no match.
+        with pytest.raises(SQLAlchemyError):
+            await service.process_detected_face(job, _make_embedding(), bbox=None)
         notification_service.create_notification.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_memory_error_is_handled_gracefully(
+    async def test_memory_error_propagates(
         self,
         service: SingleFaceMatchService,
         job: SingleFaceMatchJob,
         user_match_service: AsyncMock,
+        notification_service: AsyncMock,
     ) -> None:
         user_match_service.find_closest_user.side_effect = MemoryError("OOM")
 
-        # Should not raise
-        await service.process_detected_face(job, _make_embedding(), bbox=None)
+        with pytest.raises(MemoryError):
+            await service.process_detected_face(job, _make_embedding(), bbox=None)
+        notification_service.create_notification.assert_not_called()
 
 
 # ===========================================================================

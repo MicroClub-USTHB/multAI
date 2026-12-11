@@ -2,9 +2,10 @@ import uuid
 from unittest.mock import AsyncMock, patch, MagicMock
 
 import pytest
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.service.face_embedding import DetectedFace, FaceImagePayload
-from app.worker.photo_worker.main import PhotoNotFound, PhotoWorker
+from app.worker.photo_worker.main import AnalyzedPhoto, PhotoNotFound, PhotoWorker
 from app.worker.photo_worker.schema.event import PhotoProcessEvent
 from db.generated import models
 
@@ -145,6 +146,28 @@ async def test_handle_message_success_single_face(
         mock_single_face_service.process_detected_face.assert_called_once()
         # Only the audit event — cleanup is no longer scheduled by photo_worker.
         assert mock_publish.call_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [SQLAlchemyError("DB down"), MemoryError("OOM")])
+async def test_matching_error_makes_persist_raise_and_never_completes(
+    photo_worker,
+    sample_event,
+    mock_single_face_service,
+    mock_pj_querier,
+    error,
+):
+    face = DetectedFace(bbox=(0, 0, 100, 100), embedding=[0.1] * 512)
+    mock_single_face_service.process_detected_face.side_effect = error
+
+    with pytest.raises(type(error)):
+        await photo_worker.persist(AnalyzedPhoto(event=sample_event, faces=[face]))
+
+    statuses = [
+        call.kwargs.get("status")
+        for call in mock_pj_querier.update_processing_job_status.call_args_list
+    ]
+    assert "completed" not in statuses
 
 
 @pytest.mark.asyncio
