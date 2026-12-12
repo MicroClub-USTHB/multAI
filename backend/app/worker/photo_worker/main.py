@@ -179,9 +179,13 @@ class PhotoWorker:
                 job, face.embedding, bbox
             )
         except Exception as exc:
+            # Log and re-raise: the caller's transaction must roll back and the
+            # message must be retried with the normal backoff. Swallowing here
+            # would complete the job with no match and no retry.
             logger.exception(
                 "Single face match failed for photo %s: %s", event.photo_id, exc
             )
+            raise
 
     async def _handle_group_photo(
         self, event: PhotoProcessEvent, faces: list[DetectedFace]
