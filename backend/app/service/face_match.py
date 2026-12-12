@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.logger import logger
@@ -109,13 +110,24 @@ class SingleFaceMatchService:
                 id=job.photo_id,
                 status="approved",
             )
-            await self.user_notification_service.create_notification(
-                user_id=matched_user.user_id,
-                type="face_match",
-                payload={
-                    "photo_id": str(job.photo_id),
-                },
-            )
+            # Notification is best-effort: a failure must not roll back the match.
+            # DB errors still propagate, since Postgres has aborted the transaction.
+            try:
+                await self.user_notification_service.create_notification(
+                    user_id=matched_user.user_id,
+                    type="face_match",
+                    payload={
+                        "photo_id": str(job.photo_id),
+                    },
+                )
+            except SQLAlchemyError:
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "Face match notification failed for photo %s: %s",
+                    job.photo_id,
+                    exc,
+                )
 
     @staticmethod
     def _is_unmatchable(matched_user: ClosestUserMatch | None) -> bool:

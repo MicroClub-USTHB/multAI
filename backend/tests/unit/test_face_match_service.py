@@ -293,6 +293,60 @@ class TestSuccessfulMatch:
         assert call_kwargs["user_id"] == good_match.user_id  # type: ignore[union-attr]
 
     @pytest.mark.asyncio
+    async def test_notification_failure_does_not_fail_match(
+        self,
+        service: SingleFaceMatchService,
+        job: SingleFaceMatchJob,
+        photo_face_querier: AsyncMock,
+        photo_querier: AsyncMock,
+        user_match_service: AsyncMock,
+        notification_service: AsyncMock,
+    ) -> None:
+        from app.core.exceptions import AppException
+
+        user_match_service.find_closest_user.return_value = _closest_match(distance=0.1)
+        face_match_result = MagicMock()
+        face_match_result.face_match_id = uuid.uuid4()
+        photo_face_querier.photo_faces_ensure_face_match.return_value = (
+            face_match_result
+        )
+        notification_service.create_notification.side_effect = (
+            AppException.internal_error("Failed to create user notification")
+        )
+
+        # Best-effort: the match and approval stand even if notifying fails.
+        await service.process_detected_face(job, _make_embedding(), bbox=None)
+
+        photo_querier.update_photo_status.assert_called_once_with(
+            id=job.photo_id, status="approved"
+        )
+
+    @pytest.mark.asyncio
+    async def test_notification_db_error_propagates(
+        self,
+        service: SingleFaceMatchService,
+        job: SingleFaceMatchJob,
+        photo_face_querier: AsyncMock,
+        user_match_service: AsyncMock,
+        notification_service: AsyncMock,
+    ) -> None:
+        from sqlalchemy.exc import SQLAlchemyError
+
+        user_match_service.find_closest_user.return_value = _closest_match(distance=0.1)
+        face_match_result = MagicMock()
+        face_match_result.face_match_id = uuid.uuid4()
+        photo_face_querier.photo_faces_ensure_face_match.return_value = (
+            face_match_result
+        )
+        notification_service.create_notification.side_effect = SQLAlchemyError(
+            "DB down"
+        )
+
+        # The transaction is aborted, so the whole message must be retried.
+        with pytest.raises(SQLAlchemyError):
+            await service.process_detected_face(job, _make_embedding(), bbox=None)
+
+    @pytest.mark.asyncio
     async def test_bbox_serialised_as_json(
         self,
         service: SingleFaceMatchService,
