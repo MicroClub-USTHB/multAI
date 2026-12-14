@@ -24,7 +24,7 @@ const chartConfig = {
 } satisfies ChartConfig;
 
 const CARD =
-  'border-border rounded-2xl border bg-card shadow-[0_1px_0_rgba(0,1,44,0.04),0_24px_48px_-28px_rgba(0,1,44,0.28)]';
+  'border-border rounded-2xl border bg-card shadow-[0_1px_0_rgba(0,3,80,0.04),0_24px_48px_-28px_rgba(0,3,80,0.28)]';
 
 const percent = (part: number, whole: number) =>
   whole > 0 ? Math.round((part / whole) * 100) : 0;
@@ -121,7 +121,7 @@ function RouteComponent() {
                     </div>
                     <div className='bg-muted flex h-2 overflow-hidden rounded-full'>
                       <div
-                        className='h-full bg-[#5B63E8]'
+                        className='h-full bg-[#0006B1]'
                         style={{ width: `${percent(row.processed, row.imported)}%` }}
                       />
                       <div

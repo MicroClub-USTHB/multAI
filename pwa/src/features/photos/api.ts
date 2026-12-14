@@ -67,13 +67,14 @@ export function canDisplay(mimeType: string): boolean {
   return DISPLAYABLE.has(mimeType.split(';')[0].trim().toLowerCase())
 }
 
-/** Gallery tabs of the mobile app: solo is one face, group is more than one. */
-export type PhotoKind = 'all' | 'group' | 'solo'
+/** Figma photo filters: solo is one face, group is more than one, public is visible to everyone. */
+export type PhotoKind = 'all' | 'group' | 'public' | 'solo'
 
 export function isKind(photo: Photo, kind: PhotoKind): boolean {
   const faces = photo.face_count ?? 0
   if (kind === 'solo') return faces === 1
   if (kind === 'group') return faces > 1
+  if (kind === 'public') return photo.visibility === 'public'
   return true
 }
 
@@ -81,6 +82,7 @@ export function countKinds(photos: Photo[]): Record<PhotoKind, number> {
   return {
     all: photos.length,
     group: photos.filter((p) => isKind(p, 'group')).length,
+    public: photos.filter((p) => isKind(p, 'public')).length,
     solo: photos.filter((p) => isKind(p, 'solo')).length,
   }
 }

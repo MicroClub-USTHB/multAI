@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { DriveDropForm } from '@/features/multi/drive-drop/components/drive-drop-form'
 import { DriveDropProgress } from '@/features/multi/drive-drop/components/drive-drop-progress'
 import { useDropDriveFolder, useDropProgress } from '@/features/multi/drive-drop/hooks'
+import { useUploadEventLogoMutation } from '@/features/multi/events/hooks'
 
 export const Route = createFileRoute('/multi/drop')({
   component: RouteComponent,
@@ -14,6 +15,7 @@ function RouteComponent() {
   const [groupId, setGroupId] = useState<string | null>(null)
   const drop = useDropDriveFolder()
   const progress = useDropProgress(groupId)
+  const saveLogo = useUploadEventLogoMutation()
 
   return (
     <div className="space-y-6 p-4 md:p-6">
@@ -35,8 +37,14 @@ function RouteComponent() {
         <DriveDropForm
           isSubmitting={drop.isPending}
           error={drop.error ? drop.error.message : null}
-          onSubmit={(input) =>
-            drop.mutate(input, { onSuccess: (res) => setGroupId(res.group_id) })
+          onSubmit={(input, logo) =>
+            drop.mutate(input, {
+              onSuccess: (res) => {
+                setGroupId(res.group_id)
+                // Mandatory once per event: save the logo on the (new) event.
+                if (logo) saveLogo.mutate({ color: logo.color, eventId: res.event_id, file: logo.file })
+              },
+            })
           }
         />
       )}

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Portal } from '../../components/Portal'
 import { Spinner } from '../../components/ui'
+import { IS_IOS, saveBlob } from '../../lib/download'
 import { canDisplay, fetchPhotoBlob, isServerCopy, type Photo, photoFileName } from './api'
 import { peekThumbnail } from './thumbnails'
 
@@ -15,31 +16,6 @@ const TAKEN = new Intl.DateTimeFormat('en-US', {
 })
 
 type Loaded = { blob: Blob; id: string; url: string }
-
-/** iPhone/iPad, including iPadOS that reports itself as a Mac. */
-const IS_IOS =
-  typeof navigator !== 'undefined' &&
-  (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
-
-/** Saves a blob as a file. `<a download>` is ignored by iOS, so it opens there instead. */
-function saveBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob)
-  if (IS_IOS) {
-    window.open(url, '_blank') ?? (window.location.href = url)
-  } else {
-    const link = document.createElement('a')
-    link.href = url
-    link.download = fileName
-    link.rel = 'noopener'
-    link.style.display = 'none'
-    document.body.append(link)
-    link.click()
-    link.remove()
-  }
-  // Give the browser time to start reading the file before it is released.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
-}
 
 /**
  * The photo on screen, in two steps: the 1600 px copy first, so it shows

@@ -14,9 +14,9 @@ const LABELS: Record<Phase, string> = {
 
 const STYLES: Record<Phase, string> = {
   analysing:
-    'bg-[#D9DDFF] text-[#00012C] dark:bg-[#5B63E8]/25 dark:text-[#D9DDFF]',
+    'bg-[#D9DDFF] text-[#000350] dark:bg-[#0006B1]/25 dark:text-[#D9DDFF]',
   importing:
-    'bg-[#5B63E8]/10 text-[#3A40B8] dark:bg-[#5B63E8]/20 dark:text-[#C9CCFF]',
+    'bg-[#0006B1]/10 text-[#0006B1] dark:bg-[#0006B1]/20 dark:text-[#C9CCFF]',
   queued: 'border-border text-muted-foreground border',
   stalled:
     'bg-amber-100 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200',
@@ -48,8 +48,8 @@ function PhaseIcon({ phase }: { phase: Phase }) {
   if (phase === 'analysing') {
     return (
       <span className="relative flex size-2" aria-hidden>
-        <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#5B63E8] opacity-60 motion-reduce:animate-none" />
-        <span className="relative inline-flex size-2 rounded-full bg-[#5B63E8]" />
+        <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#0006B1] opacity-60 motion-reduce:animate-none" />
+        <span className="relative inline-flex size-2 rounded-full bg-[#0006B1]" />
       </span>
     );
   }

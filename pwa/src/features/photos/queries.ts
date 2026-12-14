@@ -24,12 +24,19 @@ export function eventPhotosQuery(eventId: string) {
   })
 }
 
-/** Newest photo and photo count of an event, for its cover (the mobile app uses the first photo). */
+/**
+ * Two newest photos and the photo count of an event: the folder card shows two
+ * photos, the event page uses the first as its cover.
+ */
 export function eventCoverQuery(eventId: string) {
   return queryOptions({
-    queryFn: () => listEventPhotos(eventId, 0, 1),
+    queryFn: () => listEventPhotos(eventId, 0, 2),
     queryKey: photoKeys.cover(eventId),
-    select: (page) => ({ photoId: page.items[0]?.id ?? null, total: page.total }),
+    select: (page) => ({
+      photoId: page.items[0]?.id ?? null,
+      photoIds: page.items.map((p) => p.id),
+      total: page.total,
+    }),
     staleTime: 5 * 60_000,
   })
 }

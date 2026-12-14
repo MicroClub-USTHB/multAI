@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 
 import type { MeUser } from '../auth/api'
 
+import { Mascot } from '../../components/brand/Mascot'
 import { avatarQuery } from './api'
 
 function useObjectUrl(blob: Blob | undefined): null | string {
@@ -20,20 +21,23 @@ function useObjectUrl(blob: Blob | undefined): null | string {
   return url
 }
 
-/** Profile picture, or the first letter of the name or e-mail. */
+/** Profile picture, or the small mascot (Figma ui / Profile) when there is none. */
 export function Avatar({ className, user }: { className?: string; user: MeUser | null }) {
   const avatar = useQuery(avatarQuery(user?.avatar_url ?? null))
   const url = useObjectUrl(user?.avatar_url ? avatar.data : undefined)
-  const initial = (user?.name || user?.email || '?').charAt(0).toUpperCase()
 
   return (
     <span
       className={clsx(
-        'bg-secondary text-lavender flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold',
+        'bg-background flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold',
         className,
       )}
     >
-      {url ? <img alt="" className="size-full object-cover" src={url} /> : initial}
+      {url ? (
+        <img alt="" className="size-full object-cover" src={url} />
+      ) : (
+        <Mascot className="size-full p-[6%]" float={false} />
+      )}
     </span>
   )
 }

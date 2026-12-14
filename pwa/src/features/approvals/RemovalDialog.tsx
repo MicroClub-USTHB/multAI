@@ -48,12 +48,12 @@ export function RemovalDialog({
         <div className="space-y-2">
           {REMOVAL_REASONS.map((r) => (
             <label
-              className="border-border has-checked:border-lavender flex min-h-11 items-center gap-3 rounded-lg border px-3 text-sm"
+              className="border-border has-checked:border-primary flex min-h-11 items-center gap-3 rounded-lg border px-3 text-sm"
               key={r.value}
             >
               <input
                 checked={reason === r.value}
-                className="accent-lavender size-4"
+                className="accent-primary size-4"
                 name="removal-reason"
                 onChange={() => setReason(r.value)}
                 type="radio"

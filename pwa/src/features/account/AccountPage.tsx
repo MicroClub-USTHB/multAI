@@ -5,38 +5,57 @@ import {
   Bell,
   Camera,
   ChevronRight,
+  CloudDownload,
   HardDrive,
   LogOut,
+  type LucideIcon,
   Monitor,
+  Moon,
   Pencil,
   ScanFace,
   ShieldCheck,
   Smartphone,
+  Sun,
 } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
 
 import { PageHeader } from '../../components/AppShell'
 import { Dialog } from '../../components/Dialog'
-import { Button, ErrorAlert, FieldLabel, Spinner, TextInput } from '../../components/ui'
+import { Sheet } from '../../components/Sheet'
+import { Button, CtaButton, ErrorAlert, FieldLabel, Spinner, TextInput } from '../../components/ui'
+import { applyTheme, readTheme, type Theme } from '../../lib/prefs'
 import { approvalsQuery } from '../approvals/api'
 import { type Device, fetchMe, meKey } from '../auth/api'
 import { displayEmail } from '../auth/mcid'
 import { useSession } from '../auth/session'
+import { BackupSheet } from '../backup/BackupSheet'
+import { myEventsQuery } from '../events/api'
 import { notificationsQuery, unreadCount } from '../notifications/api'
 import { cachedThumbnailCount, clearThumbnails } from '../photos/thumbnails'
 import { avatarKey, revokeDevice, updateName, uploadAvatar, validateName } from './api'
 import { Avatar } from './Avatar'
 import { signedInDevices } from './devices'
 
-/** Account tab (account_screen.dart): profile, activity, devices, storage, sign-out. */
+/**
+ * Figma ui / account page ("Profile"): avatar, name, e-mail and the theme
+ * switch; the Joined events | Pending Approvals card; then grouped rows and
+ * "Log out". Rows that need backend work are left out until it exists:
+ * My Albums and Favorites (#144), Auto save, Auto-approve and the
+ * notification switches (#145). Devices, face retake and the photo cache are
+ * kept from the previous screen.
+ *
+ * Desktop: the same blocks in two columns.
+ */
 export function AccountPage() {
   const { me, signOut } = useSession()
   const queryClient = useQueryClient()
   const full = useQuery({ queryFn: fetchMe, queryKey: meKey })
+  const events = useQuery(myEventsQuery())
   const pending = useQuery(approvalsQuery('pending'))
   const notifications = useQuery(notificationsQuery())
   const [editing, setEditing] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+  const [backingUp, setBackingUp] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   const avatar = useMutation({
@@ -52,206 +71,283 @@ export function AccountPage() {
 
   return (
     <>
-      <PageHeader subtitle="Your profile, devices and storage." title="Account" />
-      <div className="rise-in space-y-6 px-6 pb-6 md:max-w-2xl lg:grid lg:max-w-none lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
-        <section className="bg-card border-border rounded-2xl border p-4 md:rounded-xl md:p-5">
-          <div className="flex items-center gap-4">
+      <PageHeader back="/" title="Profile" />
+      <div className="rise-in px-6 pb-6 md:px-8 lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-10">
+        <div className="space-y-7">
+          <section className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-5">
+              <button
+                aria-label="Change profile photo"
+                className="group relative shrink-0"
+                disabled={avatar.isPending}
+                onClick={() => fileInput.current?.click()}
+                type="button"
+              >
+                <Avatar className="size-14" user={me} />
+                <span className="bg-primary text-primary-foreground ring-background absolute -right-0.5 -bottom-0.5 flex size-5 items-center justify-center rounded-full ring-2 transition-transform group-hover:scale-110">
+                  {avatar.isPending ? (
+                    <Spinner className="size-3" />
+                  ) : (
+                    <Camera className="size-3" />
+                  )}
+                </span>
+              </button>
+              <input
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) avatar.mutate(file)
+                }}
+                ref={fileInput}
+                type="file"
+              />
+              <button
+                className="group min-w-0 space-y-1.5 text-left"
+                onClick={() => setEditing(true)}
+                type="button"
+              >
+                <span className="text-foreground font-heading flex items-center gap-2 truncate text-2xl font-semibold">
+                  <span className={clsx('truncate', !me?.name && 'text-muted-foreground')}>
+                    {me?.name || 'Add your name'}
+                  </span>
+                  <Pencil className="text-muted-foreground size-4 shrink-0 opacity-60 transition-opacity group-hover:opacity-100" />
+                </span>
+                <span className="text-muted-foreground block truncate text-sm font-medium">
+                  {displayEmail(me?.email)}
+                </span>
+              </button>
+            </div>
+            <ThemeSwitch />
+          </section>
+          {avatar.isError ? <ErrorAlert>{avatar.error.message}</ErrorAlert> : null}
+
+          <section className="bg-background border-ring grid grid-cols-[1fr_auto_1fr] items-center rounded-md border py-3.5 text-center">
+            <Stat label="Joined events" value={events.data?.length} />
+            <span aria-hidden className="bg-ring h-[52px] w-px" />
+            <Link className="rounded-md hover:opacity-80" search={{}} to="/approvals">
+              <Stat
+                accent
+                label="Pending Approvals"
+                value={pending.data ? pendingCount : undefined}
+              />
+            </Link>
+          </section>
+
+          <Group title="Photos">
+            <LinkRow icon={ScanFace} title="Retake your face" to="/retake-face" />
             <button
-              aria-label="Change profile photo"
-              className="relative shrink-0"
-              disabled={avatar.isPending}
-              onClick={() => fileInput.current?.click()}
+              className="hover:bg-secondary/60 flex w-full items-center gap-2.5 px-5 py-4 text-left transition-colors"
+              onClick={() => setBackingUp(true)}
               type="button"
             >
-              <Avatar className="size-16 text-2xl" user={me} />
-              <span className="bg-primary text-primary-foreground ring-card absolute -right-0.5 -bottom-0.5 flex size-6 items-center justify-center rounded-full ring-2">
-                {avatar.isPending ? <Spinner className="size-3" /> : <Camera className="size-3" />}
-              </span>
-            </button>
-            <input
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                e.target.value = ''
-                if (file) avatar.mutate(file)
-              }}
-              ref={fileInput}
-              type="file"
-            />
-            <div className="min-w-0 flex-1">
-              <p className={clsx('truncate font-semibold', !me?.name && 'text-muted-foreground')}>
-                {me?.name || 'Add your name'}
-              </p>
-              <p className="text-muted-foreground truncate text-sm">{displayEmail(me?.email)}</p>
-            </div>
-            <Button
-              aria-label="Edit name"
-              className="size-9 px-0"
-              onClick={() => setEditing(true)}
-              variant="ghost"
-            >
-              <Pencil className="size-4" />
-            </Button>
-          </div>
-          {avatar.isError ? <ErrorAlert className="mt-3">{avatar.error.message}</ErrorAlert> : null}
-        </section>
-
-        <Section title="Activity">
-          <RowLink
-            badge={pendingCount}
-            icon={ShieldCheck}
-            search={{}}
-            subtitle="Photos waiting for your OK"
-            title="Photo approvals"
-            to="/approvals"
-          />
-          <RowLink
-            badge={unread}
-            icon={Bell}
-            subtitle="Photos you're in, invites and news"
-            title="Notifications"
-            to="/notifications"
-          />
-        </Section>
-
-        <Section
-          hint="Missing from photos you're in, or in photos of someone else? Take new photos of your face and we'll look again."
-          title="Face recognition"
-        >
-          <RowLink
-            icon={ScanFace}
-            subtitle="Replace the photos we recognise you with"
-            title="Retake your face"
-            to="/retake-face"
-          />
-        </Section>
-
-        <Section
-          hint="Only your most recent devices stay signed in. Signing in on a new one signs out the oldest."
-          title="Signed-in devices"
-        >
-          {full.data ? (
-            signedInDevices(full.data).map((device) => (
-              <DeviceRow
-                current={device.id === full.data.sessions?.device_id}
-                device={device}
-                key={device.id}
+              <CloudDownload
+                aria-hidden
+                className="text-foreground size-[22px] shrink-0"
+                strokeWidth={1.75}
               />
-            ))
-          ) : (
-            <div className="text-muted-foreground flex justify-center py-5">
-              <Spinner className="size-5" />
-            </div>
-          )}
-        </Section>
+              <span className="text-foreground flex-1 text-lg font-medium">Backup</span>
+              <ChevronRight aria-hidden className="text-foreground size-6" />
+            </button>
+            <ClearCacheRow />
+          </Group>
 
-        <Section title="Storage">
-          <ClearCacheRow />
-        </Section>
+          <Group title="Approvals">
+            <LinkRow
+              count={pendingCount}
+              icon={ShieldCheck}
+              search={{}}
+              title="Photo approvals"
+              to="/approvals"
+            />
+          </Group>
+        </div>
 
-        <Button
-          className="w-full md:w-auto md:px-5 lg:justify-self-start"
-          onClick={() => setSigningOut(true)}
-          variant="outline"
-        >
-          <LogOut className="size-4" />
-          Sign out
-        </Button>
+        <div className="mt-7 space-y-7 lg:mt-0">
+          <Group title="Notifications">
+            <LinkRow count={unread} icon={Bell} title="All notifications" to="/notifications" />
+          </Group>
+
+          <Group
+            hint="Only your most recent devices stay signed in. Signing in on a new one signs out the oldest."
+            title="Signed-in devices"
+          >
+            {full.data ? (
+              signedInDevices(full.data).map((device) => (
+                <DeviceRow
+                  current={device.id === full.data.sessions?.device_id}
+                  device={device}
+                  key={device.id}
+                />
+              ))
+            ) : (
+              <div className="text-muted-foreground flex justify-center py-5">
+                <Spinner className="size-5" />
+              </div>
+            )}
+          </Group>
+
+          <Group title="More">
+            <button
+              className="hover:bg-secondary/60 flex w-full items-center gap-2.5 px-5 py-4 text-left transition-colors"
+              onClick={() => setSigningOut(true)}
+              type="button"
+            >
+              <LogOut aria-hidden className="text-destructive size-6" />
+              <span className="text-destructive flex-1 text-lg font-medium">Log out</span>
+              <ChevronRight aria-hidden className="text-foreground size-6" />
+            </button>
+          </Group>
+        </div>
       </div>
 
-      {editing ? <EditNameDialog name={me?.name ?? ''} onClose={() => setEditing(false)} /> : null}
+      {editing ? (
+        <EditProfileSheet
+          email={me?.email ?? ''}
+          name={me?.name ?? ''}
+          onClose={() => setEditing(false)}
+        />
+      ) : null}
+      {backingUp ? <BackupSheet onClose={() => setBackingUp(false)} /> : null}
       {signingOut ? (
         <Dialog
-          description="You'll need your e-mail and password to sign back in."
           footer={
             <>
-              <Button onClick={() => setSigningOut(false)} variant="outline">
+              <Button onClick={() => setSigningOut(false)} variant="secondary">
                 Cancel
               </Button>
               <Button onClick={() => void signOut()} variant="destructive">
-                Sign out
+                Log out
               </Button>
             </>
           }
           onClose={() => setSigningOut(false)}
-          title="Sign out?"
+          title="Are you sure you want to log out ?"
         />
       ) : null}
     </>
   )
 }
 
-/**
- * A settings group. On a phone: a small label over a grouped list, like the
- * mobile app. On wider screens: the dashboard's card, its title in a header row.
- */
-function Section({ children, hint, title }: { children: ReactNode; hint?: string; title: string }) {
+/** Figma "theme" switch: a pale pill with the sun or the moon in its knob. */
+function ThemeSwitch() {
+  const [theme, setTheme] = useState<Theme>(readTheme)
+  const dark = theme === 'dark'
+  const Icon = dark ? Moon : Sun
   return (
-    <section className="md:bg-card md:border-border md:overflow-hidden md:rounded-xl md:border">
-      <h2 className="text-muted-foreground md:text-foreground md:border-border mb-2 px-1 text-xs font-semibold tracking-wider uppercase md:mb-0 md:border-b md:px-5 md:py-3.5 md:text-base md:tracking-normal md:normal-case">
-        {title}
-      </h2>
-      <div className="bg-card border-border divide-border divide-y overflow-hidden rounded-xl border md:rounded-none md:border-0 md:px-1.5">
+    <button
+      aria-checked={dark}
+      aria-label="Dark theme"
+      className="bg-secondary border-border relative h-7 w-[51px] shrink-0 rounded-full border transition-colors"
+      onClick={() => {
+        const next = dark ? 'light' : 'dark'
+        applyTheme(next)
+        setTheme(next)
+      }}
+      role="switch"
+      type="button"
+    >
+      <span
+        className={clsx(
+          'bg-background text-primary absolute top-1/2 left-[2px] flex size-[24px] -translate-y-1/2 items-center justify-center rounded-full shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]',
+          dark && 'translate-x-[22px]',
+        )}
+      >
+        <Icon className="size-3.5" key={theme} style={{ animation: 'scale-in 260ms ease-out' }} />
+      </span>
+    </button>
+  )
+}
+
+function Stat({
+  accent,
+  label,
+  value,
+}: {
+  accent?: boolean
+  label: string
+  value: number | undefined
+}) {
+  return (
+    <div className="space-y-1.5">
+      <p
+        className={clsx(
+          'text-xl leading-5 font-bold tabular-nums',
+          accent ? 'text-accent-foreground' : 'text-foreground',
+        )}
+      >
+        {value ?? '–'}
+      </p>
+      <p className="text-muted-foreground text-sm font-semibold">{label}</p>
+    </div>
+  )
+}
+
+/** Figma settings group: a 20 px title over a muted, rounded list with inset dividers. */
+function Group({ children, hint, title }: { children: ReactNode; hint?: string; title: string }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="text-foreground font-sans text-xl font-semibold">{title}</h2>
+      <div className="bg-muted divide-border [&>*+*]:border-border overflow-hidden rounded-lg [&>*+*]:border-t">
         {children}
       </div>
-      {hint ? (
-        <p className="text-muted-foreground md:border-border mt-2 px-1 text-xs leading-relaxed md:mt-0 md:border-t md:px-5 md:py-3">
-          {hint}
-        </p>
-      ) : null}
+      {hint ? <p className="text-muted-foreground px-1 text-xs">{hint}</p> : null}
     </section>
   )
 }
 
+/** Figma row: icon, an 18 px label, an optional count, a chevron. */
+function LinkRow({
+  count,
+  icon: Icon,
+  search,
+  title,
+  to,
+}: {
+  count?: number
+  icon: LucideIcon
+  search?: Record<string, never>
+  title: string
+  to: '/approvals' | '/notifications' | '/retake-face'
+}) {
+  return (
+    <Link
+      className="hover:bg-secondary/60 flex items-center gap-2.5 px-5 py-4 transition-colors"
+      search={search}
+      to={to}
+    >
+      <Icon aria-hidden className="text-foreground size-[22px] shrink-0" strokeWidth={1.75} />
+      <span className="text-foreground flex-1 text-lg font-medium">
+        {title}
+        {count ? <span className="text-muted-foreground"> ({count})</span> : null}
+      </span>
+      <ChevronRight aria-hidden className="text-foreground size-6" />
+    </Link>
+  )
+}
+
+/** Icon, title and a muted line, for the device and cache rows. */
 function RowContent({
-  badge,
   icon: Icon,
   subtitle,
   title,
   trailing,
 }: {
-  badge?: number
-  icon: typeof Bell
-  subtitle?: string
+  icon: LucideIcon
+  subtitle: string
   title: string
-  trailing?: ReactNode
+  trailing: ReactNode
 }) {
   return (
     <>
-      <span className="bg-secondary text-lavender flex size-9 shrink-0 items-center justify-center rounded-lg">
-        <Icon className="size-[18px]" />
-      </span>
+      <Icon aria-hidden className="text-foreground size-[22px] shrink-0" strokeWidth={1.75} />
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium">{title}</span>
-        {subtitle ? (
-          <span className="text-muted-foreground block truncate text-xs">{subtitle}</span>
-        ) : null}
+        <span className="text-foreground block truncate text-lg font-medium">{title}</span>
+        <span className="text-muted-foreground block truncate text-xs">{subtitle}</span>
       </span>
-      {badge ? (
-        <span className="bg-lavender text-navy rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums">
-          {badge}
-        </span>
-      ) : null}
-      {trailing ?? <ChevronRight className="text-muted-foreground size-4 shrink-0" />}
+      {trailing}
     </>
-  )
-}
-
-function RowLink(
-  props: Parameters<typeof RowContent>[0] & {
-    search?: Record<string, never>
-    to: '/approvals' | '/notifications' | '/retake-face'
-  },
-) {
-  return (
-    <Link
-      className="hover:bg-accent active:bg-accent flex items-center gap-3 px-3.5 py-3 transition-colors"
-      search={props.search}
-      to={props.to}
-    >
-      <RowContent {...props} />
-    </Link>
   )
 }
 
@@ -268,7 +364,7 @@ function DeviceRow({ current, device }: { current: boolean; device: Device }) {
   const mobile = /iOS|iPhone|iPad|Android/i.test(device.device_name)
 
   return (
-    <div className="flex items-center gap-3 px-3.5 py-3">
+    <div className="flex items-center gap-2.5 px-5 py-4">
       <RowContent
         icon={mobile ? Smartphone : Monitor}
         subtitle={current ? 'This device' : device.device_type === 'web' ? 'Browser' : 'Mobile app'}
@@ -279,7 +375,7 @@ function DeviceRow({ current, device }: { current: boolean; device: Device }) {
               Active
             </span>
           ) : (
-            <Button className="h-8 px-2.5 text-xs" onClick={() => setConfirm(true)} variant="ghost">
+            <Button onClick={() => setConfirm(true)} size="sm" variant="ghost">
               Sign out
             </Button>
           )
@@ -293,7 +389,7 @@ function DeviceRow({ current, device }: { current: boolean; device: Device }) {
               <Button
                 disabled={revoke.isPending}
                 onClick={() => setConfirm(false)}
-                variant="outline"
+                variant="secondary"
               >
                 Cancel
               </Button>
@@ -320,7 +416,7 @@ function ClearCacheRow() {
   const [count, setCount] = useState(cachedThumbnailCount)
   return (
     <button
-      className="hover:bg-accent active:bg-accent flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors disabled:opacity-60"
+      className="hover:bg-secondary/60 flex w-full items-center gap-2.5 px-5 py-4 text-left transition-colors disabled:opacity-60"
       disabled={count === 0}
       onClick={() => {
         clearThumbnails()
@@ -342,7 +438,16 @@ function ClearCacheRow() {
   )
 }
 
-function EditNameDialog({ name, onClose }: { name: string; onClose: () => void }) {
+/** Figma "Edit profile" sheet: the e-mail (read only) and the name, then Save changes. */
+function EditProfileSheet({
+  email,
+  name,
+  onClose,
+}: {
+  email: string
+  name: string
+  onClose: () => void
+}) {
   const queryClient = useQueryClient()
   const [value, setValue] = useState(name)
   const [error, setError] = useState<null | string>(null)
@@ -361,39 +466,39 @@ function EditNameDialog({ name, onClose }: { name: string; onClose: () => void }
   }
 
   return (
-    <Dialog
-      footer={
-        <>
-          <Button disabled={save.isPending} onClick={onClose} variant="outline">
-            Cancel
-          </Button>
-          <Button loading={save.isPending} onClick={submit}>
-            Save
-          </Button>
-        </>
-      }
+    <Sheet
+      description="Make changes to your profile here. Click save when you’re done."
+      footer={<CtaButton label="Save changes" loading={save.isPending} onClick={submit} />}
       onClose={() => !save.isPending && onClose()}
-      title="Your name"
+      title="Edit profile"
     >
       <form
+        className="space-y-4"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
           submit()
         }}
       >
-        <FieldLabel htmlFor="display-name">Name</FieldLabel>
-        <TextInput
-          autoComplete="name"
-          error={error}
-          id="display-name"
-          maxLength={100}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder="Your name"
-          value={value}
-        />
-        {save.isError ? <ErrorAlert className="mt-3">{save.error.message}</ErrorAlert> : null}
+        <div>
+          <FieldLabel htmlFor="profile-email">Email</FieldLabel>
+          <TextInput disabled id="profile-email" readOnly value={displayEmail(email)} />
+        </div>
+        <div>
+          <FieldLabel htmlFor="display-name">Name</FieldLabel>
+          <TextInput
+            autoComplete="name"
+            autoFocus
+            error={error}
+            id="display-name"
+            maxLength={100}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder="Your name"
+            value={value}
+          />
+        </div>
+        {save.isError ? <ErrorAlert>{save.error.message}</ErrorAlert> : null}
       </form>
-    </Dialog>
+    </Sheet>
   )
 }

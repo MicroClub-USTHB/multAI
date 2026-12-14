@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { EventLogoField, type EventLogoValue } from '@/features/multi/events/components/event-logo-field'
 import { useMultiEventsQuery } from '@/features/multi/events/hooks'
 import {
   Alert,
@@ -18,7 +19,8 @@ import type { DriveDropInput } from '../types'
 interface DriveDropFormProps {
   isSubmitting: boolean
   error: string | null
-  onSubmit: (input: DriveDropInput) => void
+  /** `logo` is set when the event still needs its logo (mandatory, once per event). */
+  onSubmit: (input: DriveDropInput, logo: EventLogoValue | null) => void
 }
 
 export function DriveDropForm({ isSubmitting, error, onSubmit }: DriveDropFormProps) {
@@ -29,8 +31,13 @@ export function DriveDropForm({ isSubmitting, error, onSubmit }: DriveDropFormPr
   const [eventName, setEventName] = useState('')
   const [visibility, setVisibility] = useState<'private' | 'public'>('private')
 
+  const [logo, setLogo] = useState<EventLogoValue | null>(null)
+  const selected = events?.find((e) => e.id === eventId) ?? null
+  const needsLogo = mode === 'new' || (selected !== null && !selected.logoUrl)
+
   const eventReady = mode === 'existing' ? eventId !== null : eventName.trim().length > 0
-  const canSubmit = folderUrl.trim().length > 0 && eventReady && !isSubmitting
+  const canSubmit =
+    folderUrl.trim().length > 0 && eventReady && (!needsLogo || logo !== null) && !isSubmitting
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -41,11 +48,11 @@ export function DriveDropForm({ isSubmitting, error, onSubmit }: DriveDropFormPr
       ...(mode === 'existing'
         ? { event_id: eventId as string }
         : { new_event: { name: eventName.trim() } }),
-    })
+    }, needsLogo ? logo : null)
   }
 
   return (
-    <form onSubmit={submit} className="border-border space-y-6 rounded-2xl border bg-card p-6 shadow-[0_1px_0_rgba(0,1,44,0.04),0_24px_48px_-28px_rgba(0,1,44,0.28)] md:p-8">
+    <form onSubmit={submit} className="border-border space-y-6 rounded-2xl border bg-card p-6 shadow-[0_1px_0_rgba(0,3,80,0.04),0_24px_48px_-28px_rgba(0,3,80,0.28)] md:p-8">
       <div className="space-y-2">
         <label htmlFor="folder-url" className="text-sm font-medium">
           Google Drive folder link
@@ -101,6 +108,18 @@ export function DriveDropForm({ isSubmitting, error, onSubmit }: DriveDropFormPr
           />
         )}
       </div>
+
+      {needsLogo ? (
+        <div className="space-y-2">
+          <span className="text-sm font-medium">
+            Event logo <span className="text-destructive">*</span>
+          </span>
+          <p className="text-muted-foreground text-xs">
+            Asked once per event. Members see it on the event, tinted with its main colour.
+          </p>
+          <EventLogoField onChange={setLogo} value={logo} />
+        </div>
+      ) : null}
 
       <div className="space-y-2">
         <span className="text-sm font-medium">Who can see these photos</span>

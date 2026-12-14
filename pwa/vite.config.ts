@@ -33,8 +33,8 @@ export default defineConfig(({ mode }) => {
           scope: BASE,
           id: BASE,
           display: 'standalone',
-          background_color: '#00012C',
-          theme_color: '#00012C',
+          background_color: '#FFFFFF',
+          theme_color: '#FFFFFF',
           icons: [
             { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
             { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },

@@ -4,6 +4,8 @@ import { z } from 'zod';
 
 import { PageHeader } from '@/components/PageHeader';
 import { DriveImportCard } from '@/features/multi/drive-import/components/drive-import-card';
+import { EventLogoStep } from '@/features/multi/events/components/event-logo-step';
+import { useMultiEventsQuery } from '@/features/multi/events/hooks';
 import { EventPicker } from '@/features/multi/media-upload/components/event-picker';
 import { UploadDropzone } from '@/features/multi/media-upload/components/upload-dropzone';
 import { UploadList } from '@/features/multi/media-upload/components/upload-list';
@@ -18,6 +20,11 @@ export const Route = createFileRoute('/multi/upload')({
 function RouteComponent() {
   const { event } = Route.useSearch();
   const [eventId, setEventId] = useState<string | null>(event ?? null);
+  // Events whose logo step is done in this visit (saved, or the server can't store logos yet).
+  const [logoDone, setLogoDone] = useState<Set<string>>(new Set());
+  const { data: events } = useMultiEventsQuery();
+  const selected = events?.find((e) => e.id === eventId) ?? null;
+  const logoReady = Boolean(selected && (selected.logoUrl || logoDone.has(selected.id)));
   const {
     items,
     stats,
@@ -47,13 +54,26 @@ function RouteComponent() {
         <EventPicker value={eventId} onChange={setEventId} />
       </section>
 
+      {selected ? (
+        <section className="space-y-3">
+          <h2 className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+            2 · Event logo
+          </h2>
+          <EventLogoStep
+            event={selected}
+            key={selected.id}
+            onReady={() => setLogoDone((done) => new Set(done).add(selected.id))}
+          />
+        </section>
+      ) : null}
+
       <section className="space-y-3">
         <h2 className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
-          2 · Add photos
+          3 · Add photos
         </h2>
-        {!eventId ? (
-          <div className="border-border text-muted-foreground rounded-2xl border border-dashed p-8 text-center text-sm">
-            Pick an event above to start uploading.
+        {!eventId || !logoReady ? (
+          <div className="border-border text-muted-foreground rounded-lg border border-dashed p-8 text-center text-sm">
+            {!eventId ? 'Pick an event above to start uploading.' : 'Add the event logo above first.'}
           </div>
         ) : (
           <>
