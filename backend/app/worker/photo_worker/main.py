@@ -222,6 +222,8 @@ class PhotoWorker:
                 event.photo_id,
                 len(faces),
             )
+        elif matched:
+            await self._photo_querier.clear_photo_low_confidence(id=event.photo_id)
 
         await self._update_job(job, "completed")
         await self._publish_audit(event, len(faces))

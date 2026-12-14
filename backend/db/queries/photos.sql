@@ -215,22 +215,45 @@ WHERE p.event_id = $1
   AND p.low_confidence_reviewed_at IS NULL;
 
 -- name: MarkPhotoLowConfidencePrivate :exec
-UPDATE photos
+-- Only while no member is linked to the photo and staff has not decided: the
+-- worker may process the same photo twice.
+UPDATE photos p
 SET low_confidence_faces = true,
-    low_confidence_reviewed_at = NULL,
     status = 'approved',
     visibility = 'private'
-WHERE id = $1;
+WHERE p.id = $1
+  AND p.low_confidence_reviewed_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM photo_approvals pa WHERE pa.photo_id = p.id)
+  AND NOT EXISTS (
+    SELECT 1 FROM photo_faces pf
+    JOIN face_matches fm ON fm.photo_face_id = pf.id
+    WHERE pf.photo_id = p.id
+  );
+
+-- name: ClearPhotoLowConfidence :exec
+-- A member was recognised on the photo, so it is theirs: it leaves the staff
+-- review and is no longer shown to the whole event, even if that member is
+-- unlinked later.
+UPDATE photos
+SET low_confidence_faces = false,
+    visibility = 'private'
+WHERE id = $1 AND low_confidence_faces;
 
 -- name: ResolveLowConfidencePhotoReview :one
-UPDATE photos
-SET visibility = $3,
+UPDATE photos p
+SET visibility = sqlc.arg('visibility'),
     low_confidence_reviewed_at = NOW()
-WHERE id = $1
-  AND event_id = $2
-  AND low_confidence_faces
-  AND low_confidence_reviewed_at IS NULL
-RETURNING id;
+WHERE p.id = sqlc.arg('photo_id')
+  AND p.event_id = sqlc.arg('event_id')
+  AND p.low_confidence_faces
+  AND p.low_confidence_reviewed_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM photo_approvals pa WHERE pa.photo_id = p.id)
+  AND NOT EXISTS (
+    SELECT 1 FROM photo_faces pf
+    JOIN face_matches fm ON fm.photo_face_id = pf.id
+    WHERE pf.photo_id = p.id
+  )
+RETURNING p.id;
 
 -- name: IsEventPhotoForMember :one
 -- Photos with nobody on them and low-confidence photos staff explicitly

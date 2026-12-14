@@ -16,6 +16,7 @@ import { UploadList } from '@/features/multi/media-upload/components/upload-list
 import { UploadSummary } from '@/features/multi/media-upload/components/upload-summary'
 import { useBulkUpload } from '@/features/multi/media-upload/hooks'
 import { EventProcessing } from '@/features/multi/processing/components/event-processing'
+import { useAuth } from '@/hooks/useAuth'
 import { Button, Skeleton } from '@/shared/ui'
 
 export const Route = createFileRoute('/multi/events_/$eventId')({
@@ -31,6 +32,8 @@ function RouteComponent() {
   const [showNeedsLook, setShowNeedsLook] = useState(false)
   const photos = useEventPhotos(eventId, showNeedsLook)
   const review = useReviewLowConfidencePhoto(eventId)
+  const { user } = useAuth()
+  const canModerate = user?.role === 'multi_team_lead' || user?.role === 'admin'
   const upload = useBulkUpload(eventId)
 
   // Refresh the grid once the upload batch settles, not once per photo.
@@ -95,6 +98,7 @@ function RouteComponent() {
             isFetchingMore={photos.isFetchingNextPage}
             hasMore={photos.hasNextPage}
             isReviewing={review.isPending}
+            canModerate={canModerate}
             onLoadMore={() => void photos.fetchNextPage()}
             onShowNeedsLook={setShowNeedsLook}
             onReview={(photoId, decision) =>

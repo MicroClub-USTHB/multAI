@@ -642,6 +642,8 @@ async def test_approve_request_publishes_drive_sync_event_for_direct_photo_only(
         drive_synced_at=None,
         source="direct",
         storage_cleaned_at=None,
+        low_confidence_faces=False,
+        low_confidence_reviewed_at=None,
     )
     mock_upload_request_photo_querier.update_upload_request_photo_approval.return_value = _make_photo(
         photo_id,

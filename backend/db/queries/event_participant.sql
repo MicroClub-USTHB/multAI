@@ -31,6 +31,11 @@ SELECT
         AND (
           fm.user_id = ep.user_id
           OR pa.user_id = ep.user_id
+          OR (
+            p.visibility = 'public'
+            AND p.low_confidence_faces
+            AND p.low_confidence_reviewed_at IS NOT NULL
+          )
           OR NOT EXISTS (SELECT 1 FROM photo_faces nf WHERE nf.photo_id = p.id)
         )
     )::bigint AS photo_count

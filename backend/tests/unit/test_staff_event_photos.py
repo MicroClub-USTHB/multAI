@@ -223,3 +223,12 @@ async def test_image_already_held_is_not_sent_again() -> None:
     assert res.status_code == 304
     assert res.body == b""
     read.assert_not_awaited()
+
+
+def test_only_team_leads_review_low_confidence_photos() -> None:
+    from app.deps.cookie_auth import require_multi_team_lead_staff
+    from app.router.staff.event_photos import router
+
+    (route,) = [r for r in router.routes if r.path.endswith("/low-confidence-review")]  # type: ignore[attr-defined]
+    dependencies = [d.call for d in route.dependant.dependencies]  # type: ignore[attr-defined]
+    assert require_multi_team_lead_staff in dependencies

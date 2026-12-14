@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -9,12 +10,16 @@ from app.container import Container, get_container
 from app.core.exceptions import AppException
 from app.core.http_cache import STAFF_PHOTO_CACHE_CONTROL
 from app.core.logger import logger
-from app.deps.cookie_auth import get_current_staff_user
+from app.deps.cookie_auth import get_current_staff_user, require_multi_team_lead_staff
 from app.infra.minio import IMAGES_BUCKET_NAME, Bucket
 from app.router.photo_image import photo_image_response
 from app.schema.response.face_box import FaceBox
 from app.service.photo_variants import PhotoSize
 from db.generated.models import StaffUser
+from db.generated.photos import (
+    ListEventPhotosForStaffRow,
+    ListEventPhotosNeedingReviewRow,
+)
 
 router = APIRouter(prefix="/events")
 
@@ -62,6 +67,7 @@ async def list_event_photos(
         or 0
     )
     total: int
+    photos: Sequence[ListEventPhotosForStaffRow | ListEventPhotosNeedingReviewRow]
     if needs_look:
         total = needs_look_total
         photos = [
@@ -93,8 +99,7 @@ async def list_event_photos(
             faces=faces.get(p.id, []),
             checks=p.checks,
             needs_look=bool(
-                getattr(p, "low_confidence_faces", False)
-                and getattr(p, "low_confidence_reviewed_at", None) is None
+                p.low_confidence_faces and p.low_confidence_reviewed_at is None
             ),
             day_number=p.day_number,
             taken_at=p.taken_at.isoformat() if p.taken_at else None,
@@ -112,10 +117,11 @@ async def review_low_confidence_photo(
     event_id: UUID,
     photo_id: UUID,
     body: LowConfidencePhotoReviewRequest,
-    _staff: StaffUser = Depends(get_current_staff_user),
+    _staff: StaffUser = Depends(require_multi_team_lead_staff),
     container: Container = Depends(get_container),
 ) -> dict[str, str]:
-    """Publish a doubtful photo to its event, or keep it private for good."""
+    """Publish a doubtful photo to everyone in its event, or keep it private
+    for good. Team leads decide, like for every other review."""
     photo = await container.photo_querier.get_photo_by_id(id=photo_id)
     if photo is None or photo.event_id != event_id:
         raise AppException.not_found("Photo not found")

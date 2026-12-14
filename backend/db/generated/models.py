@@ -142,6 +142,8 @@ class Photo:
     drive_synced_at: Optional[datetime.datetime]
     source: str
     storage_cleaned_at: Optional[datetime.datetime]
+    low_confidence_faces: bool
+    low_confidence_reviewed_at: Optional[datetime.datetime]
 
 
 @dataclasses.dataclass()

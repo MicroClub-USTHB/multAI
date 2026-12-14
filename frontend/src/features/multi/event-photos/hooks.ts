@@ -44,7 +44,8 @@ export function useReviewLowConfidencePhoto(eventId: string) {
       photoId: string
       decision: LowConfidenceReviewDecision
     }) => reviewLowConfidencePhoto(eventId, photoId, decision),
-    onSuccess: () =>
+    // Also after an error: the photo may have left the review meanwhile.
+    onSettled: () =>
       queryClient.invalidateQueries({
         queryKey: ['multi', 'event-photos', eventId],
       }),

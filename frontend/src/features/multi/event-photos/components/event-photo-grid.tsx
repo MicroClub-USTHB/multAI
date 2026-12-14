@@ -18,6 +18,7 @@ interface EventPhotoGridProps {
   isFetchingMore: boolean
   hasMore: boolean
   isReviewing: boolean
+  canModerate: boolean
   onLoadMore: () => void
   onShowNeedsLook: (show: boolean) => void
   onReview: (photoId: string, decision: LowConfidenceReviewDecision) => void
@@ -27,11 +28,13 @@ function PhotoTile({
   eventId,
   photo,
   isReviewing,
+  canModerate,
   onReview,
 }: {
   eventId: string
   photo: EventPhoto
   isReviewing: boolean
+  canModerate: boolean
   onReview: (photoId: string, decision: LowConfidenceReviewDecision) => void
 }) {
   const [failed, setFailed] = useState(false)
@@ -61,11 +64,10 @@ function PhotoTile({
           </span>
         </div>
       </div>
-      {photo.needs_look ? (
-        <div className="flex gap-1">
+      {photo.needs_look && canModerate ? (
+        <div className="grid gap-1">
           <Button
             size="sm"
-            className="flex-1"
             disabled={isReviewing}
             onClick={() => onReview(photo.id, 'publish')}
           >
@@ -74,7 +76,6 @@ function PhotoTile({
           <Button
             size="sm"
             variant="outline"
-            className="flex-1"
             disabled={isReviewing}
             onClick={() => onReview(photo.id, 'keep_private')}
           >
@@ -96,6 +97,7 @@ export function EventPhotoGrid({
   isFetchingMore,
   hasMore,
   isReviewing,
+  canModerate,
   onLoadMore,
   onShowNeedsLook,
   onReview,
@@ -141,6 +143,7 @@ export function EventPhotoGrid({
               eventId={eventId}
               photo={photo}
               isReviewing={isReviewing}
+              canModerate={canModerate}
               onReview={onReview}
             />
           ))}

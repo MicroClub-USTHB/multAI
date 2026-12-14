@@ -86,6 +86,7 @@ class PastPhotoMatchService:
                     user_id=user_id,
                     confidence=face.distance,
                 )
+                await self._photos.clear_photo_low_confidence(id=face.photo_id)
                 own_photos += 1
             else:
                 approval = await self._approvals.create_photo_approval(
@@ -97,6 +98,7 @@ class PastPhotoMatchService:
                 await self._photos.update_photo_status(
                     id=face.photo_id, status="pending"
                 )
+                await self._photos.clear_photo_low_confidence(id=face.photo_id)
                 group_photos += 1
 
         logger.info(

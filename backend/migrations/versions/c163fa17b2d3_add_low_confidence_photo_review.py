@@ -1,7 +1,7 @@
 """add low-confidence photo review state
 
 Revision ID: c163fa17b2d3
-Revises: b7d2e4f1a9c3
+Revises: e5a2b9d3f7c8
 Create Date: 2026-12-10
 
 """
@@ -11,7 +11,7 @@ from migrations.helper import run_sql_down, run_sql_up
 
 
 revision: str = "c163fa17b2d3"
-down_revision: Union[str, Sequence[str], None] = "b7d2e4f1a9c3"
+down_revision: Union[str, Sequence[str], None] = "e5a2b9d3f7c8"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
