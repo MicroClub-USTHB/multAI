@@ -25,28 +25,28 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: 'all', label: 'All' },
 ];
 
-type Section = 'uploads' | 'refused';
+type Section = 'uploads' | 'removals';
 
 function RouteComponent() {
   const { user } = useAuth();
   const canModerate = user?.role === 'multi_team_lead' || user?.role === 'admin';
   const [section, setSection] = useState<Section>('uploads');
-  const { total: refusedCount } = usePhotoReviews('pending');
+  const { total: removalCount } = usePhotoReviews('pending');
 
   return (
     <div className="space-y-6 p-4 md:p-6">
       <PageHeader
         eyebrow="Staff dashboard"
         title="Requests"
-        description="Photo uploads and refused group photos waiting for a review."
+        description="Photo uploads and photo removal requests waiting for a review."
       />
       <Tabs value={section} onValueChange={(value) => setSection(value as Section)}>
         <TabsList>
           <TabsTrigger value="uploads">Uploads</TabsTrigger>
-          <TabsTrigger value="refused">
-            Refused photos
+          <TabsTrigger value="removals">
+            Removal requests
             <span className="text-muted-foreground ml-1.5 text-xs tabular-nums">
-              {refusedCount}
+              {removalCount}
             </span>
           </TabsTrigger>
         </TabsList>

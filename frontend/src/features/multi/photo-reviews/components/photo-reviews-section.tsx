@@ -10,11 +10,11 @@ import { PhotoReviewsGrid } from './photo-reviews-grid'
 
 const FILTERS: { value: PhotoReviewStatus; label: string }[] = [
   { value: 'pending', label: 'Waiting' },
-  { value: 'approved', label: 'Published' },
-  { value: 'rejected', label: 'Removed' },
+  { value: 'approved', label: 'Photo kept' },
+  { value: 'rejected', label: 'Photo deleted' },
 ]
 
-/** The refused group photos, with the team's decision on each. */
+/** The group photos members asked to remove, with the team's decision on each. */
 export function PhotoReviewsSection({ canModerate }: { canModerate: boolean }) {
   const [filter, setFilter] = useState<PhotoReviewStatus>('pending')
   const [decision, setDecision] = useState<{

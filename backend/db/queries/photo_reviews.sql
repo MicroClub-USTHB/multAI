@@ -11,6 +11,22 @@ RETURNING *;
 -- Nobody refuses the photo any more, so there is nothing to decide.
 DELETE FROM photo_reviews WHERE photo_id = $1 AND status = 'pending';
 
+-- name: SaveRemovalRequest :exec
+-- On the open review of the photo. Asking again replaces the reason.
+INSERT INTO photo_removal_requests (review_id, user_id, reason, note)
+SELECT r.id, sqlc.arg('user_id')::uuid, sqlc.narg('reason')::varchar, sqlc.narg('note')::text
+FROM photo_reviews r
+WHERE r.photo_id = sqlc.arg('photo_id') AND r.status = 'pending'
+ON CONFLICT (review_id, user_id) DO UPDATE
+SET reason = EXCLUDED.reason, note = EXCLUDED.note;
+
+-- name: DeleteRemovalRequest :exec
+-- The member changed their mind before the team decided.
+DELETE FROM photo_removal_requests q
+USING photo_reviews r
+WHERE r.id = q.review_id AND r.photo_id = sqlc.arg('photo_id')
+  AND r.status = 'pending' AND q.user_id = sqlc.arg('user_id');
+
 -- name: GetPhotoReview :one
 SELECT * FROM photo_reviews WHERE id = $1;
 
@@ -32,9 +48,17 @@ SELECT COUNT(*)::int FROM photo_reviews WHERE status = sqlc.arg('status');
 SELECT r.*,
   p.event_id,
   e.name AS event_name,
-  u.display_name AS requested_by_name,
-  u.email AS requested_by_email,
   s.email AS reviewed_by_email,
+  COALESCE((
+    SELECT jsonb_agg(
+      jsonb_build_object(
+        'name', u.display_name, 'email', u.email, 'reason', q.reason, 'note', q.note
+      ) ORDER BY q.created_at, q.user_id
+    )
+    FROM photo_removal_requests q
+    JOIN users u ON u.id = q.user_id
+    WHERE q.review_id = r.id
+  ), '[]'::jsonb)::jsonb AS requests,
   (SELECT COUNT(*) FROM photo_approvals pa WHERE pa.photo_id = r.photo_id)::int AS people,
   (SELECT COUNT(*) FROM photo_approvals pa
    WHERE pa.photo_id = r.photo_id AND pa.decision = 'approved')::int AS accepted,
@@ -43,7 +67,6 @@ SELECT r.*,
 FROM photo_reviews r
 JOIN photos p ON p.id = r.photo_id
 JOIN events e ON e.id = p.event_id
-LEFT JOIN users u ON u.id = r.requested_by
 LEFT JOIN staff_users s ON s.id = r.reviewed_by
 WHERE r.status = sqlc.arg('status')
 ORDER BY r.reviewed_at DESC NULLS LAST, r.created_at ASC, r.id

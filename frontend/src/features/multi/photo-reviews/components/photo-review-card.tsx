@@ -6,7 +6,7 @@ import { Button } from '@/shared/ui'
 
 import type { PhotoReview, PhotoReviewAction } from '../types'
 
-import { answersSummary, refusedBy } from '../utils'
+import { answersSummary, reasonText, requestedBy, requesterName } from '../utils'
 
 interface PhotoReviewCardProps {
   review: PhotoReview
@@ -24,21 +24,33 @@ export function PhotoReviewCard({ review, canModerate, onDecide }: PhotoReviewCa
       <ReviewPhoto review={review} removed={removed} />
       <div className="flex flex-1 flex-col gap-1 p-4">
         <p className="text-muted-foreground truncate text-xs">{review.event_name}</p>
-        <p className="text-sm font-medium break-words">{refusedBy(review)}</p>
+        <p className="text-sm font-medium break-words">{requestedBy(review)}</p>
+        <ul className="space-y-1 py-1 text-sm">
+          {review.requests.map((request, i) => (
+            <li key={i} className="bg-muted rounded-lg px-3 py-2 break-words">
+              {review.requests.length > 1 ? (
+                <span className="text-muted-foreground block text-xs">
+                  {requesterName(request)}
+                </span>
+              ) : null}
+              {reasonText(request)}
+            </li>
+          ))}
+        </ul>
         {review.status === 'pending' ? (
           <p className="text-muted-foreground text-sm">{answersSummary(review)}</p>
         ) : null}
         <p className="text-muted-foreground text-xs">
           {review.reviewed_at
-            ? `${removed ? 'Removed' : 'Published'} by ${review.reviewed_by_email ?? 'former staff'}, ${formatDate(review.reviewed_at)}`
-            : `Refused ${formatDate(review.created_at)}`}
+            ? `${removed ? 'Deleted' : 'Kept'} by ${review.reviewed_by_email ?? 'former staff'}, ${formatDate(review.reviewed_at)}`
+            : `Requested ${formatDate(review.created_at)}`}
         </p>
         {canModerate && review.status === 'pending' ? (
           <div className="mt-auto grid grid-cols-2 gap-2 pt-3">
             <Button variant="destructive" onClick={() => onDecide(review, 'remove')}>
-              Remove
+              Accept & delete
             </Button>
-            <Button onClick={() => onDecide(review, 'publish')}>Publish</Button>
+            <Button onClick={() => onDecide(review, 'publish')}>Refuse & publish</Button>
           </div>
         ) : null}
       </div>

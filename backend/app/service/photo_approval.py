@@ -53,6 +53,8 @@ class PhotoApprovalService:
         photo_id: UUID,
         user_id: UUID,
         decision: str,
+        reason: str | None = None,
+        note: str | None = None,
     ) -> str:
         updated = await self._approval_querier.update_photo_approval_decision(
             photo_id=photo_id,
@@ -75,12 +77,21 @@ class PhotoApprovalService:
         ):
             approvals.append(a)
 
+        if decision == "approved":
+            await self._review_querier.delete_removal_request(
+                photo_id=photo_id, user_id=user_id
+            )
+
         if any(a.decision == "rejected" for a in approvals):
             # Hidden until the team decides; nothing is deleted yet.
             await self._photo_querier.update_photo_status(id=photo_id, status="pending")
             review = await self._review_querier.open_photo_review(
                 photo_id=photo_id, requested_by=user_id
             )
+            if decision == "rejected":
+                await self._review_querier.save_removal_request(
+                    user_id=user_id, reason=reason, note=note, photo_id=photo_id
+                )
             if review is not None:
                 await self._notify_reviewers(review)
             return "in_review"
@@ -101,7 +112,7 @@ class PhotoApprovalService:
     async def list_reviews(
         self, *, status: str, limit: int, offset: int
     ) -> tuple[int, list[photo_review_queries.ListPhotoReviewsRow]]:
-        """The refused group photos the team has to decide on, or decided."""
+        """The group photos members asked to remove, to decide on or decided."""
         total = await self._review_querier.count_photo_reviews(status=status)
         items = [
             r
@@ -112,7 +123,7 @@ class PhotoApprovalService:
         return total or 0, items
 
     async def publish_reviewed(self, review_id: UUID, *, staff_id: UUID) -> PhotoReview:
-        """The team publishes the photo although someone in it refused."""
+        """The team refuses the removal request: the photo is published."""
         review = await self._close_review(review_id, status="approved", staff_id=staff_id)
         members = await self._members_of(review.photo_id)
         await self._approval_querier.overrule_approvals(photo_id=review.photo_id)
@@ -123,7 +134,7 @@ class PhotoApprovalService:
         return review
 
     async def remove_reviewed(self, review_id: UUID, *, staff_id: UUID) -> PhotoReview:
-        """The team agrees with the refusal: the photo is gone for everyone."""
+        """The team accepts the removal request: the photo is gone for everyone."""
         review = await self._close_review(review_id, status="rejected", staff_id=staff_id)
         photo_id = review.photo_id
         members = await self._members_of(photo_id)
@@ -167,8 +178,8 @@ class PhotoApprovalService:
                 staff_user_id=staff_id,
                 type="photo_review_requested",
                 payload={
-                    "title": "Someone refused a group photo",
-                    "message": "Publish it or remove it on the Requests page.",
+                    "title": "Someone asked to remove a group photo",
+                    "message": "Accept or refuse the request on the Requests page.",
                     "photo_review_id": str(review.id),
                     "photo_id": str(review.photo_id),
                 },
@@ -209,8 +220,8 @@ class PhotoApprovalService:
 
         texts = {
             "photo_fully_approved": ("Group photo approved", "Everyone said yes. It is now in your gallery."),
-            "photo_published_by_team": ("Group photo published", "Someone in it said no, and the team decided to publish it."),
-            "photo_rejected": ("Group photo removed", "Someone in it said no, and the team removed it."),
+            "photo_published_by_team": ("Group photo published", "The team reviewed a request to remove it and kept it."),
+            "photo_rejected": ("Group photo removed", "The team accepted a request to remove it."),
         }
         title, body = texts[kind]
         for uid in dict.fromkeys(user_ids):

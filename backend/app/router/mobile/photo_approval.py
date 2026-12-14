@@ -72,5 +72,7 @@ async def decide_photo_approval(
         photo_id=photo_id,
         user_id=current_user.user_id,
         decision=req.decision,
+        reason=req.reason,
+        note=req.note,
     )
     return {"message": "Decision recorded", "photo_status": photo_status}

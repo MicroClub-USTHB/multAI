@@ -164,6 +164,15 @@ class PhotoFace:
 
 
 @dataclasses.dataclass()
+class PhotoRemovalRequest:
+    review_id: uuid.UUID
+    user_id: uuid.UUID
+    reason: Optional[str]
+    note: Optional[str]
+    created_at: datetime.datetime
+
+
+@dataclasses.dataclass()
 class PhotoReview:
     id: uuid.UUID
     photo_id: uuid.UUID

@@ -1,14 +1,23 @@
 export type PhotoReviewStatus = 'pending' | 'approved' | 'rejected'
 
-/** A group photo someone in it refused. Stays hidden until the team decides. */
+export type RemovalReason = 'looks' | 'privacy' | 'not_me' | 'other'
+
+export interface RemovalRequest {
+  name: string | null
+  email: string | null
+  /** Null when the member's app does not ask for a reason. */
+  reason: RemovalReason | null
+  note: string | null
+}
+
+/** A group photo someone in it asked to remove. Stays hidden until the team decides. */
 export interface PhotoReview {
   id: string
   photo_id: string
   event_id: string
   event_name: string
   status: PhotoReviewStatus
-  requested_by_name: string | null
-  requested_by_email: string | null
+  requests: RemovalRequest[]
   reviewed_by_email: string | null
   reviewed_at: string | null
   created_at: string

@@ -40,15 +40,15 @@ export function PhotoReviewsGrid({
   if (isError) {
     return (
       <p role="alert" className="text-destructive py-8 text-center text-sm">
-        Failed to load the refused photos.
+        Failed to load the removal requests.
       </p>
     )
   }
   if (reviews.length === 0) {
     return (
       <EmptyState
-        title="No refused photos here"
-        description="When someone refuses a group photo they are in, it waits here for the team."
+        title="No removal requests here"
+        description="When someone asks to remove a group photo they are in, it waits here for the team."
       />
     )
   }
