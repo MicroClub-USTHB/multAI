@@ -110,6 +110,18 @@ class AppLocalizationsFr extends AppLocalizations {
   String get account => 'COMPTE';
 
   @override
+  String get navHome => 'Accueil';
+
+  @override
+  String get navEvents => 'Événements';
+
+  @override
+  String get navGallery => 'Galerie';
+
+  @override
+  String get navProfile => 'Profil';
+
+  @override
   String get eventsTitle => 'Événements MultiAi';
 
   @override
@@ -282,4 +294,207 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get photoUpdateFailed =>
       'Impossible de mettre à jour votre photo. Réessayez.';
+
+  @override
+  String get welcomeBack => 'Bon retour';
+
+  @override
+  String get authSubtitle => 'Vos souvenirs ne sont qu\'à un clic';
+
+  @override
+  String get emailLabel => 'E-mail';
+
+  @override
+  String get emailHint => 'nom@exemple.com';
+
+  @override
+  String get passwordLabel => 'Mot de passe';
+
+  @override
+  String get passwordHint => 'entrez votre mot de passe';
+
+  @override
+  String get logIn => 'Se connecter';
+
+  @override
+  String get dontHaveAccount => 'Vous n\'avez pas de compte ? ';
+
+  @override
+  String get signUp => 'S\'inscrire';
+
+  @override
+  String get joinTheAlbum => 'Rejoindre l\'album';
+
+  @override
+  String get fullNameLabel => 'Nom complet';
+
+  @override
+  String get fullNameHint => 'Entrez votre nom complet';
+
+  @override
+  String get fullNameRequired => 'Le nom complet est requis';
+
+  @override
+  String get confirmPasswordLabel => 'Confirmer le mot de passe';
+
+  @override
+  String get confirmPasswordHint => 'saisissez à nouveau le mot de passe';
+
+  @override
+  String get signUpAction => 'S\'inscrire';
+
+  @override
+  String get alreadyHaveAccount => 'Vous avez déjà un compte ? ';
+
+  @override
+  String get checkYourEmail => 'Vérifiez votre e-mail';
+
+  @override
+  String get otpSentSubtitle => 'Nous avons envoyé un code à 6 chiffres à ';
+
+  @override
+  String get verify => 'Vérifier';
+
+  @override
+  String get resendCode => 'Renvoyer le code';
+
+  @override
+  String resendCodeCountdown(int seconds) {
+    return 'Renvoyer le code (${seconds}s)';
+  }
+
+  @override
+  String get wrongEmail => 'Mauvais e-mail ? ';
+
+  @override
+  String get goBack => 'Retour';
+
+  @override
+  String get verifyYourEmail => 'Vérifiez votre e-mail';
+
+  @override
+  String get otpEnterCodeSubtitle =>
+      'Veuillez entrer le code à 6 chiffres envoyé à votre e-mail';
+
+  @override
+  String get otpIncorrectCode => 'Code incorrect. Veuillez réessayer.';
+
+  @override
+  String get didntReceiveAnything => 'Vous n\'avez rien reçu ?';
+
+  @override
+  String get tryAgain => 'Réessayer';
+
+  @override
+  String get changeEmail => 'Changer d\'e-mail';
+
+  @override
+  String get resendCodeQuestion => 'Renvoyer le code ?';
+
+  @override
+  String get resendCodeModalPrefix =>
+      'Nous allons envoyer un nouveau code de vérification à 6 chiffres à ';
+
+  @override
+  String get resendCodeModalSuffix =>
+      '.\nVotre code précédent risque de ne plus fonctionner.';
+
+  @override
+  String get resendAction => 'Renvoyer';
+
+  @override
+  String get codeSentTitle => 'Code envoyé';
+
+  @override
+  String get codeSentBody =>
+      'Un nouveau code de vérification a été envoyé à votre adresse e-mail.';
+
+  @override
+  String get continueAction => 'Continuer';
+
+  @override
+  String get couldntSendCodeTitle => 'Impossible d\'envoyer le code';
+
+  @override
+  String get couldntSendCodeBody =>
+      'Nous n\'avons pas pu envoyer de nouveau code de vérification à votre adresse e-mail. Veuillez réessayer.';
+
+  @override
+  String get forgotPasswordTitle => 'Mot de passe oublié';
+
+  @override
+  String get forgotPasswordSubtitle =>
+      'Entrez votre adresse e-mail pour recevoir un code de réinitialisation.';
+
+  @override
+  String get forgotPasswordEmailHelper =>
+      'Nous enverrons un code de vérification à 6 chiffres à cet e-mail.';
+
+  @override
+  String get invalidEmailError => 'Veuillez entrer une adresse e-mail valide';
+
+  @override
+  String get sendCode => 'Envoyer le code';
+
+  @override
+  String get backToLogin => 'Retour à la connexion';
+
+  @override
+  String get createNewPasswordTitle => 'Créer un nouveau mot de passe';
+
+  @override
+  String get createNewPasswordSubtitle =>
+      'Votre nouveau mot de passe doit être différent des précédents';
+
+  @override
+  String get newPasswordLabel => 'Nouveau mot de passe';
+
+  @override
+  String get passwordLengthHint =>
+      'Le mot de passe doit contenir entre 8 et 16 caractères.';
+
+  @override
+  String get confirmShortHint => 'confirmer';
+
+  @override
+  String get passwordsDontMatch => 'Les mots de passe ne correspondent pas';
+
+  @override
+  String get resetPassword => 'Réinitialiser le mot de passe';
+
+  @override
+  String get forgotPasswordLink => 'Mot de passe oublié ?';
+
+  @override
+  String get rememberedIt => 'Vous vous en souvenez ?';
+
+  @override
+  String get passwordChangedTitle => 'Mot de passe modifié';
+
+  @override
+  String get passwordChangedSubtitle =>
+      'Vous avez été déconnecté partout. Connectez-vous avec votre nouveau mot de passe.';
+
+  @override
+  String get changePasswordAction => 'Changer le mot de passe';
+
+  @override
+  String get enterNewPasswordHint => 'entrez un nouveau mot de passe';
+
+  @override
+  String resendCodeInSeconds(int seconds) {
+    return 'Renvoyer dans ${seconds}s';
+  }
+
+  @override
+  String get strengthWeak => 'Faible';
+
+  @override
+  String get strengthFair => 'Moyen';
+
+  @override
+  String get strengthGood => 'Bon';
+
+  @override
+  String get strengthStrong => 'Fort';
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:multai_mobile/core/design/components.dart';
 import 'package:multai_mobile/core/network/api_client.dart';
 import 'package:multai_mobile/features/photo_approval/data/datasources/photo_approval_remote_datasource.dart';
 import 'package:multai_mobile/features/photo_approval/domain/entities/removal_request.dart';
@@ -76,8 +77,7 @@ void main() {
     }
 
     bool canSend(WidgetTester tester) =>
-        tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed !=
-        null;
+        tester.widget<MButton>(find.widgetWithText(MButton, 'Send request')).onPressed != null;
 
     testWidgets('needs a reason', (tester) async {
       await open(tester);

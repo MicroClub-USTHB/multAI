@@ -20,6 +20,7 @@ class EndPoints {
 
   // ── Face Enrollment ────────────────────────────────────────────────────────
   static const String faceEnrollment = '/user/enroll';
+  static const String faceRetake = '/user/enroll/retake';
 
   // ── Events ─────────────────────────────────────────────────────────────────
   static const String userEvents = '/user/event/me';

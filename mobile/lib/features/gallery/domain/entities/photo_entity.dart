@@ -47,6 +47,7 @@ class PhotoEntity {
   final int? dayNumber;
   final DateTime createdAt;
   final int faceCount;
+  final bool isFavorite;
 
   // local cache path — set after download
   final String? localPath;
@@ -60,6 +61,7 @@ class PhotoEntity {
     this.dayNumber,
     required this.createdAt,
     this.faceCount = 0,
+    this.isFavorite = false,
     this.localPath,
   });
 

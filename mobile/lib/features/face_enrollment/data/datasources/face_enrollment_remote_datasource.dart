@@ -12,7 +12,8 @@ typedef FacePhotoValidator =
     Future<Either<Failure, File>> Function(String filePath);
 
 abstract class FaceEnrollmentRemoteDataSource {
-  Future<void> uploadFacePhotos(List<FacePhotoModel> photos);
+  /// [retake] replaces an existing face (Profile → Retake your face).
+  Future<void> uploadFacePhotos(List<FacePhotoModel> photos, {bool retake = false});
 
   /// Whether the signed-in account already has a face enrollment on the
   /// server. The account, not the device, owns the enrollment, so this is the
@@ -42,7 +43,7 @@ class FaceEnrollmentRemoteDataSourceImpl
   }
 
   @override
-  Future<void> uploadFacePhotos(List<FacePhotoModel> photos) async {
+  Future<void> uploadFacePhotos(List<FacePhotoModel> photos, {bool retake = false}) async {
     for (final photo in photos) {
       final validation = await _validatePhoto(photo.filePath);
       validation.fold((failure) => throw failure, (_) {});
@@ -52,7 +53,7 @@ class FaceEnrollmentRemoteDataSourceImpl
     while (attempt < _maxRetries) {
       try {
         await apiClient.postMultipart(
-          EndPoints.faceEnrollment,
+          retake ? EndPoints.faceRetake : EndPoints.faceEnrollment,
           files: photos.map((p) => File(p.filePath)).toList(),
           fieldNames: List.filled(photos.length, 'files'),
           requiresAuth: true,

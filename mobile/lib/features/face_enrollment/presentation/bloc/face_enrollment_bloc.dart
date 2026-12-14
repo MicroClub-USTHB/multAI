@@ -80,7 +80,7 @@ class FaceEnrollmentBloc
         .toList();
 
     final uploadResult = await _uploadFacePhotos(
-      UploadFacePhotosParams(photos: photos),
+      UploadFacePhotosParams(photos: photos, retake: event.retake),
     );
 
     if (emit.isDone) return;

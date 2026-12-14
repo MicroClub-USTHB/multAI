@@ -1,25 +1,25 @@
-import 'dart:async';
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:multai_mobile/core/constants/images.dart';
-import 'package:multai_mobile/core/router/app_routes.dart';
-import 'package:multai_mobile/core/theme/app_theme_metrics.dart';
-import 'package:multai_mobile/features/account/presentation/bloc/account_bloc.dart';
-import 'package:multai_mobile/features/events/presentation/bloc/events_bloc.dart';
-import 'package:multai_mobile/features/gallery/presentation/bloc/gallery_bloc.dart';
-import 'package:multai_mobile/features/notifications/presentation/bloc/notifications_bloc.dart';
-import '../../../../../core/extensions/context_extensions.dart';
-import '../../../../../core/extensions/responsive_extensions.dart';
-import '../../../../../core/extensions/snackbar_extensions.dart';
-import '../../../../../core/utils/validators.dart';
-import '../../blocs/auth_bloc.dart';
-import '../login/widgets/email_field.dart';
-import '../login/widgets/password_field.dart';
-import 'package:multai_mobile/core/theme/app_palette.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../../core/design/components.dart';
+import '../../../../../core/design/mascot.dart';
+import '../../../../../core/router/app_routes.dart';
+import '../../../../../di/injection_container.dart';
+import '../../../../../l10n/app_localizations.dart';
+import '../../../../account/presentation/bloc/account_bloc.dart';
+import '../../../../events/presentation/bloc/events_bloc.dart';
+import '../../../../gallery/presentation/bloc/gallery_bloc.dart';
+import '../../../../member/data/member_api.dart';
+import '../../../../notifications/presentation/bloc/notifications_bloc.dart';
+import '../../blocs/auth_bloc.dart';
+import '../../widgets/auth_kit.dart';
+
+/// Figma ui / Signup: the mascot, "Join the album", Full Name, Email,
+/// Password (with the strength bars) and Confirm password, then the e-mailed
+/// code (Figma OTP screens). The register endpoint has no name, so the name
+/// is saved with PATCH /me/profile right after the account is created.
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
 
@@ -28,35 +28,43 @@ class RegisterPage extends StatefulWidget {
 }
 
 class _RegisterPageState extends State<RegisterPage> {
-  final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final _confirmPasswordController = TextEditingController();
-  final _otpController = TextEditingController();
-
-  bool _obscurePassword = true;
-  bool _obscureConfirm = true;
+  final _name = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _confirm = TextEditingController();
+  final _focus = {for (final k in ['name', 'email', 'password', 'confirm']) k: FocusNode()};
+  Map<String, String?> _errors = {};
+  bool _otpStep = false;
+  bool _failed = false;
+  String? _otpError;
   String? _pendingToken;
-  late final String _randomImage;
 
   @override
   void initState() {
     super.initState();
-    _randomImage = AppImages
-        .onboardingImages[Random().nextInt(AppImages.onboardingImages.length)];
+    for (final f in _focus.values) {
+      f.addListener(() => setState(() {}));
+    }
+    _password.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
-    _confirmPasswordController.dispose();
-    _otpController.dispose();
+    for (final c in [_name, _email, _password, _confirm]) {
+      c.dispose();
+    }
+    for (final f in _focus.values) {
+      f.dispose();
+    }
     super.dispose();
   }
 
-  /// Clears data left over from a previous account so a freshly registered
-  /// user never sees the previous session's events, photos or notifications.
+  MascotMood get _mood {
+    if (_focus['password']!.hasFocus || _focus['confirm']!.hasFocus) return MascotMood.up;
+    if (_focus['name']!.hasFocus || _focus['email']!.hasFocus) return MascotMood.down;
+    return _failed ? MascotMood.sad : MascotMood.idle;
+  }
+
   void _resetUserScopedBlocs() {
     context.read<AccountBloc>().add(ResetAccountData());
     context.read<EventsBloc>().add(ResetEvents());
@@ -64,697 +72,200 @@ class _RegisterPageState extends State<RegisterPage> {
     context.read<NotificationBloc>().add(ResetNotifications());
   }
 
-  void _onSendOtpPressed() {
-    if (!_formKey.currentState!.validate()) return;
-    context.unfocus();
-    context.read<AuthBloc>().add(
-      SendOtpRequested(
-        email: _emailController.text.trim(),
-        password: _passwordController.text,
-      ),
-    );
+  void _submit() {
+    final errors = {
+      'name': _name.text.trim().isEmpty ? 'Please enter your name' : null,
+      'email': validateEmail(_email.text.trim()),
+      'password': validateNewPassword(_password.text),
+      'confirm': validateConfirm(_confirm.text, _password.text),
+    };
+    setState(() {
+      _errors = errors;
+      _failed = errors.values.any((e) => e != null);
+    });
+    if (_failed) return;
+    FocusScope.of(context).unfocus();
+    context.read<AuthBloc>().add(SendOtpRequested(email: _email.text.trim(), password: _password.text));
   }
 
-  void _onVerifyOtpPressed() {
-    final otp = _otpController.text.trim();
-    if (otp.length != 6) return;
-    context.unfocus();
-    context.read<AuthBloc>().add(
-      VerifyOtpRequested(
-        email: _emailController.text.trim(),
-        password: _passwordController.text,
-        otp: otp,
-      ),
-    );
+  void _verify(String code) {
+    setState(() => _otpError = null);
+    context.read<AuthBloc>().add(VerifyOtpRequested(email: _email.text.trim(), password: _password.text, otp: code));
+  }
+
+  Future<void> _resend() async {
+    final bloc = context.read<AuthBloc>();
+    final token = _pendingToken;
+    if (token == null) throw StateError('no pending sign-up');
+    final next = bloc.stream.firstWhere((s) => s is ResendOtpSuccess || s is AuthFailure);
+    bloc.add(ResendOtpRequested(pendingToken: token));
+    final s = await next;
+    if (s is AuthFailure) throw Exception(s.message);
+    setState(() => _otpError = null);
+  }
+
+  /// Saves the Full Name once the account exists (best effort).
+  Future<void> _saveName() async {
+    final name = _name.text.trim();
+    if (name.isEmpty) return;
+    try {
+      await sl<MemberApi>().updateName(name);
+    } catch (_) {
+      // The member can set it later on Profile.
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<AuthBloc, AuthState>(
-      listener: (context, state) {
-        if (state is AuthAuthenticated) {
+      listener: (context, state) async {
+        if (state is AuthAuthenticated || state is AuthNeedsFaceEnrollment) {
           _resetUserScopedBlocs();
-          context.go(AppRoutes.events);
-        } else if (state is AuthNeedsFaceEnrollment) {
-          _resetUserScopedBlocs();
-          context.go(AppRoutes.faceEnrollment);
+          await _saveName();
+          if (!context.mounted) return;
+          context.go(state is AuthAuthenticated ? AppRoutes.home : AppRoutes.faceEnrollment);
         } else if (state is AuthOtpSent) {
-          setState(() => _pendingToken = state.pendingToken);
+          setState(() => (_otpStep = true, _pendingToken = state.pendingToken, _otpError = null));
         } else if (state is ResendOtpSuccess) {
-          setState(() => _pendingToken = state.pendingToken);
-        }
-        if (state is AuthFailure) {
-          context.showErrorSnackBar(state.message);
+          _pendingToken = state.pendingToken;
+        } else if (state is AuthFailure) {
+          if (_otpStep) {
+            setState(() => _otpError = state.message.isEmpty ? 'Incorrect code. Please try again.' : state.message);
+          } else {
+            setState(() => _failed = true);
+            showMToast(context, state.message, error: true);
+          }
         }
       },
       builder: (context, state) {
-        final isLoading = state is AuthLoading;
-        final isOtpStep = state is AuthOtpSent;
-
-        return Scaffold(
-          backgroundColor: context.colors.background,
-          body: SafeArea(
-            child: Column(
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    physics: const ClampingScrollPhysics(),
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _RegisterPhotoComposition(
-                            isOtpStep: isOtpStep,
-                            imagePath: _randomImage,
-                          ),
-                          isOtpStep
-                              ? _OtpFormContent(
-                                  email: _emailController.text.trim(),
-                                  pendingToken: _pendingToken,
-                                  otpController: _otpController,
-                                  isLoading: isLoading,
-                                  onVerify: _onVerifyOtpPressed,
-                                  onResend: (pendingToken) =>
-                                      context.read<AuthBloc>().add(
-                                        ResendOtpRequested(
-                                          pendingToken: pendingToken,
-                                        ),
-                                      ),
-                                )
-                              : _RegisterFormContent(
-                                  emailController: _emailController,
-                                  passwordController: _passwordController,
-                                  confirmPasswordController:
-                                      _confirmPasswordController,
-                                  obscurePassword: _obscurePassword,
-                                  obscureConfirm: _obscureConfirm,
-                                  isLoading: isLoading,
-                                  onTogglePassword: () => setState(
-                                    () => _obscurePassword = !_obscurePassword,
-                                  ),
-                                  onToggleConfirm: () => setState(
-                                    () => _obscureConfirm = !_obscureConfirm,
-                                  ),
-                                  onSubmit: _onSendOtpPressed,
-                                ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-
-                // Bottom link
-                Padding(
-                  padding: EdgeInsets.symmetric(
-                    vertical: context.heightCalculated(16),
-                  ),
-                  child: _BottomLink(
-                    isOtpStep: isOtpStep,
-                    onTap: () {
-                      if (isOtpStep) {
-                        setState(() {
-                          _otpController.clear();
-                          context.read<AuthBloc>().add(ResetAuth());
-                        });
-                      } else {
-                        context.go(AppRoutes.login);
-                      }
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
+        final loading = state is AuthLoading;
+        if (_otpStep) {
+          return OtpStep(
+            email: _email.text.trim(),
+            loading: loading,
+            error: _otpError,
+            onVerify: _verify,
+            onResend: _resend,
+            onBack: () {
+              context.read<AuthBloc>().add(ResetAuth());
+              setState(() => (_otpStep = false, _otpError = null));
+            },
+          );
+        }
+        return RegisterView(
+          name: _name,
+          email: _email,
+          password: _password,
+          confirm: _confirm,
+          focus: _focus,
+          errors: _errors,
+          mood: _mood,
+          loading: loading,
+          onSubmit: _submit,
+          onLogin: () => context.go(AppRoutes.login),
         );
       },
     );
   }
 }
 
-// ── Photo composition ──────────────────────────────────────────────────────────
-
-class _RegisterPhotoComposition extends StatelessWidget {
-  final bool isOtpStep;
-  final String imagePath;
-  const _RegisterPhotoComposition({
-    required this.isOtpStep,
-    required this.imagePath,
+/// The sign-up form alone (golden tests render it).
+class RegisterView extends StatelessWidget {
+  const RegisterView({
+    super.key,
+    required this.name,
+    required this.email,
+    required this.password,
+    required this.confirm,
+    this.focus = const {},
+    this.errors = const {},
+    this.mood = MascotMood.idle,
+    this.loading = false,
+    required this.onSubmit,
+    required this.onLogin,
   });
+
+  final TextEditingController name;
+  final TextEditingController email;
+  final TextEditingController password;
+  final TextEditingController confirm;
+  final Map<String, FocusNode> focus;
+  final Map<String, String?> errors;
+  final MascotMood mood;
+  final bool loading;
+  final VoidCallback onSubmit;
+  final VoidCallback onLogin;
 
   @override
   Widget build(BuildContext context) {
-    final screenHeight = context.height;
-    // Slightly shorter on the form step (3 fields) to give more room
-    final height = screenHeight * (isOtpStep ? 0.34 : 0.28);
-    final circleSize = height * 0.80;
-    final photoSize = height * 0.74;
-
-    // Cache the static composition so keyboard-driven viewport movement does
-    // not re-rasterize the photo on every frame.
-    return RepaintBoundary(
-      child: SizedBox(
-        height: height,
-        child: Stack(
-          clipBehavior: Clip.none,
+    final l10n = AppLocalizations.of(context);
+    return AuthScaffold(
+      title: l10n?.joinTheAlbum ?? 'Join the album',
+      subtitle: l10n?.authSubtitle ?? 'Your memories are just a click away',
+      mood: mood,
+      gap: 40,
+      child: AutofillGroup(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Large accent circle — top-right, partially off-screen
-            Positioned(
-              top: -(height * 0.14),
-              right: -(height * 0.08),
-              child: Container(
-                width: circleSize,
-                height: circleSize,
-                decoration: BoxDecoration(
-                  color: context.colors.primaryAccent,
-                  shape: BoxShape.circle,
-                ),
-              ),
+            MInput(
+              label: l10n?.fullNameLabel ?? 'Full Name',
+              hint: l10n?.yourName ?? 'Your name',
+              icon: LucideIcons.userRound,
+              controller: name,
+              focusNode: focus['name'],
+              error: errors['name'],
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [AutofillHints.name],
             ),
-            // Main photo circle — left, overlapping the accent circle
-            Positioned(
-              top: height * 0.08,
-              left: context.hPadding(),
-              child: ClipOval(
-                child: Image.asset(
-                  imagePath,
-                  width: photoSize,
-                  height: photoSize,
-                  fit: BoxFit.cover,
-                  frameBuilder: _fadeInFrame,
-                ),
-              ),
+            const SizedBox(height: 16),
+            MInput(
+              label: l10n?.emailLabel ?? 'Email',
+              hint: l10n?.emailHint ?? 'you@example.com',
+              icon: LucideIcons.mail,
+              controller: email,
+              focusNode: focus['email'],
+              error: errors['email'],
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [AutofillHints.email],
             ),
-            // Small accent dot
-            Positioned(
-              bottom: height * 0.08,
-              right: context.widthCalculated(52),
-              child: Container(
-                width: 18,
-                height: 18,
-                decoration: BoxDecoration(
-                  color: context.colors.primaryAccent.withValues(alpha: 0.28),
-                  shape: BoxShape.circle,
-                ),
-              ),
+            const SizedBox(height: 16),
+            MInput(
+              label: l10n?.passwordLabel ?? 'Password',
+              hint: l10n?.passwordHint ?? 'enter your password',
+              controller: password,
+              focusNode: focus['password'],
+              error: errors['password'],
+              obscure: true,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [AutofillHints.newPassword],
+            ),
+            PasswordStrength(value: password.text),
+            const SizedBox(height: 16),
+            MInput(
+              label: l10n?.confirmPasswordLabel ?? 'Confirm password',
+              hint: l10n?.confirmPasswordHint ?? 're-enter the same password',
+              controller: confirm,
+              focusNode: focus['confirm'],
+              error: errors['confirm'],
+              obscure: true,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => onSubmit(),
+              autofillHints: const [AutofillHints.newPassword],
+            ),
+            const SizedBox(height: 24),
+            MButton(label: l10n?.signUpAction ?? 'Sign up', loading: loading, onPressed: onSubmit),
+            const SizedBox(height: 4),
+            AuthFooterLink(
+              text: (l10n?.alreadyHaveAccount ?? 'Already have an account?').trimRight(),
+              link: l10n?.logIn ?? 'Log in',
+              onTap: onLogin,
             ),
           ],
         ),
       ),
-    );
-  }
-
-  static Widget _fadeInFrame(
-    BuildContext context,
-    Widget child,
-    int? frame,
-    bool wasSynchronouslyLoaded,
-  ) {
-    if (wasSynchronouslyLoaded) return child;
-    return AnimatedOpacity(
-      opacity: frame == null ? 0 : 1,
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOut,
-      child: child,
-    );
-  }
-}
-
-// ── Registration form (step 1) ─────────────────────────────────────────────────
-
-class _RegisterFormContent extends StatelessWidget {
-  final TextEditingController emailController;
-  final TextEditingController passwordController;
-  final TextEditingController confirmPasswordController;
-  final bool obscurePassword;
-  final bool obscureConfirm;
-  final bool isLoading;
-  final VoidCallback onTogglePassword;
-  final VoidCallback onToggleConfirm;
-  final VoidCallback onSubmit;
-
-  const _RegisterFormContent({
-    required this.emailController,
-    required this.passwordController,
-    required this.confirmPasswordController,
-    required this.obscurePassword,
-    required this.obscureConfirm,
-    required this.isLoading,
-    required this.onTogglePassword,
-    required this.onToggleConfirm,
-    required this.onSubmit,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final tt = context.textTheme;
-    final cs = context.theme.colorScheme;
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        context.hPadding(),
-        context.heightCalculated(24),
-        context.hPadding(),
-        0,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Accent bar
-          Container(
-            width: 28,
-            height: 2,
-            decoration: BoxDecoration(
-              color: context.colors.primaryAccent,
-              borderRadius: BorderRadius.circular(1),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Create account.',
-            style: tt.displaySmall?.copyWith(
-              fontWeight: FontWeight.bold,
-              height: 1.1,
-              color: context.colors.primaryText,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Join Micro Club. Your moments await.',
-            style: tt.bodyMedium?.copyWith(
-              color: context.colors.secondaryText,
-              fontSize: 15,
-            ),
-          ),
-          const SizedBox(height: 32),
-
-          Text(
-            'Email',
-            style: tt.labelMedium?.copyWith(color: context.colors.neutral200),
-          ),
-          const SizedBox(height: 8),
-          EmailField(controller: emailController),
-          const SizedBox(height: 18),
-
-          Text(
-            'Password',
-            style: tt.labelMedium?.copyWith(color: context.colors.neutral200),
-          ),
-          const SizedBox(height: 8),
-          PasswordField(
-            controller: passwordController,
-            obscure: obscurePassword,
-            onToggle: onTogglePassword,
-            onSubmit: () {},
-            validator: Validators.password,
-          ),
-          const SizedBox(height: 8),
-          _PasswordStrengthIndicator(controller: passwordController),
-          const SizedBox(height: 10),
-
-          Text(
-            'Confirm Password',
-            style: tt.labelMedium?.copyWith(color: context.colors.neutral200),
-          ),
-          const SizedBox(height: 8),
-          PasswordField(
-            controller: confirmPasswordController,
-            obscure: obscureConfirm,
-            onToggle: onToggleConfirm,
-            onSubmit: onSubmit,
-            validator: (v) =>
-                Validators.confirmPassword(v, passwordController.text),
-          ),
-          const SizedBox(height: 32),
-
-          SizedBox(
-            height: 52,
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: isLoading ? null : onSubmit,
-              child: isLoading
-                  ? SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: cs.onPrimary,
-                      ),
-                    )
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Continue',
-                          style: tt.titleMedium?.copyWith(
-                            color: cs.onPrimary,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Icon(
-                          Icons.arrow_forward_rounded,
-                          color: cs.onPrimary,
-                          size: 18,
-                        ),
-                      ],
-                    ),
-            ),
-          ),
-          const SizedBox(height: 24),
-        ],
-      ),
-    );
-  }
-}
-
-// ── OTP step (step 2) ──────────────────────────────────────────────────────────
-
-class _OtpFormContent extends StatefulWidget {
-  final String email;
-  final String? pendingToken;
-  final TextEditingController otpController;
-  final bool isLoading;
-  final VoidCallback onVerify;
-  final void Function(String pendingToken) onResend;
-
-  const _OtpFormContent({
-    required this.email,
-    required this.pendingToken,
-    required this.otpController,
-    required this.isLoading,
-    required this.onVerify,
-    required this.onResend,
-  });
-
-  @override
-  State<_OtpFormContent> createState() => _OtpFormContentState();
-}
-
-class _OtpFormContentState extends State<_OtpFormContent> {
-  int _countdown = 0;
-  Timer? _timer;
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  void _startCountdown() {
-    _timer?.cancel();
-    setState(() => _countdown = 60);
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_countdown <= 1) {
-        timer.cancel();
-        setState(() => _countdown = 0);
-      } else {
-        setState(() => _countdown = _countdown - 1);
-      }
-    });
-  }
-
-  void _onResendPressed() {
-    final token = widget.pendingToken;
-    if (token == null || token.isEmpty || _countdown > 0) return;
-    widget.onResend(token);
-    _startCountdown();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tt = context.textTheme;
-    final cs = context.theme.colorScheme;
-    final canResend = _countdown == 0 && widget.pendingToken != null;
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        context.hPadding(),
-        context.heightCalculated(28),
-        context.hPadding(),
-        0,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Accent bar
-          Container(
-            width: 28,
-            height: 2,
-            decoration: BoxDecoration(
-              color: context.colors.primaryAccent,
-              borderRadius: BorderRadius.circular(1),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Check your email.',
-            style: tt.displaySmall?.copyWith(
-              fontWeight: FontWeight.bold,
-              height: 1.1,
-              color: context.colors.primaryText,
-            ),
-          ),
-          const SizedBox(height: 6),
-          RichText(
-            text: TextSpan(
-              style: tt.bodyMedium?.copyWith(
-                color: context.colors.secondaryText,
-                fontSize: 15,
-              ),
-              children: [
-                const TextSpan(text: 'We sent a 6-digit code to '),
-                TextSpan(
-                  text: widget.email,
-                  style: TextStyle(
-                    color: context.colors.primaryAccent,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 40),
-
-          // OTP input — centered, spaced digits
-          TextFormField(
-            controller: widget.otpController,
-            keyboardType: TextInputType.number,
-            maxLength: 6,
-            textAlign: TextAlign.center,
-            autofocus: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            autofillHints: const [AutofillHints.oneTimeCode],
-            style: tt.displayMedium?.copyWith(
-              letterSpacing: 14,
-              color: context.colors.primaryText,
-              fontWeight: FontWeight.bold,
-            ),
-            decoration: InputDecoration(
-              counterText: '',
-              hintText: '------',
-              hintStyle: tt.displayMedium?.copyWith(
-                letterSpacing: 14,
-                color: context.colors.neutral300.withValues(alpha: 0.3),
-                fontWeight: FontWeight.bold,
-              ),
-              filled: true,
-              fillColor: context.colors.inputFill,
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppThemeMetrics.radiusMd),
-                borderSide: BorderSide(color: context.colors.inputBorder),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppThemeMetrics.radiusMd),
-                borderSide: BorderSide(
-                  color: context.colors.primaryAccent,
-                  width: 1.5,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 32),
-
-          SizedBox(
-            height: 52,
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: widget.isLoading ? null : widget.onVerify,
-              child: widget.isLoading
-                  ? SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: cs.onPrimary,
-                      ),
-                    )
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Verify',
-                          style: tt.titleMedium?.copyWith(
-                            color: cs.onPrimary,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Icon(
-                          Icons.check_rounded,
-                          color: cs.onPrimary,
-                          size: 18,
-                        ),
-                      ],
-                    ),
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // Resend link with countdown
-          Center(
-            child: TextButton(
-              onPressed: widget.isLoading || !canResend
-                  ? null
-                  : _onResendPressed,
-              child: Text(
-                _countdown > 0 ? 'Resend code (${_countdown}s)' : 'Resend code',
-                style: tt.bodySmall?.copyWith(
-                  color: context.colors.primaryAccent,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Password strength indicator ─────────────────────────────────────────────────
-
-class _PasswordStrengthIndicator extends StatefulWidget {
-  final TextEditingController controller;
-  const _PasswordStrengthIndicator({required this.controller});
-
-  @override
-  State<_PasswordStrengthIndicator> createState() =>
-      _PasswordStrengthIndicatorState();
-}
-
-class _PasswordStrengthIndicatorState
-    extends State<_PasswordStrengthIndicator> {
-  int _strength = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_onPasswordChanged);
-    _onPasswordChanged();
-  }
-
-  @override
-  void didUpdateWidget(_PasswordStrengthIndicator oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_onPasswordChanged);
-      widget.controller.addListener(_onPasswordChanged);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_onPasswordChanged);
-    super.dispose();
-  }
-
-  void _onPasswordChanged() {
-    final p = widget.controller.text;
-    int count = 0;
-    if (p.length >= 8) count++;
-    if (p.contains(RegExp(r'[A-Z]'))) count++;
-    if (p.contains(RegExp(r'[a-z]'))) count++;
-    if (p.contains(RegExp(r'[0-9]'))) count++;
-    if (p.contains(RegExp(r'[!@#\$%^&*(),.?":{}|<>]'))) count++;
-    if (count != _strength) setState(() => _strength = count);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = [
-      context.colors.error,
-      context.colors.warning,
-      context.colors.primaryAccent,
-      context.colors.success,
-    ];
-    final segments = _strength == 0
-        ? 1
-        : _strength > 4
-        ? 4
-        : _strength;
-    final activeColor = _strength == 0
-        ? context.colors.neutral300.withValues(alpha: 0.3)
-        : colors[(_strength - 1).clamp(0, 3)];
-
-    return Row(
-      children: List.generate(4, (i) {
-        final isActive = i < segments;
-        return Expanded(
-          child: Padding(
-            padding: EdgeInsets.only(right: i < 3 ? 4 : 0),
-            child: Container(
-              height: 3,
-              decoration: BoxDecoration(
-                color: isActive
-                    ? activeColor
-                    : context.colors.neutral300.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(1.5),
-              ),
-            ),
-          ),
-        );
-      }),
-    );
-  }
-}
-
-// ── Bottom sign-in / go-back link ──────────────────────────────────────────────
-
-class _BottomLink extends StatelessWidget {
-  final bool isOtpStep;
-  final VoidCallback onTap;
-
-  const _BottomLink({required this.isOtpStep, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final tt = context.textTheme;
-
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Text(
-          isOtpStep ? 'Wrong email? ' : 'Already have an account? ',
-          style: tt.bodySmall?.copyWith(color: context.colors.secondaryText),
-        ),
-        GestureDetector(
-          onTap: onTap,
-          child: Text(
-            isOtpStep ? 'Go back' : 'Sign In',
-            style: tt.bodySmall?.copyWith(
-              color: context.colors.primaryAccent,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

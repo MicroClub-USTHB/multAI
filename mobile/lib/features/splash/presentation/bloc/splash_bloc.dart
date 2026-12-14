@@ -93,7 +93,7 @@ class SplashBloc extends Bloc<SplashEvent, SplashState> {
     if (kDebugMode) {
       emit(
         SplashLoaded(
-          route: hasSeenOnboarding ? AppRoutes.events : AppRoutes.onboarding,
+          route: hasSeenOnboarding ? AppRoutes.home : AppRoutes.onboarding,
         ),
       );
       return;
@@ -118,7 +118,7 @@ class SplashBloc extends Bloc<SplashEvent, SplashState> {
         if (!hasSeenOnboarding) {
           route = AppRoutes.onboarding;
         } else {
-          route = AppRoutes.events;
+          route = AppRoutes.home;
         }
         emit(SplashLoaded(route: route));
       },

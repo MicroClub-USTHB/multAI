@@ -21,6 +21,7 @@ class NotificationsLocalDataSource {
             payload: e.payload,
             readAt: e.readAt,
             createdAt: e.createdAt,
+            rawType: e.rawType,
           ).toJson(),
         )
         .toList();

@@ -292,6 +292,30 @@ abstract class AppLocalizations {
   /// **'ACCOUNT'**
   String get account;
 
+  /// No description provided for @navHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get navHome;
+
+  /// No description provided for @navEvents.
+  ///
+  /// In en, this message translates to:
+  /// **'Events'**
+  String get navEvents;
+
+  /// No description provided for @navGallery.
+  ///
+  /// In en, this message translates to:
+  /// **'Gallery'**
+  String get navGallery;
+
+  /// No description provided for @navProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile'**
+  String get navProfile;
+
   /// No description provided for @eventsTitle.
   ///
   /// In en, this message translates to:
@@ -621,6 +645,384 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t update your photo. Please try again.'**
   String get photoUpdateFailed;
+
+  /// No description provided for @welcomeBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome Back'**
+  String get welcomeBack;
+
+  /// No description provided for @authSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your memories are just a click away'**
+  String get authSubtitle;
+
+  /// No description provided for @emailLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Email'**
+  String get emailLabel;
+
+  /// No description provided for @emailHint.
+  ///
+  /// In en, this message translates to:
+  /// **'name@example.com'**
+  String get emailHint;
+
+  /// No description provided for @passwordLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Password'**
+  String get passwordLabel;
+
+  /// No description provided for @passwordHint.
+  ///
+  /// In en, this message translates to:
+  /// **'enter your password'**
+  String get passwordHint;
+
+  /// No description provided for @logIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Log in'**
+  String get logIn;
+
+  /// No description provided for @dontHaveAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Don\'t have an account? '**
+  String get dontHaveAccount;
+
+  /// No description provided for @signUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign Up'**
+  String get signUp;
+
+  /// No description provided for @joinTheAlbum.
+  ///
+  /// In en, this message translates to:
+  /// **'Join the album'**
+  String get joinTheAlbum;
+
+  /// No description provided for @fullNameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Full Name'**
+  String get fullNameLabel;
+
+  /// No description provided for @fullNameHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your full name'**
+  String get fullNameHint;
+
+  /// No description provided for @fullNameRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Full name is required'**
+  String get fullNameRequired;
+
+  /// No description provided for @confirmPasswordLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm password'**
+  String get confirmPasswordLabel;
+
+  /// No description provided for @confirmPasswordHint.
+  ///
+  /// In en, this message translates to:
+  /// **'re-enter the same password'**
+  String get confirmPasswordHint;
+
+  /// No description provided for @signUpAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign up'**
+  String get signUpAction;
+
+  /// No description provided for @alreadyHaveAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Already have an account? '**
+  String get alreadyHaveAccount;
+
+  /// No description provided for @checkYourEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your email'**
+  String get checkYourEmail;
+
+  /// No description provided for @otpSentSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'We sent a 6-digit code to '**
+  String get otpSentSubtitle;
+
+  /// No description provided for @verify.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify'**
+  String get verify;
+
+  /// No description provided for @resendCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Resend code'**
+  String get resendCode;
+
+  /// No description provided for @resendCodeCountdown.
+  ///
+  /// In en, this message translates to:
+  /// **'Resend code ({seconds}s)'**
+  String resendCodeCountdown(int seconds);
+
+  /// No description provided for @wrongEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong email? '**
+  String get wrongEmail;
+
+  /// No description provided for @goBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Go back'**
+  String get goBack;
+
+  /// No description provided for @verifyYourEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify your email'**
+  String get verifyYourEmail;
+
+  /// No description provided for @otpEnterCodeSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter the 6 digit code we sent to your email'**
+  String get otpEnterCodeSubtitle;
+
+  /// No description provided for @otpIncorrectCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Incorrect code. Please try again.'**
+  String get otpIncorrectCode;
+
+  /// No description provided for @didntReceiveAnything.
+  ///
+  /// In en, this message translates to:
+  /// **'Didn\'t receive anything?'**
+  String get didntReceiveAnything;
+
+  /// No description provided for @tryAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get tryAgain;
+
+  /// No description provided for @changeEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Change email'**
+  String get changeEmail;
+
+  /// No description provided for @resendCodeQuestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Resend code?'**
+  String get resendCodeQuestion;
+
+  /// No description provided for @resendCodeModalPrefix.
+  ///
+  /// In en, this message translates to:
+  /// **'We\'ll send a new 6-digit verification code to '**
+  String get resendCodeModalPrefix;
+
+  /// No description provided for @resendCodeModalSuffix.
+  ///
+  /// In en, this message translates to:
+  /// **'.\nYour previous code may no longer work.'**
+  String get resendCodeModalSuffix;
+
+  /// No description provided for @resendAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Resend'**
+  String get resendAction;
+
+  /// No description provided for @codeSentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Code sent'**
+  String get codeSentTitle;
+
+  /// No description provided for @codeSentBody.
+  ///
+  /// In en, this message translates to:
+  /// **'A new verification code has been sent to your email address.'**
+  String get codeSentBody;
+
+  /// No description provided for @continueAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get continueAction;
+
+  /// No description provided for @couldntSendCodeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t send code'**
+  String get couldntSendCodeTitle;
+
+  /// No description provided for @couldntSendCodeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'We couldn\'t send a new verification code to your email address. Please try again.'**
+  String get couldntSendCodeBody;
+
+  /// No description provided for @forgotPasswordTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Forgot password'**
+  String get forgotPasswordTitle;
+
+  /// No description provided for @forgotPasswordSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your email address to receive a password reset code.'**
+  String get forgotPasswordSubtitle;
+
+  /// No description provided for @forgotPasswordEmailHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'We\'ll send a 6-digit verification code to this email.'**
+  String get forgotPasswordEmailHelper;
+
+  /// No description provided for @invalidEmailError.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter a valid email address'**
+  String get invalidEmailError;
+
+  /// No description provided for @sendCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Send code'**
+  String get sendCode;
+
+  /// No description provided for @backToLogin.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to login'**
+  String get backToLogin;
+
+  /// No description provided for @createNewPasswordTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Create new password'**
+  String get createNewPasswordTitle;
+
+  /// No description provided for @createNewPasswordSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your new password must be different from previously used passwords'**
+  String get createNewPasswordSubtitle;
+
+  /// No description provided for @newPasswordLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'New Password'**
+  String get newPasswordLabel;
+
+  /// No description provided for @passwordLengthHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Password must have 8 to 16 characters.'**
+  String get passwordLengthHint;
+
+  /// No description provided for @confirmShortHint.
+  ///
+  /// In en, this message translates to:
+  /// **'confirm'**
+  String get confirmShortHint;
+
+  /// No description provided for @passwordsDontMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Passwords don\'t match'**
+  String get passwordsDontMatch;
+
+  /// No description provided for @resetPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset password'**
+  String get resetPassword;
+
+  /// No description provided for @forgotPasswordLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Forgot password?'**
+  String get forgotPasswordLink;
+
+  /// No description provided for @rememberedIt.
+  ///
+  /// In en, this message translates to:
+  /// **'Remembered it?'**
+  String get rememberedIt;
+
+  /// No description provided for @passwordChangedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Password changed'**
+  String get passwordChangedTitle;
+
+  /// No description provided for @passwordChangedSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'You were signed out everywhere. Log in with your new password.'**
+  String get passwordChangedSubtitle;
+
+  /// No description provided for @changePasswordAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Change password'**
+  String get changePasswordAction;
+
+  /// No description provided for @enterNewPasswordHint.
+  ///
+  /// In en, this message translates to:
+  /// **'enter a new password'**
+  String get enterNewPasswordHint;
+
+  /// No description provided for @resendCodeInSeconds.
+  ///
+  /// In en, this message translates to:
+  /// **'Resend code in {seconds}s'**
+  String resendCodeInSeconds(int seconds);
+
+  /// No description provided for @strengthWeak.
+  ///
+  /// In en, this message translates to:
+  /// **'Weak'**
+  String get strengthWeak;
+
+  /// No description provided for @strengthFair.
+  ///
+  /// In en, this message translates to:
+  /// **'Fair'**
+  String get strengthFair;
+
+  /// No description provided for @strengthGood.
+  ///
+  /// In en, this message translates to:
+  /// **'Good'**
+  String get strengthGood;
+
+  /// No description provided for @strengthStrong.
+  ///
+  /// In en, this message translates to:
+  /// **'Strong'**
+  String get strengthStrong;
 }
 
 class _AppLocalizationsDelegate

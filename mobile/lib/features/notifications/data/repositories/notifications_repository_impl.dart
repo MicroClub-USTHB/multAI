@@ -45,6 +45,7 @@ class NotificationRepositoryImpl implements NotificationsRepository {
               payload: n.payload,
               readAt: DateTime.now(),
               createdAt: n.createdAt,
+              rawType: n.rawType,
             );
           }
           return n;

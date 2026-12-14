@@ -1,260 +1,171 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:multai_mobile/core/extensions/responsive_extensions.dart';
-import 'package:multai_mobile/core/extensions/snackbar_extensions.dart';
-import 'package:multai_mobile/core/theme/app_theme_metrics.dart';
-import 'package:multai_mobile/di/injection_container.dart';
-import 'package:multai_mobile/features/splash/presentation/bloc/splash_bloc.dart';
-import 'package:multai_mobile/features/splash/presentation/widget/splash_footer.dart';
-import 'package:multai_mobile/features/splash/presentation/widget/splash_logo.dart';
-import 'package:multai_mobile/features/splash/presentation/widget/splash_progress_section.dart';
-import 'package:multai_mobile/l10n/app_localizations.dart';
-import 'package:multai_mobile/core/theme/app_palette.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-class SplashScreen extends StatefulWidget {
+import '../../../../core/design/components.dart';
+import '../../../../core/design/mascot.dart';
+import '../../../../core/design/tokens.dart';
+import '../../../../di/injection_container.dart';
+import '../bloc/splash_bloc.dart';
+
+/// Cold start: the Figma mascot hops over its shadow on the lavender gradient
+/// while the session loads. Offline and security problems get their own
+/// screens.
+class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => sl<SplashBloc>()..add(const InitializeApp()),
+      child: BlocConsumer<SplashBloc, SplashState>(
+        listener: (context, state) {
+          if (state is SplashError) showMToast(context, state.message, error: true);
+          if (state is SplashLoaded) context.go(state.route);
+        },
+        builder: (context, state) {
+          if (state is SplashOffline) {
+            return _Problem(
+              icon: LucideIcons.wifiOff,
+              kicker: 'You’re offline',
+              title: 'Can’t reach MultiAI',
+              text: 'Check your connection, then try again.',
+              action: MButton(
+                label: 'Try again',
+                icon: LucideIcons.refreshCw,
+                size: MButtonSize.md,
+                expand: false,
+                onPressed: () => context.read<SplashBloc>().add(const RetryConnection()),
+              ),
+            );
+          }
+          if (state is SplashSecurityWarning) {
+            return _Problem(icon: LucideIcons.shieldAlert, kicker: 'Security alert', title: 'This device isn’t safe', text: state.message);
+          }
+          return const SplashView();
+        },
+      ),
+    );
+  }
 }
 
-class _SplashScreenState extends State<SplashScreen>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _logoFade;
-  late Animation<double> _logoScale;
-  late Animation<double> _progressFade;
-  late Animation<Offset> _progressSlide;
-  late Animation<double> _footerFade;
+/// The loading look on its own (golden tests render it).
+class SplashView extends StatefulWidget {
+  const SplashView({super.key});
 
   @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2500),
-    );
+  State<SplashView> createState() => _SplashViewState();
+}
 
-    _logoFade = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: const Interval(0, 0.4, curve: Curves.easeOut),
-      ),
-    );
-    _logoScale = Tween<double>(begin: 0.85, end: 1).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: const Interval(0, 0.4, curve: Curves.easeOutCubic),
-      ),
-    );
-    _progressFade = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: const Interval(0.3, 0.7, curve: Curves.easeIn),
-      ),
-    );
-    _progressSlide =
-        Tween<Offset>(begin: const Offset(0, 0.15), end: Offset.zero).animate(
-          CurvedAnimation(
-            parent: _controller,
-            curve: const Interval(0.3, 0.7, curve: Curves.easeOutCubic),
-          ),
-        );
-    _footerFade = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: const Interval(0.6, 1, curve: Curves.easeIn),
-      ),
-    );
-
-    _controller.forward();
-  }
+class _SplashViewState extends State<SplashView> with SingleTickerProviderStateMixin {
+  late final AnimationController _hop = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..repeat();
 
   @override
   void dispose() {
-    _controller.dispose();
+    _hop.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) => sl<SplashBloc>()..add(const InitializeApp()),
-      child: BlocConsumer<SplashBloc, SplashState>(
-        listener: (context, state) {
-          if (state is SplashError) {
-            context.showErrorSnackBar(state.message);
-          } else if (state is SplashLoaded) {
-            context.go(state.route);
-          }
-        },
-        builder: (context, state) {
-          if (state is SplashOffline) {
-            return _buildOfflineScreen(context);
-          }
-          if (state is SplashSecurityWarning) {
-            return _buildSecurityWarningScreen(context, state);
-          }
-          return Scaffold(
-            backgroundColor: context.colors.splashBackground,
-            body: Stack(
+    final m = context.m;
+    return Scaffold(
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [m.secondary, m.background]),
+        ),
+        child: Center(
+          child: Semantics(
+            label: 'Loading MultiAI',
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                _buildGlow(Alignment.topLeft),
-                _buildGlow(Alignment.bottomRight),
-                SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppThemeMetrics.spacingLg),
-                    child: Column(
+                AnimatedBuilder(
+                  animation: _hop,
+                  builder: (context, _) {
+                    final t = _hop.value;
+                    // Up and down with a squash on landing (cubic-bezier(.33,0,.4,1)).
+                    final h = math.sin(t * math.pi);
+                    final squash = t < .08 || t > .92 ? .92 : 1.0;
+                    return Column(
                       children: [
-                        const Spacer(flex: 3),
-                        FadeTransition(
-                          opacity: _logoFade,
-                          child: ScaleTransition(
-                            scale: _logoScale,
-                            child: const SplashLogo(),
+                        Transform.translate(
+                          offset: Offset(0, -28 * h),
+                          child: Transform(
+                            alignment: Alignment.bottomCenter,
+                            transform: Matrix4.diagonal3Values(2 - squash, squash, 1),
+                            child: const Mascot(height: 144, animate: false),
                           ),
                         ),
-                        const Spacer(flex: 2),
-                        FadeTransition(
-                          opacity: _progressFade,
-                          child: SlideTransition(
-                            position: _progressSlide,
-                            child: const SplashProgressSection(),
+                        const SizedBox(height: 10),
+                        Container(
+                          width: 96 * (1 - .35 * h),
+                          height: 14,
+                          decoration: BoxDecoration(
+                            color: MColors.primary.withValues(alpha: .12 * (1 - .5 * h)),
+                            borderRadius: BorderRadius.circular(7),
                           ),
                         ),
-                        const Spacer(flex: 3),
-                        FadeTransition(
-                          opacity: _footerFade,
-                          child: const SplashFooter(),
-                        ),
-                        const SizedBox(height: AppThemeMetrics.spacingLg),
                       ],
-                    ),
-                  ),
+                    );
+                  },
                 ),
+                const SizedBox(height: 32),
+                MRiseIn(child: Text('MultiAi', style: MText.hXsSemibold.copyWith(color: m.primary))),
               ],
             ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildSecurityWarningScreen(
-    BuildContext context,
-    SplashSecurityWarning state,
-  ) {
-    final tt = Theme.of(context).textTheme;
-    final l10n = AppLocalizations.of(context)!;
-    return Scaffold(
-      backgroundColor: context.colors.splashBackground,
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(AppThemeMetrics.spacingXl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SplashLogo(),
-              const SizedBox(height: AppThemeMetrics.spacingXl),
-              Icon(
-                Icons.security_rounded,
-                size: context.iconSize() * 3,
-                color: context.colors.error.withValues(alpha: 0.8),
-              ),
-              const SizedBox(height: AppThemeMetrics.spacingLg),
-              Text(
-                l10n.securityAlert,
-                style: tt.headlineSmall?.copyWith(
-                  color: context.colors.primaryText,
-                ),
-              ),
-              const SizedBox(height: AppThemeMetrics.spacingSm),
-              Text(
-                state.message,
-                style: tt.bodySmall?.copyWith(
-                  color: context.colors.secondaryText,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ],
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildOfflineScreen(BuildContext context) {
-    final tt = Theme.of(context).textTheme;
-    final l10n = AppLocalizations.of(context)!;
+class _Problem extends StatelessWidget {
+  const _Problem({required this.icon, required this.kicker, required this.title, required this.text, this.action});
+
+  final IconData icon;
+  final String kicker;
+  final String title;
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = context.m;
     return Scaffold(
-      backgroundColor: context.colors.splashBackground,
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(AppThemeMetrics.spacingXl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SplashLogo(),
-              const SizedBox(height: AppThemeMetrics.spacingXl),
-              Icon(
-                Icons.wifi_off_rounded,
-                size: context.iconSize() * 3,
-                color: context.colors.primaryAccent.withValues(alpha: 0.7),
-              ),
-              const SizedBox(height: AppThemeMetrics.spacingLg),
-              Text(
-                l10n.noInternetConnection,
-                style: tt.headlineSmall?.copyWith(
-                  color: context.colors.primaryText,
-                ),
-              ),
-              const SizedBox(height: AppThemeMetrics.spacingSm),
-              Text(
-                l10n.checkConnectionAndRetry,
-                style: tt.bodySmall?.copyWith(
-                  color: context.colors.secondaryText,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: AppThemeMetrics.spacingXl),
-              ElevatedButton.icon(
-                onPressed: () =>
-                    context.read<SplashBloc>().add(const RetryConnection()),
-                icon: const Icon(Icons.refresh),
-                label: Text(l10n.retry),
-                style: ElevatedButton.styleFrom(
-                  foregroundColor: context.colors.primaryText,
-                  backgroundColor: context.colors.primaryAccent,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppThemeMetrics.spacingXl,
-                    vertical: AppThemeMetrics.spacingMd,
+      body: SafeArea(
+        child: Center(
+          child: MRiseIn(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Mascot(height: 96, mood: MascotMood.sad),
+                  const SizedBox(height: 24),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 16, color: m.mutedForeground),
+                      const SizedBox(width: 8),
+                      Text(kicker, style: MText.smMedium.copyWith(color: m.mutedForeground)),
+                    ],
                   ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(
-                      AppThemeMetrics.radiusSm,
-                    ),
+                  const SizedBox(height: 12),
+                  Text(title, textAlign: TextAlign.center, style: MText.hSmSemibold.copyWith(color: m.primary)),
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 320),
+                    child: Text(text, textAlign: TextAlign.center, style: MText.md.copyWith(color: m.mutedForeground)),
                   ),
-                ),
+                  if (action != null) ...[const SizedBox(height: 32), action!],
+                ],
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildGlow(Alignment alignment) {
-    return Positioned.fill(
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: alignment,
-            radius: 0.6,
-            colors: [
-              context.colors.primaryAccent.withValues(alpha: 0.10),
-              Colors.transparent,
-            ],
+            ),
           ),
         ),
       ),

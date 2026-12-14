@@ -1,26 +1,28 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../../../core/extensions/context_extensions.dart';
+import '../../../../../core/design/components.dart';
+import '../../../../../core/design/tokens.dart';
 import '../../../domain/entities/removal_request.dart';
 
 /// Asks why the member wants the photo removed. Null when they cancel.
-Future<RemovalRequest?> showRemovalRequestSheet(BuildContext context) {
-  return showModalBottomSheet<RemovalRequest>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => const RemovalRequestSheet(),
-  );
-}
+Future<RemovalRequest?> showRemovalRequestSheet(BuildContext context) => showMSheet<RemovalRequest>(
+  context,
+  title: 'Ask to remove this photo',
+  description:
+      'The photo is hidden while the team decides. If they accept, it is deleted for everyone. '
+      'If not, it is published to the people in it.',
+  builder: (_) => const RemovalRequestForm(),
+);
 
-class RemovalRequestSheet extends StatefulWidget {
-  const RemovalRequestSheet({super.key});
+class RemovalRequestForm extends StatefulWidget {
+  const RemovalRequestForm({super.key});
 
   @override
-  State<RemovalRequestSheet> createState() => _RemovalRequestSheetState();
+  State<RemovalRequestForm> createState() => _RemovalRequestFormState();
 }
 
-class _RemovalRequestSheetState extends State<RemovalRequestSheet> {
+class _RemovalRequestFormState extends State<RemovalRequestForm> {
   final _note = TextEditingController();
   RemovalReason? _reason;
 
@@ -30,80 +32,103 @@ class _RemovalRequestSheetState extends State<RemovalRequestSheet> {
     super.dispose();
   }
 
-  bool get _ready =>
-      _reason != null &&
-      (_reason != RemovalReason.other || _note.text.trim().isNotEmpty);
+  String get _text => _note.text.trim();
 
-  void _send() {
-    final reason = _reason!;
-    Navigator.of(context).pop(
-      RemovalRequest(
-        reason: reason,
-        note: reason == RemovalReason.other ? _note.text.trim() : null,
-      ),
-    );
-  }
+  bool get _tooLong => _text.length > RemovalRequest.noteMaxLength;
+
+  bool get _ready => _reason != null && (_reason != RemovalReason.other || (_text.isNotEmpty && !_tooLong));
+
+  void _send() => Navigator.of(context).pop(
+    RemovalRequest(reason: _reason!, note: _reason == RemovalReason.other ? _text : null),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final tt = context.textTheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Why should it be removed?', style: MText.smMedium),
+        const SizedBox(height: 8),
+        for (final reason in RemovalReason.values)
+          _ReasonTile(
+            label: reason.label,
+            selected: reason == _reason,
+            onTap: () => setState(() => _reason = reason),
+          ),
+        if (_reason == RemovalReason.other)
+          MInput(
+            controller: _note,
+            hint: 'Tell the team why',
+            maxLines: 3,
+            textCapitalization: TextCapitalization.sentences,
+            error: _tooLong ? 'Keep it under ${RemovalRequest.noteMaxLength} characters.' : null,
+            onChanged: (_) => setState(() {}),
+          ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: MButton(
+                label: 'Cancel',
+                variant: MButtonVariant.outline,
+                size: MButtonSize.md,
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: MButton(
+                label: 'Send request',
+                variant: MButtonVariant.destructive,
+                size: MButtonSize.md,
+                onPressed: _ready ? _send : null,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+      ],
+    );
+  }
+}
 
-    return SingleChildScrollView(
-      // Keeps the text field and the buttons above the keyboard.
-      padding: EdgeInsets.fromLTRB(
-        20,
-        24,
-        20,
-        20 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Ask to remove this photo', style: tt.titleLarge),
-          const SizedBox(height: 8),
-          Text(
-            'The photo is hidden while the team decides. If they accept, it is '
-            'deleted for everyone. If not, it is published to the people in it.',
-            style: tt.bodyMedium,
+class _ReasonTile extends StatelessWidget {
+  const _ReasonTile({required this.label, required this.selected, required this.onTap});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = context.m;
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: selected,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(MRadius.lg),
+            border: Border.all(color: selected ? m.primary : m.border),
           ),
-          const SizedBox(height: 16),
-          Text('Why should it be removed?', style: tt.titleSmall),
-          RadioGroup<RemovalReason>(
-            groupValue: _reason,
-            onChanged: (reason) => setState(() => _reason = reason),
-            child: Column(
-              children: [
-                for (final reason in RemovalReason.values)
-                  RadioListTile<RemovalReason>(
-                    value: reason,
-                    title: Text(reason.label),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-              ],
-            ),
+          child: Row(
+            children: [
+              Icon(
+                selected ? LucideIcons.circleDot : LucideIcons.circle,
+                size: 18,
+                color: selected ? m.primary : m.mutedForeground,
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Text(label, style: MText.sm)),
+            ],
           ),
-          if (_reason == RemovalReason.other)
-            TextField(
-              controller: _note,
-              maxLength: RemovalRequest.noteMaxLength,
-              minLines: 2,
-              maxLines: 4,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(hintText: 'Tell the team why'),
-              onChanged: (_) => setState(() {}),
-            ),
-          const SizedBox(height: 16),
-          ElevatedButton(
-            onPressed: _ready ? _send : null,
-            child: const Text('Send request'),
-          ),
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-        ],
+        ),
       ),
     );
   }
