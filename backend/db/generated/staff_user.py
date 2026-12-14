@@ -47,6 +47,11 @@ WHERE id = :p1
 """
 
 
+LIST_REVIEWER_IDS = """-- name: list_reviewer_ids \\:many
+SELECT id FROM staff_users WHERE role IN ('multi_team_lead', 'admin')
+"""
+
+
 LIST_STAFF_USERS = """-- name: list_staff_users \\:many
 SELECT id, email, role, created_at, updated_at, password
 FROM staff_users
@@ -157,6 +162,11 @@ class AsyncQuerier:
             updated_at=row[4],
             password=row[5],
         )
+
+    async def list_reviewer_ids(self) -> AsyncIterator[uuid.UUID]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_REVIEWER_IDS))
+        async for row in result:
+            yield row[0]
 
     async def list_staff_users(self, arg: ListStaffUsersParams) -> AsyncIterator[models.StaffUser]:
         result = await self._conn.stream(sqlalchemy.text(LIST_STAFF_USERS), {

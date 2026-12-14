@@ -11,7 +11,8 @@ const approval = (photo_id: string): Approval => ({
 
 describe('decisionMessage', () => {
   it('says what happens to the photo', () => {
-    expect(decisionMessage('rejected', 'rejected')).toMatch(/removed/)
+    expect(decisionMessage('rejected', 'in_review')).toMatch(/hidden while the team reviews/)
+    expect(decisionMessage('approved', 'in_review')).toMatch(/team will decide/)
     expect(decisionMessage('approved', 'approved')).toMatch(/gallery/)
     expect(decisionMessage('approved', 'pending')).toMatch(/everyone/)
   })

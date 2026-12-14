@@ -25,6 +25,7 @@ from app.service.mcdi import McdiService
 from app.service.password_reset import PasswordResetService
 from db.generated import devices as device_queries
 from db.generated import photo_approvals as photo_approval_queries
+from db.generated import photo_reviews as photo_review_queries
 from db.generated import processing_jobs as processing_job_queries
 from db.generated import photo_faces as photo_face_queries
 from db.generated import photos as photo_queries
@@ -182,10 +183,13 @@ class Container:
             photo_approval_querier=self.photo_approval_querier,
             photo_querier=self.photo_querier,
             photo_face_querier=self.photo_face_querier,
+            photo_review_querier=photo_review_queries.AsyncQuerier(conn),
             storage_service=self.staged_upload_storage_service,
             audit_service=self.audit_service,
             variant_service=self.photo_variant_service,
             notification_service=self.user_notifications_service,
+            staff_user_querier=self.staff_user_querier,
+            staff_notifications_service=self.staff_notifications_service,
         )
 
         self.past_photo_match_service = PastPhotoMatchService(

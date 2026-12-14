@@ -44,7 +44,7 @@ class _PhotoApprovalPageState extends State<PhotoApprovalPage> {
         if (state is PhotoApprovalDecisionSuccess) {
           final msg = state.decision == 'approved'
               ? 'Photo approved successfully'
-              : 'Photo rejected';
+              : 'Photo hidden. The team will review it.';
           context.showSuccessSnackBar(msg);
         }
         if (state is PhotoApprovalError) {

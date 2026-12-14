@@ -41,6 +41,9 @@ WITH stale_photos AS (
 SELECT id FROM photos
 WHERE status = 'pending'
 AND created_at < now() - make_interval(days => :p1\\:\\:int)
+AND NOT EXISTS (
+  SELECT 1 FROM photo_reviews r WHERE r.photo_id = photos.id AND r.status = 'pending'
+)
 ),
 _update_approvals AS (
 UPDATE photo_approvals
@@ -66,6 +69,7 @@ FROM photo_approvals pa
 JOIN photos p ON p.id = pa.photo_id
 WHERE pa.user_id = :p1
   AND p.status <> 'rejected'
+  AND pa.decision <> 'overruled'
   AND (:p4\\:\\:varchar IS NULL OR pa.decision = :p4)
 ORDER BY pa.decided_at DESC
 LIMIT :p2 OFFSET :p3
@@ -83,10 +87,17 @@ ORDER BY p.created_at ASC
 """
 
 
+OVERRULE_APPROVALS = """-- name: overrule_approvals \\:exec
+UPDATE photo_approvals
+SET decision = 'overruled'
+WHERE photo_id = :p1 AND decision <> 'approved'
+"""
+
+
 UPDATE_PHOTO_APPROVAL_DECISION = """-- name: update_photo_approval_decision \\:one
 UPDATE photo_approvals
 SET decision = :p2, decided_at = now()
-WHERE photo_id = :p1 AND user_id = :p3
+WHERE photo_id = :p1 AND user_id = :p3 AND decision <> 'overruled'
 RETURNING id, photo_id, user_id, decision, decided_at
 """
 
@@ -151,6 +162,9 @@ class AsyncQuerier:
         result = await self._conn.stream(sqlalchemy.text(LIST_PENDING_APPROVAL_PHOTO_IDS_FOR_USER), {"p1": user_id, "p2": event_id})
         async for row in result:
             yield row[0]
+
+    async def overrule_approvals(self, *, photo_id: uuid.UUID) -> None:
+        await self._conn.execute(sqlalchemy.text(OVERRULE_APPROVALS), {"p1": photo_id})
 
     async def update_photo_approval_decision(self, *, photo_id: uuid.UUID, decision: str, user_id: uuid.UUID) -> Optional[models.PhotoApproval]:
         row = (await self._conn.execute(sqlalchemy.text(UPDATE_PHOTO_APPROVAL_DECISION), {"p1": photo_id, "p2": decision, "p3": user_id})).first()
