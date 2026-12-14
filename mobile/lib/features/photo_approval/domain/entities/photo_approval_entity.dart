@@ -21,7 +21,7 @@ enum ApprovalDecision {
       case ApprovalDecision.approved:
         return 'Approved';
       case ApprovalDecision.rejected:
-        return 'Rejected';
+        return 'Removal requested';
     }
   }
 
