@@ -114,6 +114,8 @@ WHERE id = $1
 RETURNING *;
 
 -- name: ListPhotosDueForStorageCleanup :many
+-- Only photos that can still be read from Drive: imported from it, or synced to
+-- it. For any other (direct and member uploads) MinIO holds the only copy.
 SELECT p.*
 FROM photos p
 JOIN events e ON e.id = p.event_id
@@ -121,7 +123,7 @@ WHERE p.status = 'approved'
   AND p.storage_cleaned_at IS NULL
   AND e.end_date IS NOT NULL
   AND e.end_date <= NOW() - ($1 || ' days')::interval
-  AND (p.source != 'direct' OR p.drive_synced_at IS NOT NULL)
+  AND (p.source = 'drive' OR p.drive_synced_at IS NOT NULL)
 ORDER BY e.end_date ASC
 LIMIT 500;
 
