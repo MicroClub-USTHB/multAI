@@ -49,14 +49,14 @@ class DecisionActionButtons extends StatelessWidget {
         ),
         SizedBox(height: context.heightCalculated(12)),
 
-        // ── Reject ─────────────────────────────────────────────────────
+        // ── Request removal ────────────────────────────────────────────
         SizedBox(
           width: double.infinity,
           height: context.heightCalculated(52),
           child: OutlinedButton(
             onPressed: onReject,
             child: Text(
-              'Reject',
+              'Request removal',
               style: tt.titleMedium?.copyWith(
                 color: context.colors.primaryText,
                 fontWeight: FontWeight.w600,

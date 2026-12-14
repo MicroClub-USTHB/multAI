@@ -137,7 +137,7 @@ class PastPhotoMatchService:
                     photo_id=photo_id
                 )
             ]
-            if decisions and all(d == "approved" for d in decisions):
+            if decisions and all(d in ("approved", "overruled") for d in decisions):
                 await self._photos.update_photo_status(id=photo_id, status="approved")
 
         logger.info(

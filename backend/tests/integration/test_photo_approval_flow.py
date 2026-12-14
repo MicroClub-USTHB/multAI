@@ -19,6 +19,7 @@ from db.generated import events as event_queries
 from db.generated import photos as photo_queries
 from db.generated import photo_approvals as approval_queries
 from db.generated import photo_faces as photo_face_queries
+from db.generated import photo_reviews as review_queries
 
 
 # ===========================================================================
@@ -66,9 +67,18 @@ def approval_service(
         photo_approval_querier=approval_queries.AsyncQuerier(db_conn),
         photo_querier=photo_queries.AsyncQuerier(db_conn),
         photo_face_querier=photo_face_queries.AsyncQuerier(db_conn),
+        photo_review_querier=review_queries.AsyncQuerier(db_conn),
         storage_service=mock_storage,
         audit_service=mock_audit,
     )
+
+
+async def _team_removes(
+    service: PhotoApprovalService, photo_id: uuid.UUID, staff_id: uuid.UUID
+) -> None:
+    _, reviews = await service.list_reviews(status="pending", limit=100, offset=0)
+    (review,) = [r for r in reviews if r.photo_id == photo_id]
+    await service.remove_reviewed(review.id, staff_id=staff_id)
 
 
 # ===========================================================================
@@ -187,12 +197,12 @@ async def test_group_photo_approval_lifecycle(
 
 
 @pytest.mark.asyncio
-async def test_group_photo_rejection_deletes_storage(
+async def test_removing_a_refused_photo_deletes_storage(
     approval_service: PhotoApprovalService,
     mock_storage: AsyncMock,
     db_conn,
 ) -> None:
-    """Test that a single rejection sets the photo to 'rejected' and deletes from MinIO."""
+    """Once the team agrees with the refusal, the photo leaves MinIO."""
     event_id = uuid.uuid4()
     photo_id = uuid.uuid4()
 
@@ -274,7 +284,9 @@ async def test_group_photo_rejection_deletes_storage(
         )
 
         # 3. Verify
-        assert result == "rejected"
+        assert result == "in_review"
+        mock_storage.delete_storage_key.assert_not_called()
+        await _team_removes(approval_service, photo_id, event_creator_id)
         mock_storage.delete_storage_key.assert_called_once_with("test/reject.jpg")
 
         photo = await photo_queries.AsyncQuerier(db_conn).get_photo_by_id(id=photo_id)
@@ -308,12 +320,12 @@ async def test_group_photo_rejection_deletes_storage(
 
 
 @pytest.mark.asyncio
-async def test_rejection_removes_photo_from_every_user(
+async def test_removal_by_the_team_hides_photo_from_every_user(
     approval_service: PhotoApprovalService,
     mock_storage: AsyncMock,
     db_conn,
 ) -> None:
-    """A rejection must delete all approval rows and hide the photo from lists."""
+    """A removal must delete all approval rows and hide the photo from lists."""
     event_id = uuid.uuid4()
     photo_id = uuid.uuid4()
 
@@ -375,7 +387,8 @@ async def test_rejection_removes_photo_from_every_user(
         result = await approval_service.decide(
             photo_id=photo_id, user_id=rejecter_id, decision="rejected"
         )
-        assert result == "rejected"
+        assert result == "in_review"
+        await _team_removes(approval_service, photo_id, event_creator_id)
 
         # Photo is rejected.
         photo = await pq.get_photo_by_id(id=photo_id)

@@ -8,7 +8,6 @@ import type { Photo } from '../photos/api'
 
 import { PageBanner } from '../../components/AppShell'
 import { BackButton } from '../../components/BackButton'
-import { Dialog } from '../../components/Dialog'
 import { EmptyState } from '../../components/EmptyState'
 import { Button, ErrorAlert, QueryError, Skeleton } from '../../components/ui'
 import { notificationKeys, timeAgo } from '../notifications/api'
@@ -22,7 +21,9 @@ import {
   decide,
   decisionMessage,
   focusFirst,
+  type Removal,
 } from './api'
+import { RemovalDialog } from './RemovalDialog'
 
 const APPROVAL_GRID = 'grid gap-4 md:grid-cols-2 xl:grid-cols-3'
 
@@ -74,8 +75,8 @@ export function ApprovalsPage() {
       <div className="bg-secondary/50 border-border text-muted-foreground mt-5 flex gap-3 rounded-xl border p-3.5 text-[13px] leading-relaxed md:max-w-3xl">
         <Info className="text-lavender mt-0.5 size-4 shrink-0" />
         <p>
-          Everyone in a photo must accept before it goes public. If anyone rejects it, it&apos;s
-          removed for everyone.
+          Everyone in a photo must accept before it goes public. If anyone asks to remove it, it
+          stays hidden and the team decides whether to publish or remove it.
         </p>
       </div>
 
@@ -175,12 +176,12 @@ function ApprovalCard({
   onView: () => void
 }) {
   const queryClient = useQueryClient()
-  const [confirmReject, setConfirmReject] = useState(false)
+  const [asking, setAsking] = useState(false)
   const mutation = useMutation({
-    mutationFn: (decision: 'approved' | 'rejected') => decide(approval.photo_id, decision),
-    onSuccess: async (status, decision) => {
-      setConfirmReject(false)
-      onDecided(decisionMessage(decision, status))
+    mutationFn: (removal: Removal | undefined) => decide(approval.photo_id, removal),
+    onSuccess: async (status, removal) => {
+      setAsking(false)
+      onDecided(decisionMessage(removal ? 'rejected' : 'approved', status))
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: approvalKeys.all }),
         queryClient.invalidateQueries({ queryKey: photoKeys.all }),
@@ -214,44 +215,31 @@ function ApprovalCard({
           Can the others in it see it too?
           {approval.decided_at ? ` · ${timeAgo(approval.decided_at)}` : ''}
         </p>
-        {mutation.isError ? (
+        {mutation.isError && !asking ? (
           <ErrorAlert className="mt-3">{mutation.error.message}</ErrorAlert>
         ) : null}
         <div className="mt-4 grid grid-cols-2 gap-2">
-          <Button disabled={busy} onClick={() => setConfirmReject(true)} variant="destructive">
+          <Button disabled={busy} onClick={() => setAsking(true)} variant="destructive">
             <X className="size-4" />
-            Reject
+            Request removal
           </Button>
           <Button
-            loading={busy && mutation.variables === 'approved'}
+            loading={busy && !mutation.variables}
             disabled={busy}
-            onClick={() => mutation.mutate('approved')}
+            onClick={() => mutation.mutate(undefined)}
           >
-            {busy && mutation.variables === 'approved' ? null : <Check className="size-4" />}
+            {busy && !mutation.variables ? null : <Check className="size-4" />}
             Accept
           </Button>
         </div>
       </div>
 
-      {confirmReject ? (
-        <Dialog
-          description="It will be deleted for everyone in it. This can't be undone."
-          footer={
-            <>
-              <Button disabled={busy} onClick={() => setConfirmReject(false)} variant="outline">
-                Cancel
-              </Button>
-              <Button
-                loading={busy}
-                onClick={() => mutation.mutate('rejected')}
-                variant="destructive"
-              >
-                Remove
-              </Button>
-            </>
-          }
-          onClose={() => !busy && setConfirmReject(false)}
-          title="Remove this photo?"
+      {asking ? (
+        <RemovalDialog
+          busy={busy}
+          error={mutation.error?.message ?? null}
+          onClose={() => !busy && setAsking(false)}
+          onSubmit={(removal) => mutation.mutate(removal)}
         />
       ) : null}
     </article>
@@ -269,7 +257,9 @@ function DecisionRow({ approval, onView }: { approval: Approval; onView: () => v
     >
       <PhotoThumb className="size-10 rounded-lg" photoId={approval.photo_id} />
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium">{approved ? 'Approved' : 'Rejected'}</span>
+        <span className="block text-sm font-medium">
+          {approved ? 'Approved' : 'Removal requested'}
+        </span>
         {approval.decided_at ? (
           <span className="text-muted-foreground block text-xs">
             {timeAgo(approval.decided_at)}

@@ -260,7 +260,7 @@ WHERE p.status = 'approved'
   AND p.storage_cleaned_at IS NULL
   AND e.end_date IS NOT NULL
   AND e.end_date <= NOW() - (:p1 || ' days')\\:\\:interval
-  AND (p.source != 'direct' OR p.drive_synced_at IS NOT NULL)
+  AND (p.source = 'drive' OR p.drive_synced_at IS NOT NULL)
 ORDER BY e.end_date ASC
 LIMIT 500
 """

@@ -4,7 +4,9 @@ from dataclasses import dataclass
 from pathlib import Path
 import uuid
 
+from app.core.constant import DEFAULT_CONTENT_TYPE, STORED_PHOTO_TYPES
 from app.core.exceptions import AppException
+from app.core.image_validation import PHOTO_SNIFF_BYTES, sniff_photo_type
 from app.infra.minio import Bucket, IMAGES_BUCKET_NAME, ObjectStat
 
 
@@ -100,7 +102,11 @@ class StagedUploadStorageService:
             ) from exc
 
     async def get_preview(self, storage_key: str) -> PreviewObject:
-        data, file_name, content_type = await self.bucket.get(storage_key)
+        data, file_name, _ = await self.bucket.get(storage_key)
+        # The uploader of a direct upload can still overwrite the staged object
+        # while its upload URL is valid, so the type sent is the one the bytes
+        # have now, not the one stored or the one checked at confirm.
+        content_type = sniff_photo_type(data) or DEFAULT_CONTENT_TYPE
         return PreviewObject(data=data, file_name=file_name, content_type=content_type)
 
     async def create_presigned_staging_upload(
@@ -123,3 +129,16 @@ class StagedUploadStorageService:
 
     async def stat_staging_object(self, storage_key: str) -> ObjectStat | None:
         return await self.bucket.stat(storage_key)
+
+    async def photo_type(self, storage_key: str) -> str | None:
+        """The photo type of a stored object, or None when it is not a photo.
+
+        The stored type of a direct upload is only what the uploader declared,
+        so the first bytes are read and must be a photo too.
+        """
+        head, _, stored_type = await self.bucket.get(
+            storage_key, length=PHOTO_SNIFF_BYTES
+        )
+        if stored_type.split(";", 1)[0].strip().lower() not in STORED_PHOTO_TYPES:
+            return None
+        return sniff_photo_type(head)

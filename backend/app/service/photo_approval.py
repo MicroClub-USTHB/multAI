@@ -11,9 +11,13 @@ from app.service.photo_variants import PhotoVariantService
 from app.service.staged_upload_storage import StagedUploadStorageService
 from db.generated import photo_approvals as photo_approval_queries
 from db.generated import photo_faces as photo_face_queries
+from db.generated import photo_reviews as photo_review_queries
 from db.generated import photos as photo_queries
+from db.generated import staff_user as staff_user_queries
+from db.generated.models import PhotoReview
 
 if TYPE_CHECKING:
+    from app.service.staff_notifications import StaffNotificationsService
     from app.service.user_notification import UserNotificationService
 
 
@@ -24,11 +28,17 @@ class PhotoApprovalService:
         photo_approval_querier: photo_approval_queries.AsyncQuerier,
         photo_querier: photo_queries.AsyncQuerier,
         photo_face_querier: photo_face_queries.AsyncQuerier,
+        photo_review_querier: photo_review_queries.AsyncQuerier,
         storage_service: StagedUploadStorageService,
         audit_service: AuditService | None = None,
         variant_service: PhotoVariantService | None = None,
         notification_service: "UserNotificationService | None" = None,
+        staff_user_querier: staff_user_queries.AsyncQuerier | None = None,
+        staff_notifications_service: "StaffNotificationsService | None" = None,
     ) -> None:
+        self._review_querier = photo_review_querier
+        self._staff_user_querier = staff_user_querier
+        self._staff_notifications = staff_notifications_service
         self._notifications = notification_service
         self._approval_querier = photo_approval_querier
         self._photo_querier = photo_querier
@@ -43,6 +53,8 @@ class PhotoApprovalService:
         photo_id: UUID,
         user_id: UUID,
         decision: str,
+        reason: str | None = None,
+        note: str | None = None,
     ) -> str:
         updated = await self._approval_querier.update_photo_approval_decision(
             photo_id=photo_id,
@@ -65,29 +77,28 @@ class PhotoApprovalService:
         ):
             approvals.append(a)
 
-        rejected = [a for a in approvals if a.decision == "rejected"]
-        if rejected:
-            await self._photo_querier.update_photo_status(
-                id=photo_id, status="rejected"
+        if decision == "approved":
+            await self._review_querier.delete_removal_request(
+                photo_id=photo_id, user_id=user_id
             )
-            await self._delete_photo_storage(photo_id)
-            # Nobody will see it again, so keep no face data from it either:
-            # the embeddings of everyone on it, and their matches (cascade).
-            await self._photo_face_querier.delete_photo_faces_by_photo_id(
-                photo_id=photo_id
+
+        if any(a.decision == "rejected" for a in approvals):
+            # Hidden until the team decides; nothing is deleted yet.
+            await self._photo_querier.update_photo_status(id=photo_id, status="pending")
+            review = await self._review_querier.open_photo_review(
+                photo_id=photo_id, requested_by=user_id
             )
-            # A rejection removes the photo for everyone: clear the remaining
-            # approvals so it no longer appears in any user's approval list.
-            await self._approval_querier.delete_photo_approvals_by_photo_id(
-                photo_id=photo_id
-            )
-            # Issue #146: tell the others the group photo is gone.
-            await self._notify(
-                [a.user_id for a in approvals if a.user_id != user_id],
-                "photo_rejected",
-                photo_id,
-            )
-            return "rejected"
+            if decision == "rejected":
+                await self._review_querier.save_removal_request(
+                    user_id=user_id, reason=reason, note=note, photo_id=photo_id
+                )
+            if review is not None:
+                await self._notify_reviewers(review)
+            return "in_review"
+
+        if decision == "approved":
+            # The only person refusing it may just have changed their mind.
+            await self._review_querier.withdraw_photo_review(photo_id=photo_id)
 
         pending = [a for a in approvals if a.decision == "pending"]
         if pending:
@@ -97,6 +108,82 @@ class PhotoApprovalService:
         # Issue #145/#146: everyone in it hears that the photo is now out.
         await self._notify([a.user_id for a in approvals], "photo_fully_approved", photo_id)
         return "approved"
+
+    async def list_reviews(
+        self, *, status: str, limit: int, offset: int
+    ) -> tuple[int, list[photo_review_queries.ListPhotoReviewsRow]]:
+        """The group photos members asked to remove, to decide on or decided."""
+        total = await self._review_querier.count_photo_reviews(status=status)
+        items = [
+            r
+            async for r in self._review_querier.list_photo_reviews(
+                status=status, limit_count=limit, offset_count=offset
+            )
+        ]
+        return total or 0, items
+
+    async def publish_reviewed(self, review_id: UUID, *, staff_id: UUID) -> PhotoReview:
+        """The team refuses the removal request: the photo is published."""
+        review = await self._close_review(review_id, status="approved", staff_id=staff_id)
+        members = await self._members_of(review.photo_id)
+        await self._approval_querier.overrule_approvals(photo_id=review.photo_id)
+        await self._photo_querier.update_photo_status(
+            id=review.photo_id, status="approved"
+        )
+        await self._notify(members, "photo_published_by_team", review.photo_id)
+        return review
+
+    async def remove_reviewed(self, review_id: UUID, *, staff_id: UUID) -> PhotoReview:
+        """The team accepts the removal request: the photo is gone for everyone."""
+        review = await self._close_review(review_id, status="rejected", staff_id=staff_id)
+        photo_id = review.photo_id
+        members = await self._members_of(photo_id)
+        await self._photo_querier.update_photo_status(id=photo_id, status="rejected")
+        await self._delete_photo_storage(photo_id)
+        # Nobody will see it again, so keep no face data from it either:
+        # the embeddings of everyone on it, and their matches (cascade).
+        await self._photo_face_querier.delete_photo_faces_by_photo_id(photo_id=photo_id)
+        await self._approval_querier.delete_photo_approvals_by_photo_id(
+            photo_id=photo_id
+        )
+        # Issue #146: tell everyone in it the group photo is gone.
+        await self._notify(members, "photo_rejected", photo_id)
+        return review
+
+    async def _close_review(
+        self, review_id: UUID, *, status: str, staff_id: UUID
+    ) -> PhotoReview:
+        review = await self._review_querier.decide_photo_review(
+            status=status, reviewed_by=staff_id, id=review_id
+        )
+        if review is not None:
+            return review
+        if await self._review_querier.get_photo_review(id=review_id) is None:
+            raise AppException.not_found("Photo review not found")
+        raise AppException.conflict("This photo was already reviewed")
+
+    async def _members_of(self, photo_id: UUID) -> list[UUID]:
+        return [
+            a.user_id
+            async for a in self._approval_querier.get_photo_approvals_by_photo_id(
+                photo_id=photo_id
+            )
+        ]
+
+    async def _notify_reviewers(self, review: PhotoReview) -> None:
+        if self._staff_user_querier is None or self._staff_notifications is None:
+            return
+        async for staff_id in self._staff_user_querier.list_reviewer_ids():
+            await self._staff_notifications.create_notification(
+                staff_user_id=staff_id,
+                type="photo_review_requested",
+                payload={
+                    "title": "Someone asked to remove a group photo",
+                    "message": "Accept or refuse the request on the Requests page.",
+                    "photo_review_id": str(review.id),
+                    "photo_id": str(review.photo_id),
+                },
+            )
 
     async def decide_many(
         self,
@@ -133,7 +220,8 @@ class PhotoApprovalService:
 
         texts = {
             "photo_fully_approved": ("Group photo approved", "Everyone said yes. It is now in your gallery."),
-            "photo_rejected": ("Group photo removed", "Someone in it said no, so nobody will see it."),
+            "photo_published_by_team": ("Group photo published", "The team reviewed a request to remove it and kept it."),
+            "photo_rejected": ("Group photo removed", "The team accepted a request to remove it."),
         }
         title, body = texts[kind]
         for uid in dict.fromkeys(user_ids):

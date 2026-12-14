@@ -103,7 +103,7 @@ class DecisionTile extends StatelessWidget {
                 ),
                 SizedBox(width: context.widthCalculated(4)),
                 Text(
-                  isApproved ? 'Approved' : 'Rejected',
+                  isApproved ? 'Approved' : 'Removal requested',
                   style: tt.labelSmall?.copyWith(
                     color: badgeTextColor,
                     fontWeight: FontWeight.w600,

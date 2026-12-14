@@ -27,11 +27,17 @@ async def run_reconcile_pass() -> None:
         failed = 0
         for photo in stale_photos:
             stat = await storage_service.stat_staging_object(photo.staging_storage_key)
-            if stat is not None:
+            # Same check as a confirm from the browser: only photos are kept.
+            photo_type = (
+                await storage_service.photo_type(photo.staging_storage_key)
+                if stat is not None
+                else None
+            )
+            if stat is not None and photo_type is not None:
                 await querier.confirm_upload_request_photo_transfer(
                     id=photo.id,
                     size_bytes=stat.size,
-                    mime_type=stat.content_type,
+                    mime_type=photo_type,
                 )
                 confirmed += 1
             else:

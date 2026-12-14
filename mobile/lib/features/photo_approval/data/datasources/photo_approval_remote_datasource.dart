@@ -1,5 +1,6 @@
 import '../../../../core/network/api_client.dart';
 import '../../../../core/constants/end_points.dart';
+import '../../domain/entities/removal_request.dart';
 import '../models/photo_approval_model.dart';
 
 abstract class PhotoApprovalRemoteDataSource {
@@ -9,7 +10,11 @@ abstract class PhotoApprovalRemoteDataSource {
     int offset,
   });
 
-  Future<String> decide({required String photoId, required String decision});
+  Future<String> decide({
+    required String photoId,
+    required String decision,
+    RemovalRequest? removal,
+  });
 }
 
 class PhotoApprovalRemoteDataSourceImpl
@@ -46,10 +51,15 @@ class PhotoApprovalRemoteDataSourceImpl
   Future<String> decide({
     required String photoId,
     required String decision,
+    RemovalRequest? removal,
   }) async {
     final json = await apiClient.post(
       '${EndPoints.photoDecision}/$photoId/decision',
-      body: {'decision': decision},
+      body: {
+        'decision': decision,
+        if (removal != null) 'reason': removal.reason.value,
+        if (removal?.note != null) 'note': removal!.note,
+      },
       requiresAuth: true,
     );
     return json['photo_status'] as String? ?? '';

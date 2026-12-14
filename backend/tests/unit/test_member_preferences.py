@@ -2,6 +2,7 @@
 
 import uuid
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from typing import Any
 
 from app.service.photo_approval import PhotoApprovalService
@@ -119,6 +120,7 @@ async def test_approve_all_decides_every_waiting_photo() -> None:
         photo_approval_querier=approvals,  # type: ignore[arg-type]
         photo_querier=SimpleNamespace(),  # type: ignore[arg-type]
         photo_face_querier=SimpleNamespace(),  # type: ignore[arg-type]
+        photo_review_querier=AsyncMock(),
         storage_service=SimpleNamespace(),  # type: ignore[arg-type]
     )
     results = await svc.decide_many(user_id=uuid.uuid4(), decision="approved")
