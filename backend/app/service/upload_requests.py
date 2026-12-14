@@ -534,12 +534,15 @@ class UploadRequestsService:
 
         async def promote(staged_photo: UploadRequestPhoto) -> str:
             async with semaphore:
-                return await self.staged_upload_storage.promote_to_final(
+                final_key = await self.staged_upload_storage.promote_to_final(
                     event_id=event_id,
                     photo_id=staged_photo.id,
                     file_name=staged_photo.file_name,
                     staging_storage_key=staged_photo.staging_storage_key,
                 )
+                if getattr(staged_photo, "source", "drive") == "direct":
+                    await self._ensure_promoted_photo(final_key, staged_photo)
+                return final_key
 
         results = await asyncio.gather(
             *(promote(p) for p in staged_photos), return_exceptions=True
@@ -550,6 +553,23 @@ class UploadRequestsService:
             if isinstance(result, BaseException):
                 raise result
         return keys
+
+    async def _ensure_promoted_photo(
+        self, final_key: str, staged_photo: UploadRequestPhoto
+    ) -> None:
+        """Refuse a direct upload that stopped being a photo after its confirm.
+
+        Its upload URL still works for a while after the confirm, so the staged
+        object can have been overwritten since. Only the server can write the
+        final key, so the copy is what gets checked: it cannot change any more.
+        """
+        if await self.staged_upload_storage.photo_type(final_key) is not None:
+            return
+        await self._delete_staged_keys_best_effort([final_key])
+        raise AppException.bad_request(
+            f"{staged_photo.file_name} was changed after it was uploaded and is "
+            "not a photo any more. Reject this upload."
+        )
 
     async def _reject_request_without_side_effects(
         self,
@@ -599,6 +619,19 @@ class UploadRequestsService:
             return
         raise AppException.forbidden(
             "You are not allowed to access this upload request"
+        )
+
+    async def _ensure_photo_access(
+        self, photo: UploadRequestPhoto, current_staff_user: StaffUser
+    ) -> None:
+        upload_request = await self.upload_request_querier.get_upload_request_by_id(
+            id=photo.upload_request_id
+        )
+        if upload_request is None:
+            raise AppException.not_found("Upload request not found")
+        self._ensure_request_access(
+            current_staff_user=current_staff_user,
+            upload_request=upload_request,
         )
 
     def _ensure_group_access(
@@ -956,6 +989,7 @@ class UploadRequestsService:
         )
         if photo is None:
             raise AppException.not_found("Upload photo not found")
+        await self._ensure_photo_access(photo, requested_by)
 
         stat = await self.staged_upload_storage.stat_staging_object(
             photo.staging_storage_key
@@ -970,10 +1004,23 @@ class UploadRequestsService:
                 "Upload did not complete — file not found in storage. Retry the upload."
             )
 
+        # The presigned PUT doesn't sign the type: the uploader chose it. So the
+        # file's first bytes are checked as well.
+        photo_type = await self.staged_upload_storage.photo_type(
+            photo.staging_storage_key
+        )
+        if photo_type is None:
+            await self.upload_request_photo_querier.fail_upload_request_photo_transfer(
+                id=photo_id
+            )
+            raise AppException.bad_request(
+                "Only JPEG, PNG, HEIC and WebP photos can be uploaded."
+            )
+
         confirmed = await self.upload_request_photo_querier.confirm_upload_request_photo_transfer(
             id=photo_id,
             size_bytes=stat.size,
-            mime_type=stat.content_type,
+            mime_type=photo_type,
         )
         if confirmed is None:
             raise AppException.internal_error("Failed to confirm upload")
@@ -986,6 +1033,24 @@ class UploadRequestsService:
 
         return confirmed
 
+    async def _pending_request_ids(self, group_id: uuid.UUID) -> list[uuid.UUID]:
+        requests = self.upload_request_querier.list_upload_requests_by_group_id(
+            group_id=group_id
+        )
+        return [
+            req.id
+            async for req in requests
+            if self._status_value(req.status) == "pending"
+        ]
+
+    async def _all_uploaded(self, request_ids: list[uuid.UUID]) -> bool:
+        async for photo in self.upload_request_photo_querier.list_upload_request_photos_by_upload_request_ids(
+            dollar_1=request_ids
+        ):
+            if getattr(photo, "transfer_status", "uploaded") != "uploaded":
+                return False
+        return True
+
     async def _maybe_auto_approve_group(
         self,
         *,
@@ -997,32 +1062,50 @@ class UploadRequestsService:
         )
         if upload_request is None or upload_request.group_id is None:
             return
-        if self._status_value(upload_request.status) != "pending":
-            return
-
         group_id = upload_request.group_id
-        request_ids: list[uuid.UUID] = []
-        async for req in self.upload_request_querier.list_upload_requests_by_group_id(
-            group_id=group_id
+        # Files are confirmed several at a time. Without the lock, the last two
+        # would each see the other as missing and neither would approve.
+        group = await self.upload_request_group_querier.lock_upload_request_group(
+            id=group_id
+        )
+        if group is None:
+            return
+        # Read again: whoever held the lock may have approved it.
+        upload_request = await self.upload_request_querier.get_upload_request_by_id(
+            id=upload_request_id
+        )
+        if (
+            upload_request is None
+            or self._status_value(upload_request.status) != "pending"
         ):
-            if self._status_value(req.status) != "pending":
-                continue
-            request_ids.append(req.id)
-        if not request_ids:
             return
 
-        all_uploaded = True
-        async for photo in self.upload_request_photo_querier.list_upload_request_photos_by_upload_request_ids(
-            dollar_1=request_ids
-        ):
-            if getattr(photo, "transfer_status", "uploaded") != "uploaded":
-                all_uploaded = False
-                break
-        if not all_uploaded:
+        # A batch added after the group was approved is approved on its own.
+        late_batch = self._status_value(group.status) == "approved"
+        request_ids = (
+            [upload_request_id]
+            if late_batch
+            else await self._pending_request_ids(group_id)
+        )
+        if not request_ids or not await self._all_uploaded(request_ids):
             return
 
         try:
-            await self.approve_group(group_id=group_id, approved_by=approved_by)
+            # In a savepoint: a failure is only logged here, and the confirm this
+            # runs in still commits. Without it, a group that fails half way (a
+            # file refused at promotion) would keep its first batches approved.
+            async with self.upload_request_querier._conn.begin_nested():
+                if late_batch:
+                    self._ensure_group_access(
+                        current_staff_user=approved_by, upload_group=group
+                    )
+                    await self.approve_request(
+                        request_id=upload_request_id, approved_by=approved_by
+                    )
+                else:
+                    await self.approve_group(
+                        group_id=group_id, approved_by=approved_by
+                    )
             logger.info("auto_approve: group %s approved automatically", group_id)
         except Exception:
             logger.exception("auto_approve: failed to auto-approve group %s", group_id)
@@ -1038,6 +1121,7 @@ class UploadRequestsService:
         )
         if photo is None:
             raise AppException.not_found("Upload photo not found")
+        await self._ensure_photo_access(photo, requested_by)
 
         failed = (
             await self.upload_request_photo_querier.fail_upload_request_photo_transfer(
@@ -1447,6 +1531,7 @@ class UploadRequestsService:
         *,
         group_id: uuid.UUID,
         current_staff_user: StaffUser,
+        include_photos: bool = True,
     ) -> UploadRequestGroupDetails:
         group = await self.upload_request_group_querier.get_upload_request_group_by_id(
             id=group_id
@@ -1466,8 +1551,12 @@ class UploadRequestsService:
         ):
             requests.append(upload_request)
 
-        photos_by_request_id = await self._list_request_photos_by_request_ids(
-            [upload_request.id for upload_request in requests]
+        photos_by_request_id = (
+            await self._list_request_photos_by_request_ids(
+                [upload_request.id for upload_request in requests]
+            )
+            if include_photos
+            else {}
         )
         return UploadRequestGroupDetails(
             group=group,

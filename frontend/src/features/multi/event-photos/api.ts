@@ -5,11 +5,29 @@ import type { EventPhotosPage } from './types'
 
 export const EVENT_PHOTOS_PAGE_SIZE = 24
 
-export function listEventPhotos(eventId: string, offset: number) {
+export function listEventPhotos(
+  eventId: string,
+  offset: number,
+  needsLook = false,
+) {
   return api.get<EventPhotosPage>(`/staff/events/${eventId}/photos`, {
     limit: EVENT_PHOTOS_PAGE_SIZE,
     offset,
+    needs_look: needsLook ? 'true' : undefined,
   })
+}
+
+export type LowConfidenceReviewDecision = 'publish' | 'keep_private'
+
+export function reviewLowConfidencePhoto(
+  eventId: string,
+  photoId: string,
+  decision: LowConfidenceReviewDecision,
+) {
+  return api.post<{ photo_id: string; visibility: string }>(
+    `/staff/events/${eventId}/photos/${photoId}/low-confidence-review`,
+    { decision },
+  )
 }
 
 /**

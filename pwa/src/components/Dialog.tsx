@@ -58,7 +58,7 @@ export function Dialog({
           aria-describedby={description ? descriptionId : undefined}
           aria-labelledby={titleId}
           aria-modal
-          className="bg-card border-border relative w-full max-w-[375px] animate-[dialog-in_240ms_cubic-bezier(0.2,0.8,0.2,1)] rounded-lg border p-4 shadow-md"
+          className="bg-card border-border relative max-h-full w-full max-w-[375px] animate-[dialog-in_240ms_cubic-bezier(0.2,0.8,0.2,1)] overflow-y-auto rounded-lg border p-4 shadow-md"
           ref={panel}
           role="dialog"
         >

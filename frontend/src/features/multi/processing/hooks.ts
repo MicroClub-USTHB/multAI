@@ -6,7 +6,7 @@ import { getProcessingProgress } from './api';
 
 export const processingProgressKey = ['multi', 'processing'] as const;
 
-/** Refreshed every 15 s while the page is open, for admins and team leads only. */
+/** Refreshed every 15 s while work is running, every 60 s when idle. */
 export function useProcessingProgress() {
   const { user } = useAuth();
   const canSee = user?.role === 'admin' || user?.role === 'multi_team_lead';
@@ -15,7 +15,14 @@ export function useProcessingProgress() {
     queryKey: processingProgressKey,
     queryFn: getProcessingProgress,
     enabled: canSee,
-    refetchInterval: 15_000,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      const busy =
+        data?.events.some(
+          (e) => e.is_analysing || e.waiting > 0 || e.to_import > 0,
+        ) ?? true;
+      return busy ? 15_000 : 60_000;
+    },
   });
 
   return { ...query, canSee };

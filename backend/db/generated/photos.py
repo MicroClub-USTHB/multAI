@@ -13,6 +13,21 @@ import sqlalchemy.ext.asyncio
 from db.generated import models
 
 
+CLEAR_PHOTO_LOW_CONFIDENCE = """-- name: clear_photo_low_confidence \\:exec
+UPDATE photos
+SET low_confidence_faces = false,
+    visibility = 'private'
+WHERE id = :p1 AND low_confidence_faces
+"""
+
+
+COUNT_EVENT_PHOTOS_FOR_STAFF = """-- name: count_event_photos_for_staff \\:one
+SELECT COUNT(*)
+FROM photos p
+WHERE p.event_id = :p1
+"""
+
+
 COUNT_EVENT_PHOTOS_FOR_USER = """-- name: count_event_photos_for_user \\:one
 SELECT COUNT(DISTINCT p.id)
 FROM photos p
@@ -25,6 +40,15 @@ WHERE p.event_id = :p2
     fm.user_id = :p1
     OR pa.user_id = :p1
     OR (
+      p.visibility = 'public'
+      AND p.low_confidence_faces
+      AND p.low_confidence_reviewed_at IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM event_participants ep
+        WHERE ep.event_id = p.event_id AND ep.user_id = :p1
+      )
+    )
+    OR (
       NOT EXISTS (SELECT 1 FROM photo_faces nf WHERE nf.photo_id = p.id)
       AND EXISTS (
         SELECT 1 FROM event_participants ep
@@ -32,6 +56,15 @@ WHERE p.event_id = :p2
       )
     )
   )
+"""
+
+
+COUNT_EVENT_PHOTOS_NEEDING_REVIEW = """-- name: count_event_photos_needing_review \\:one
+SELECT COUNT(*)
+FROM photos p
+WHERE p.event_id = :p1
+  AND p.low_confidence_faces
+  AND p.low_confidence_reviewed_at IS NULL
 """
 
 
@@ -46,7 +79,7 @@ INSERT INTO photos (
 ) VALUES (
     :p1, :p2, :p3, :p4, :p5, :p6
 )
-RETURNING id, event_id, uploaded_by, storage_key, taken_at, day_number, visibility, status, created_at, drive_file_id, drive_synced_at, source, storage_cleaned_at
+RETURNING id, event_id, uploaded_by, storage_key, taken_at, day_number, visibility, status, created_at, drive_file_id, drive_synced_at, source, storage_cleaned_at, low_confidence_faces, low_confidence_reviewed_at
 """
 
 
@@ -69,18 +102,89 @@ LIMIT 1
 
 
 GET_PHOTO_BY_ID = """-- name: get_photo_by_id \\:one
-SELECT id, event_id, uploaded_by, storage_key, taken_at, day_number, visibility, status, created_at, drive_file_id, drive_synced_at, source, storage_cleaned_at FROM photos WHERE id = :p1
+SELECT id, event_id, uploaded_by, storage_key, taken_at, day_number, visibility, status, created_at, drive_file_id, drive_synced_at, source, storage_cleaned_at, low_confidence_faces, low_confidence_reviewed_at FROM photos WHERE id = :p1
 """
 
 
+IS_EVENT_PHOTO_FOR_MEMBER = """-- name: is_event_photo_for_member \\:one
+SELECT EXISTS (
+    SELECT 1
+    FROM photos p
+    JOIN event_participants ep
+      ON ep.event_id = p.event_id AND ep.user_id = :p1
+    WHERE p.id = :p2
+      AND p.status = 'approved'
+      AND (
+        NOT EXISTS (SELECT 1 FROM photo_faces pf WHERE pf.photo_id = p.id)
+        OR (
+          p.visibility = 'public'
+          AND p.low_confidence_faces
+          AND p.low_confidence_reviewed_at IS NOT NULL
+        )
+      )
+)
+"""
+
+
+LIST_EVENT_PHOTOS_FOR_STAFF = """-- name: list_event_photos_for_staff \\:many
+SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at, p.low_confidence_faces, p.low_confidence_reviewed_at,
+  (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)\\:\\:int AS face_count,
+  COALESCE((
+    SELECT CASE
+        WHEN j.job_type = 'face_recheck' AND j.status = 'completed' THEN 2
+        WHEN j.job_type = 'face_recheck' OR j.status = 'completed' THEN 1
+        ELSE 0
+      END
+    FROM processing_jobs j
+    WHERE j.photo_id = p.id
+    ORDER BY j.created_at DESC
+    LIMIT 1
+  ), 0)\\:\\:int AS checks
+FROM photos p
+WHERE p.event_id = :p1
+ORDER BY p.created_at DESC, p.id
+LIMIT :p2 OFFSET :p3
+"""
+
+
+@dataclasses.dataclass()
+class ListEventPhotosForStaffRow:
+    id: uuid.UUID
+    event_id: uuid.UUID
+    uploaded_by: Optional[uuid.UUID]
+    storage_key: str
+    taken_at: Optional[datetime.datetime]
+    day_number: Optional[int]
+    visibility: str
+    status: Any
+    created_at: datetime.datetime
+    drive_file_id: Optional[str]
+    drive_synced_at: Optional[datetime.datetime]
+    source: str
+    storage_cleaned_at: Optional[datetime.datetime]
+    low_confidence_faces: bool
+    low_confidence_reviewed_at: Optional[datetime.datetime]
+    face_count: int
+    checks: int
+
+
 LIST_EVENT_PHOTOS_FOR_USER = """-- name: list_event_photos_for_user \\:many
-SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at,
+SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at, p.low_confidence_faces, p.low_confidence_reviewed_at,
   (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)\\:\\:int AS face_count
 FROM photos p
 WHERE p.event_id = :p2
 AND p.status = 'approved'
 AND (
   (
+    p.visibility = 'public'
+    AND p.low_confidence_faces
+    AND p.low_confidence_reviewed_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM event_participants ep
+      WHERE ep.event_id = p.event_id AND ep.user_id = :p1
+    )
+  )
+  OR (
     NOT EXISTS (SELECT 1 FROM photo_faces nf WHERE nf.photo_id = p.id)
     AND EXISTS (
       SELECT 1 FROM event_participants ep
@@ -128,21 +232,36 @@ class ListEventPhotosForUserRow:
     drive_synced_at: Optional[datetime.datetime]
     source: str
     storage_cleaned_at: Optional[datetime.datetime]
+    low_confidence_faces: bool
+    low_confidence_reviewed_at: Optional[datetime.datetime]
     face_count: int
 
 
-LIST_EVENT_PHOTOS_FOR_STAFF = """-- name: list_event_photos_for_staff \\:many
-SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at,
-  (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)\\:\\:int AS face_count
+LIST_EVENT_PHOTOS_NEEDING_REVIEW = """-- name: list_event_photos_needing_review \\:many
+SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at, p.low_confidence_faces, p.low_confidence_reviewed_at,
+  (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)\\:\\:int AS face_count,
+  COALESCE((
+    SELECT CASE
+        WHEN j.job_type = 'face_recheck' AND j.status = 'completed' THEN 2
+        WHEN j.job_type = 'face_recheck' OR j.status = 'completed' THEN 1
+        ELSE 0
+      END
+    FROM processing_jobs j
+    WHERE j.photo_id = p.id
+    ORDER BY j.created_at DESC
+    LIMIT 1
+  ), 0)\\:\\:int AS checks
 FROM photos p
 WHERE p.event_id = :p1
+  AND p.low_confidence_faces
+  AND p.low_confidence_reviewed_at IS NULL
 ORDER BY p.created_at DESC, p.id
 LIMIT :p2 OFFSET :p3
 """
 
 
 @dataclasses.dataclass()
-class ListEventPhotosForStaffRow:
+class ListEventPhotosNeedingReviewRow:
     id: uuid.UUID
     event_id: uuid.UUID
     uploaded_by: Optional[uuid.UUID]
@@ -156,37 +275,42 @@ class ListEventPhotosForStaffRow:
     drive_synced_at: Optional[datetime.datetime]
     source: str
     storage_cleaned_at: Optional[datetime.datetime]
+    low_confidence_faces: bool
+    low_confidence_reviewed_at: Optional[datetime.datetime]
     face_count: int
-
-
-COUNT_EVENT_PHOTOS_FOR_STAFF = """-- name: count_event_photos_for_staff \\:one
-SELECT COUNT(*)
-FROM photos p
-WHERE p.event_id = :p1
-"""
+    checks: int
 
 
 LIST_PHOTOS_DUE_FOR_STORAGE_CLEANUP = """-- name: list_photos_due_for_storage_cleanup \\:many
-SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at
+SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at, p.low_confidence_faces, p.low_confidence_reviewed_at
 FROM photos p
 JOIN events e ON e.id = p.event_id
 WHERE p.status = 'approved'
   AND p.storage_cleaned_at IS NULL
   AND e.end_date IS NOT NULL
   AND e.end_date <= NOW() - (:p1 || ' days')\\:\\:interval
-  AND (p.source != 'direct' OR p.drive_synced_at IS NOT NULL)
+  AND (p.source = 'drive' OR p.drive_synced_at IS NOT NULL)
 ORDER BY e.end_date ASC
 LIMIT 500
 """
 
 
 LIST_USER_PHOTOS = """-- name: list_user_photos \\:many
-SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at,
+SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at, p.low_confidence_faces, p.low_confidence_reviewed_at,
   (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)\\:\\:int AS face_count
 FROM photos p
 WHERE p.status = 'approved'
 AND (
-  EXISTS (
+  (
+    p.visibility = 'public'
+    AND p.low_confidence_faces
+    AND p.low_confidence_reviewed_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM event_participants ep
+      WHERE ep.event_id = p.event_id AND ep.user_id = :p1
+    )
+  )
+  OR EXISTS (
     SELECT 1 FROM photo_faces pf
     JOIN face_matches fm ON fm.photo_face_id = pf.id
     WHERE pf.photo_id = p.id AND fm.user_id = :p1
@@ -228,6 +352,8 @@ class ListUserPhotosRow:
     drive_synced_at: Optional[datetime.datetime]
     source: str
     storage_cleaned_at: Optional[datetime.datetime]
+    low_confidence_faces: bool
+    low_confidence_reviewed_at: Optional[datetime.datetime]
     face_count: int
 
 
@@ -236,7 +362,23 @@ UPDATE photos
 SET drive_file_id = :p2,
     drive_synced_at = NOW()
 WHERE id = :p1
-RETURNING id, event_id, uploaded_by, storage_key, taken_at, day_number, visibility, status, created_at, drive_file_id, drive_synced_at, source, storage_cleaned_at
+RETURNING id, event_id, uploaded_by, storage_key, taken_at, day_number, visibility, status, created_at, drive_file_id, drive_synced_at, source, storage_cleaned_at, low_confidence_faces, low_confidence_reviewed_at
+"""
+
+
+MARK_PHOTO_LOW_CONFIDENCE_PRIVATE = """-- name: mark_photo_low_confidence_private \\:exec
+UPDATE photos p
+SET low_confidence_faces = true,
+    status = 'approved',
+    visibility = 'private'
+WHERE p.id = :p1
+  AND p.low_confidence_reviewed_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM photo_approvals pa WHERE pa.photo_id = p.id)
+  AND NOT EXISTS (
+    SELECT 1 FROM photo_faces pf
+    JOIN face_matches fm ON fm.photo_face_id = pf.id
+    WHERE pf.photo_id = p.id
+  )
 """
 
 
@@ -244,7 +386,25 @@ MARK_PHOTO_STORAGE_CLEANED = """-- name: mark_photo_storage_cleaned \\:one
 UPDATE photos
 SET storage_cleaned_at = NOW()
 WHERE id = :p1
-RETURNING id, event_id, uploaded_by, storage_key, taken_at, day_number, visibility, status, created_at, drive_file_id, drive_synced_at, source, storage_cleaned_at
+RETURNING id, event_id, uploaded_by, storage_key, taken_at, day_number, visibility, status, created_at, drive_file_id, drive_synced_at, source, storage_cleaned_at, low_confidence_faces, low_confidence_reviewed_at
+"""
+
+
+RESOLVE_LOW_CONFIDENCE_PHOTO_REVIEW = """-- name: resolve_low_confidence_photo_review \\:one
+UPDATE photos p
+SET visibility = :p1,
+    low_confidence_reviewed_at = NOW()
+WHERE p.id = :p2
+  AND p.event_id = :p3
+  AND p.low_confidence_faces
+  AND p.low_confidence_reviewed_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM photo_approvals pa WHERE pa.photo_id = p.id)
+  AND NOT EXISTS (
+    SELECT 1 FROM photo_faces pf
+    JOIN face_matches fm ON fm.photo_face_id = pf.id
+    WHERE pf.photo_id = p.id
+  )
+RETURNING p.id
 """
 
 
@@ -252,7 +412,7 @@ UPDATE_PHOTO_STATUS = """-- name: update_photo_status \\:one
 UPDATE photos
 SET status = :p2
 WHERE id = :p1
-RETURNING id, event_id, uploaded_by, storage_key, taken_at, day_number, visibility, status, created_at, drive_file_id, drive_synced_at, source, storage_cleaned_at
+RETURNING id, event_id, uploaded_by, storage_key, taken_at, day_number, visibility, status, created_at, drive_file_id, drive_synced_at, source, storage_cleaned_at, low_confidence_faces, low_confidence_reviewed_at
 """
 
 
@@ -260,20 +420,7 @@ UPDATE_PHOTO_VISIBILITY = """-- name: update_photo_visibility \\:one
 UPDATE photos
 SET visibility = :p2
 WHERE id = :p1
-RETURNING id, event_id, uploaded_by, storage_key, taken_at, day_number, visibility, status, created_at, drive_file_id, drive_synced_at, source, storage_cleaned_at
-"""
-
-
-IS_EVENT_PHOTO_FOR_MEMBER = """-- name: is_event_photo_for_member \\:one
-SELECT EXISTS (
-    SELECT 1
-    FROM photos p
-    JOIN event_participants ep
-      ON ep.event_id = p.event_id AND ep.user_id = :p1
-    WHERE p.id = :p2
-      AND p.status = 'approved'
-      AND NOT EXISTS (SELECT 1 FROM photo_faces pf WHERE pf.photo_id = p.id)
-)
+RETURNING id, event_id, uploaded_by, storage_key, taken_at, day_number, visibility, status, created_at, drive_file_id, drive_synced_at, source, storage_cleaned_at, low_confidence_faces, low_confidence_reviewed_at
 """
 
 
@@ -281,8 +428,23 @@ class AsyncQuerier:
     def __init__(self, conn: sqlalchemy.ext.asyncio.AsyncConnection):
         self._conn = conn
 
+    async def clear_photo_low_confidence(self, *, id: uuid.UUID) -> None:
+        await self._conn.execute(sqlalchemy.text(CLEAR_PHOTO_LOW_CONFIDENCE), {"p1": id})
+
+    async def count_event_photos_for_staff(self, *, event_id: uuid.UUID) -> Optional[int]:
+        row = (await self._conn.execute(sqlalchemy.text(COUNT_EVENT_PHOTOS_FOR_STAFF), {"p1": event_id})).first()
+        if row is None:
+            return None
+        return row[0]
+
     async def count_event_photos_for_user(self, *, user_id: uuid.UUID, event_id: uuid.UUID) -> Optional[int]:
         row = (await self._conn.execute(sqlalchemy.text(COUNT_EVENT_PHOTOS_FOR_USER), {"p1": user_id, "p2": event_id})).first()
+        if row is None:
+            return None
+        return row[0]
+
+    async def count_event_photos_needing_review(self, *, event_id: uuid.UUID) -> Optional[int]:
+        row = (await self._conn.execute(sqlalchemy.text(COUNT_EVENT_PHOTOS_NEEDING_REVIEW), {"p1": event_id})).first()
         if row is None:
             return None
         return row[0]
@@ -312,33 +474,9 @@ class AsyncQuerier:
             drive_synced_at=row[10],
             source=row[11],
             storage_cleaned_at=row[12],
+            low_confidence_faces=row[13],
+            low_confidence_reviewed_at=row[14],
         )
-
-    async def list_event_photos_for_staff(self, *, event_id: uuid.UUID, limit: int, offset: int) -> AsyncIterator[ListEventPhotosForStaffRow]:
-        result = await self._conn.stream(sqlalchemy.text(LIST_EVENT_PHOTOS_FOR_STAFF), {"p1": event_id, "p2": limit, "p3": offset})
-        async for row in result:
-            yield ListEventPhotosForStaffRow(
-                id=row[0],
-                event_id=row[1],
-                uploaded_by=row[2],
-                storage_key=row[3],
-                taken_at=row[4],
-                day_number=row[5],
-                visibility=row[6],
-                status=row[7],
-                created_at=row[8],
-                drive_file_id=row[9],
-                drive_synced_at=row[10],
-                source=row[11],
-                storage_cleaned_at=row[12],
-                face_count=row[13],
-            )
-
-    async def count_event_photos_for_staff(self, *, event_id: uuid.UUID) -> Optional[int]:
-        row = (await self._conn.execute(sqlalchemy.text(COUNT_EVENT_PHOTOS_FOR_STAFF), {"p1": event_id})).first()
-        if row is None:
-            return None
-        return row[0]
 
     async def get_drive_file_id_for_photo(self, *, final_storage_key: Optional[str]) -> Optional[Optional[str]]:
         row = (await self._conn.execute(sqlalchemy.text(GET_DRIVE_FILE_ID_FOR_PHOTO), {"p1": final_storage_key})).first()
@@ -364,7 +502,38 @@ class AsyncQuerier:
             drive_synced_at=row[10],
             source=row[11],
             storage_cleaned_at=row[12],
+            low_confidence_faces=row[13],
+            low_confidence_reviewed_at=row[14],
         )
+
+    async def is_event_photo_for_member(self, *, user_id: uuid.UUID, photo_id: uuid.UUID) -> Optional[bool]:
+        row = (await self._conn.execute(sqlalchemy.text(IS_EVENT_PHOTO_FOR_MEMBER), {"p1": user_id, "p2": photo_id})).first()
+        if row is None:
+            return None
+        return row[0]
+
+    async def list_event_photos_for_staff(self, *, event_id: uuid.UUID, limit: int, offset: int) -> AsyncIterator[ListEventPhotosForStaffRow]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_EVENT_PHOTOS_FOR_STAFF), {"p1": event_id, "p2": limit, "p3": offset})
+        async for row in result:
+            yield ListEventPhotosForStaffRow(
+                id=row[0],
+                event_id=row[1],
+                uploaded_by=row[2],
+                storage_key=row[3],
+                taken_at=row[4],
+                day_number=row[5],
+                visibility=row[6],
+                status=row[7],
+                created_at=row[8],
+                drive_file_id=row[9],
+                drive_synced_at=row[10],
+                source=row[11],
+                storage_cleaned_at=row[12],
+                low_confidence_faces=row[13],
+                low_confidence_reviewed_at=row[14],
+                face_count=row[15],
+                checks=row[16],
+            )
 
     async def list_event_photos_for_user(self, arg: ListEventPhotosForUserParams) -> AsyncIterator[ListEventPhotosForUserRow]:
         result = await self._conn.stream(sqlalchemy.text(LIST_EVENT_PHOTOS_FOR_USER), {
@@ -389,7 +558,32 @@ class AsyncQuerier:
                 drive_synced_at=row[10],
                 source=row[11],
                 storage_cleaned_at=row[12],
-                face_count=row[13],
+                low_confidence_faces=row[13],
+                low_confidence_reviewed_at=row[14],
+                face_count=row[15],
+            )
+
+    async def list_event_photos_needing_review(self, *, event_id: uuid.UUID, limit: int, offset: int) -> AsyncIterator[ListEventPhotosNeedingReviewRow]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_EVENT_PHOTOS_NEEDING_REVIEW), {"p1": event_id, "p2": limit, "p3": offset})
+        async for row in result:
+            yield ListEventPhotosNeedingReviewRow(
+                id=row[0],
+                event_id=row[1],
+                uploaded_by=row[2],
+                storage_key=row[3],
+                taken_at=row[4],
+                day_number=row[5],
+                visibility=row[6],
+                status=row[7],
+                created_at=row[8],
+                drive_file_id=row[9],
+                drive_synced_at=row[10],
+                source=row[11],
+                storage_cleaned_at=row[12],
+                low_confidence_faces=row[13],
+                low_confidence_reviewed_at=row[14],
+                face_count=row[15],
+                checks=row[16],
             )
 
     async def list_photos_due_for_storage_cleanup(self, *, dollar_1: Optional[str]) -> AsyncIterator[models.Photo]:
@@ -409,6 +603,8 @@ class AsyncQuerier:
                 drive_synced_at=row[10],
                 source=row[11],
                 storage_cleaned_at=row[12],
+                low_confidence_faces=row[13],
+                low_confidence_reviewed_at=row[14],
             )
 
     async def list_user_photos(self, arg: ListUserPhotosParams) -> AsyncIterator[ListUserPhotosRow]:
@@ -434,7 +630,9 @@ class AsyncQuerier:
                 drive_synced_at=row[10],
                 source=row[11],
                 storage_cleaned_at=row[12],
-                face_count=row[13],
+                low_confidence_faces=row[13],
+                low_confidence_reviewed_at=row[14],
+                face_count=row[15],
             )
 
     async def mark_photo_drive_synced(self, *, id: uuid.UUID, drive_file_id: Optional[str]) -> Optional[models.Photo]:
@@ -455,7 +653,12 @@ class AsyncQuerier:
             drive_synced_at=row[10],
             source=row[11],
             storage_cleaned_at=row[12],
+            low_confidence_faces=row[13],
+            low_confidence_reviewed_at=row[14],
         )
+
+    async def mark_photo_low_confidence_private(self, *, id: uuid.UUID) -> None:
+        await self._conn.execute(sqlalchemy.text(MARK_PHOTO_LOW_CONFIDENCE_PRIVATE), {"p1": id})
 
     async def mark_photo_storage_cleaned(self, *, id: uuid.UUID) -> Optional[models.Photo]:
         row = (await self._conn.execute(sqlalchemy.text(MARK_PHOTO_STORAGE_CLEANED), {"p1": id})).first()
@@ -475,7 +678,15 @@ class AsyncQuerier:
             drive_synced_at=row[10],
             source=row[11],
             storage_cleaned_at=row[12],
+            low_confidence_faces=row[13],
+            low_confidence_reviewed_at=row[14],
         )
+
+    async def resolve_low_confidence_photo_review(self, *, visibility: str, photo_id: uuid.UUID, event_id: uuid.UUID) -> Optional[uuid.UUID]:
+        row = (await self._conn.execute(sqlalchemy.text(RESOLVE_LOW_CONFIDENCE_PHOTO_REVIEW), {"p1": visibility, "p2": photo_id, "p3": event_id})).first()
+        if row is None:
+            return None
+        return row[0]
 
     async def update_photo_status(self, *, id: uuid.UUID, status: Any) -> Optional[models.Photo]:
         row = (await self._conn.execute(sqlalchemy.text(UPDATE_PHOTO_STATUS), {"p1": id, "p2": status})).first()
@@ -495,6 +706,8 @@ class AsyncQuerier:
             drive_synced_at=row[10],
             source=row[11],
             storage_cleaned_at=row[12],
+            low_confidence_faces=row[13],
+            low_confidence_reviewed_at=row[14],
         )
 
     async def update_photo_visibility(self, *, id: uuid.UUID, visibility: str) -> Optional[models.Photo]:
@@ -515,10 +728,6 @@ class AsyncQuerier:
             drive_synced_at=row[10],
             source=row[11],
             storage_cleaned_at=row[12],
+            low_confidence_faces=row[13],
+            low_confidence_reviewed_at=row[14],
         )
-
-    async def is_event_photo_for_member(self, *, user_id: uuid.UUID, photo_id: uuid.UUID) -> Optional[bool]:
-        row = (await self._conn.execute(sqlalchemy.text(IS_EVENT_PHOTO_FOR_MEMBER), {"p1": user_id, "p2": photo_id})).first()
-        if row is None:
-            return None
-        return row[0]

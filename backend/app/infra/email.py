@@ -44,7 +44,7 @@ class EmailSender:
         return str(message_id) if message_id else None
 
     @staticmethod
-    async def send_otp_email(to_email: str, otp: str) -> bool:
+    async def send_otp_email(to_email: str, otp: str, purpose: str = "register") -> bool:
         if not settings.EMAIL_HTTP_API_KEY:
             if settings.environment == "dev":
                 logger.warning(
@@ -68,10 +68,11 @@ class EmailSender:
 
         html_content = f"""
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2>Bienvenue sur multAI !</h2>
-            <p>Voici votre code de vérification :</p>
+            <h2>{"Réinitialisation de votre mot de passe multAI" if purpose == "password_reset" else "Bienvenue sur multAI !"}</h2>
+            <p>{"Voici votre code pour choisir un nouveau mot de passe :" if purpose == "password_reset" else "Voici votre code de vérification :"}</p>
             <h1 style="background: #f4f4f4; padding: 10px; letter-spacing: 5px; text-align: center;">{otp}</h1>
             <p>Ce code est valide pendant 10 minutes.</p>
+            {"<p>Si vous n'avez rien demandé, ignorez cet e-mail : votre mot de passe ne change pas.</p>" if purpose == "password_reset" else ""}
         </div>
         """
 
@@ -79,7 +80,11 @@ class EmailSender:
             {
                 "from": settings.EMAIL_FROM,
                 "to": [to_email],
-                "subject": "Votre code de vérification multAI",
+                "subject": (
+                    "Réinitialiser votre mot de passe multAI"
+                    if purpose == "password_reset"
+                    else "Votre code de vérification multAI"
+                ),
                 "html": html_content,
             }
         )

@@ -18,7 +18,7 @@ export function notificationsQuery() {
       apiJson<{ items: MemberNotification[] }>('/user/notifications').then((r) => r.items),
     queryKey: notificationKeys.all,
     // No push in the PWA yet: poll while the app is open, and on focus.
-    refetchInterval: 60_000,
+    refetchInterval: 120_000,
   })
 }
 

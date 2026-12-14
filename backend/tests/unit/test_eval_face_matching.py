@@ -182,8 +182,24 @@ def test_photo_stats_use_the_configured_production_size() -> None:
 # -- dataset + extraction with a fake model ---------------------------------
 
 
+def _detector(*close_ups: list[float]) -> SimpleNamespace:
+    """The detector the second look uses; finds these boxes in the small look,
+    where the photo sits in the corner of an otherwise black square."""
+
+    def detect(
+        image: np.ndarray, input_size: tuple[int, int], metric: str
+    ) -> tuple[np.ndarray, np.ndarray]:
+        found = [] if image[-1, -1].any() else list(close_ups)
+        return np.array(found).reshape(-1, 5), np.zeros((len(found), 5, 2))
+
+    return SimpleNamespace(det_thresh=0.5, detect=detect)
+
+
 class _FakeAnalysis:
     """Stands in for insightface: one face whose embedding depends on colour."""
+
+    det_model = _detector()
+    models: dict[str, object] = {}
 
     def prepare(self, **_: object) -> None:
         pass
@@ -271,6 +287,43 @@ def test_extractor_runs_production_service_and_caches(tmp_path: Path) -> None:
     )
     asyncio.run(again.extract_all(ds.images))
     assert again.model_calls == 0
+
+
+class _CloseUpAnalysis(_FakeAnalysis):
+    """Every face fills the frame: only the second look finds it."""
+
+    det_model = _detector([1.0, 1.0, 30.0, 30.0, 0.9])
+    models = {
+        "recognition": SimpleNamespace(
+            get=lambda image, face: setattr(face, "embedding", np.ones(16, np.float32))
+        )
+    }
+
+    def get(self, img: np.ndarray) -> list[SimpleNamespace]:
+        return []
+
+
+class _CloseUpFaceEmbedding(FaceEmbedding):
+    def load_model(self) -> None:
+        self.model = _CloseUpAnalysis()
+
+
+def test_a_second_look_face_counts_for_photos_but_not_enrollment(
+    tmp_path: Path,
+) -> None:
+    _make_dataset(tmp_path / "data", n_ids=1, per_id=1)
+    ds = load_dataset(tmp_path / "data")
+    ex = Extractor(
+        tmp_path / "cache",
+        providers=["CPUExecutionProvider"],
+        face_embedding_factory=_CloseUpFaceEmbedding,
+    )
+
+    found = asyncio.run(ex.extract_all(ds.images))["person_0/0.png"]
+
+    assert found.n_faces == 1 and found.second_look
+    # Enrollment takes no second look, so production refuses this selfie.
+    assert enroll("current", [found]) is None
 
 
 def test_roles_replace_the_random_split(tmp_path: Path) -> None:

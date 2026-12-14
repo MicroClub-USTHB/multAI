@@ -143,6 +143,31 @@ async def retake_face(
     return await _enroll(files, container, user, retake=True)
 
 
+class PhotoCheckResponse(BaseModel):
+    ok: bool
+    reason: str | None = None
+
+
+@router.post("/enroll/check", response_model=PhotoCheckResponse)
+async def check_enroll_photo(
+    file: UploadFile,
+    container: Container = Depends(get_container),
+    user: MobileUserSchema = Depends(get_current_mobile_user),
+) -> PhotoCheckResponse:
+    """Issue #148: checks one face photo before enrolment (Front / Left / Right
+    in the PWA). Nothing is stored. `reason` is one of no_face, multiple_faces,
+    face_too_small, too_dark, blurry."""
+    await container.auth_service.check_rate_limit(
+        redis=container.redis,
+        key=f"rate:enroll-check:{user.user_id}",
+        max_requests=30,
+        window_seconds=60,
+    )
+    payload = await _build_face_image_payload(file)
+    result = await container.face_embedding_service.check_enrollment_photo(payload)
+    return PhotoCheckResponse(ok=result.ok, reason=result.reason)
+
+
 async def _enroll(
     files: List[UploadFile],
     container: Container,

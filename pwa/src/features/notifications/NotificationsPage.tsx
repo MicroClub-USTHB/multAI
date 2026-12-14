@@ -56,8 +56,7 @@ export function NotificationsPage() {
   })
 
   const approve = useMutation({
-    mutationFn: ({ photoId }: { n: MemberNotification; photoId: string }) =>
-      decide(photoId, 'approved'),
+    mutationFn: ({ photoId }: { n: MemberNotification; photoId: string }) => decide(photoId),
     onSuccess: async (_status, { n }) => {
       if (!n.read_at) markRead.mutate([n.id])
       await Promise.all([

@@ -5,25 +5,58 @@ import {
   Navigate,
   Outlet,
 } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react'
 
 import { AppShell } from './components/AppShell'
 import { FullScreenSpinner } from './components/ui'
 import { UpdatePrompt } from './components/UpdatePrompt'
-import { AccountPage } from './features/account/AccountPage'
-import { ApprovalsPage } from './features/approvals/ApprovalsPage'
-import { LoginPage } from './features/auth/LoginPage'
-import { RegisterPage } from './features/auth/RegisterPage'
 import { useSession } from './features/auth/session'
-import { EnrollPage } from './features/enroll/EnrollPage'
-import { EventPage } from './features/events/EventPage'
-import { EventsPage } from './features/events/EventsPage'
-import { HomePage } from './features/events/HomePage'
-import { NotificationsPage } from './features/notifications/NotificationsPage'
-import { OnboardingPage } from './features/onboarding/OnboardingPage'
-import { GalleryPage } from './features/photos/GalleryPage'
 import { OfflineScreen, SplashScreen } from './features/splash/SplashScreen'
 import { hasSeenOnboarding } from './lib/prefs'
+
+// Pages load on demand: the first screen only ships its own code.
+const AccountPage = lazy(() =>
+  import('./features/account/AccountPage').then((m) => ({ default: m.AccountPage })),
+)
+const ApprovalsPage = lazy(() =>
+  import('./features/approvals/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })),
+)
+const LoginPage = lazy(() =>
+  import('./features/auth/LoginPage').then((m) => ({ default: m.LoginPage })),
+)
+const RegisterPage = lazy(() =>
+  import('./features/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })),
+)
+const EnrollPage = lazy(() =>
+  import('./features/enroll/EnrollPage').then((m) => ({ default: m.EnrollPage })),
+)
+const EventPage = lazy(() =>
+  import('./features/events/EventPage').then((m) => ({ default: m.EventPage })),
+)
+const EventsPage = lazy(() =>
+  import('./features/events/EventsPage').then((m) => ({ default: m.EventsPage })),
+)
+const HomePage = lazy(() =>
+  import('./features/events/HomePage').then((m) => ({ default: m.HomePage })),
+)
+const NotificationsPage = lazy(() =>
+  import('./features/notifications/NotificationsPage').then((m) => ({
+    default: m.NotificationsPage,
+  })),
+)
+const OnboardingPage = lazy(() =>
+  import('./features/onboarding/OnboardingPage').then((m) => ({ default: m.OnboardingPage })),
+)
+const GalleryPage = lazy(() =>
+  import('./features/photos/GalleryPage').then((m) => ({ default: m.GalleryPage })),
+)
+
+/** A lazily loaded page, with the app spinner while its chunk arrives. */
+const page = (Component: ComponentType) => () => (
+  <Suspense fallback={<FullScreenSpinner />}>
+    <Component />
+  </Suspense>
+)
 
 /** The splash stays at least this long (one hop of the mascot), and until the session is known. */
 const SPLASH_MIN_MS = 1500
@@ -78,7 +111,7 @@ const rootRoute = createRootRoute({
 })
 
 const onboardingRoute = createRoute({
-  component: OnboardingPage,
+  component: page(OnboardingPage),
   getParentRoute: () => rootRoute,
   path: '/onboarding',
 })
@@ -89,7 +122,7 @@ const publicRoute = createRoute({
   id: 'public',
 })
 const loginRoute = createRoute({
-  component: LoginPage,
+  component: page(LoginPage),
   getParentRoute: () => publicRoute,
   path: '/login',
   // Set by the backend when sign-in with MCID did not go through.
@@ -97,7 +130,7 @@ const loginRoute = createRoute({
     typeof search.mcid_error === 'string' ? { mcid_error: search.mcid_error } : {},
 })
 const registerRoute = createRoute({
-  component: RegisterPage,
+  component: page(RegisterPage),
   getParentRoute: () => publicRoute,
   path: '/register',
 })
@@ -108,7 +141,7 @@ const enrollGateRoute = createRoute({
   id: 'enroll-gate',
 })
 const enrollRoute = createRoute({
-  component: EnrollPage,
+  component: page(EnrollPage),
   getParentRoute: () => enrollGateRoute,
   path: '/enroll',
 })
@@ -120,7 +153,11 @@ const appRoute = createRoute({
 })
 // Full screen, without the tab bar, like the first enrolment.
 const retakeFaceRoute = createRoute({
-  component: () => <EnrollPage retake />,
+  component: () => (
+    <Suspense fallback={<FullScreenSpinner />}>
+      <EnrollPage retake />
+    </Suspense>
+  ),
   getParentRoute: () => appRoute,
   path: '/retake-face',
 })
@@ -131,38 +168,38 @@ const shellRoute = createRoute({
   id: 'shell',
 })
 const homeRoute = createRoute({
-  component: HomePage,
+  component: page(HomePage),
   getParentRoute: () => shellRoute,
   path: '/',
 })
 const galleryRoute = createRoute({
-  component: GalleryPage,
+  component: page(GalleryPage),
   getParentRoute: () => shellRoute,
   path: '/gallery',
 })
 const eventsRoute = createRoute({
-  component: EventsPage,
+  component: page(EventsPage),
   getParentRoute: () => shellRoute,
   path: '/events',
 })
 const eventRoute = createRoute({
-  component: EventPage,
+  component: page(EventPage),
   getParentRoute: () => shellRoute,
   path: '/events/$eventId',
 })
 const accountRoute = createRoute({
-  component: AccountPage,
+  component: page(AccountPage),
   getParentRoute: () => shellRoute,
   path: '/account',
 })
 
 const notificationsRoute = createRoute({
-  component: NotificationsPage,
+  component: page(NotificationsPage),
   getParentRoute: () => shellRoute,
   path: '/notifications',
 })
 const approvalsRoute = createRoute({
-  component: ApprovalsPage,
+  component: page(ApprovalsPage),
   getParentRoute: () => shellRoute,
   path: '/approvals',
   validateSearch: (search: Record<string, unknown>): { photoId?: string } =>

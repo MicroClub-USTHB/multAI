@@ -26,15 +26,6 @@ RETURNING id, email, role, created_at, updated_at, password
 """
 
 
-UPSERT_STAFF_USER_FROM_SSO = """-- name: upsert_staff_user_from_sso \\:one
-INSERT INTO staff_users (email, password, role)
-VALUES (:p1, '!mcdi-sso-only', :p2)
-ON CONFLICT (email) DO UPDATE
-SET role = EXCLUDED.role, updated_at = NOW()
-RETURNING id, email, role, created_at, updated_at, password
-"""
-
-
 DELETE_STAFF_USER = """-- name: delete_staff_user \\:one
 DELETE FROM staff_users
 WHERE id = :p1
@@ -53,6 +44,11 @@ GET_STAFF_USER_BY_ID = """-- name: get_staff_user_by_id \\:one
 SELECT id, email, role, created_at, updated_at, password
 FROM staff_users
 WHERE id = :p1
+"""
+
+
+LIST_REVIEWER_IDS = """-- name: list_reviewer_ids \\:many
+SELECT id FROM staff_users WHERE role IN ('multi_team_lead', 'admin')
 """
 
 
@@ -89,6 +85,15 @@ RETURNING id, email, role, created_at, updated_at, password
 """
 
 
+UPSERT_STAFF_USER_FROM_SSO = """-- name: upsert_staff_user_from_sso \\:one
+INSERT INTO staff_users (email, password, role)
+VALUES (:p1, '!mcdi-sso-only', :p2)
+ON CONFLICT (email) DO UPDATE
+SET role = EXCLUDED.role, updated_at = NOW()
+RETURNING id, email, role, created_at, updated_at, password
+"""
+
+
 class AsyncQuerier:
     def __init__(self, conn: sqlalchemy.ext.asyncio.AsyncConnection):
         self._conn = conn
@@ -108,19 +113,6 @@ class AsyncQuerier:
 
     async def create_multi(self, *, email: Optional[str], password: str, role: Any) -> Optional[models.StaffUser]:
         row = (await self._conn.execute(sqlalchemy.text(CREATE_MULTI), {"p1": email, "p2": password, "p3": role})).first()
-        if row is None:
-            return None
-        return models.StaffUser(
-            id=row[0],
-            email=row[1],
-            role=row[2],
-            created_at=row[3],
-            updated_at=row[4],
-            password=row[5],
-        )
-
-    async def upsert_staff_user_from_sso(self, *, email: Optional[str], role: Any) -> Optional[models.StaffUser]:
-        row = (await self._conn.execute(sqlalchemy.text(UPSERT_STAFF_USER_FROM_SSO), {"p1": email, "p2": role})).first()
         if row is None:
             return None
         return models.StaffUser(
@@ -171,6 +163,11 @@ class AsyncQuerier:
             password=row[5],
         )
 
+    async def list_reviewer_ids(self) -> AsyncIterator[uuid.UUID]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_REVIEWER_IDS))
+        async for row in result:
+            yield row[0]
+
     async def list_staff_users(self, arg: ListStaffUsersParams) -> AsyncIterator[models.StaffUser]:
         result = await self._conn.stream(sqlalchemy.text(LIST_STAFF_USERS), {
             "p1": arg.column_1,
@@ -192,6 +189,19 @@ class AsyncQuerier:
 
     async def update_staff_user(self, *, id: uuid.UUID, email: Optional[str], role: Any) -> Optional[models.StaffUser]:
         row = (await self._conn.execute(sqlalchemy.text(UPDATE_STAFF_USER), {"p1": id, "p2": email, "p3": role})).first()
+        if row is None:
+            return None
+        return models.StaffUser(
+            id=row[0],
+            email=row[1],
+            role=row[2],
+            created_at=row[3],
+            updated_at=row[4],
+            password=row[5],
+        )
+
+    async def upsert_staff_user_from_sso(self, *, email: Optional[str], role: Any) -> Optional[models.StaffUser]:
+        row = (await self._conn.execute(sqlalchemy.text(UPSERT_STAFF_USER_FROM_SSO), {"p1": email, "p2": role})).first()
         if row is None:
             return None
         return models.StaffUser(

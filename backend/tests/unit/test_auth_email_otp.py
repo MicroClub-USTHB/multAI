@@ -142,7 +142,7 @@ async def test_verify_mobile_register_success(
     assert res.is_new_user is True
     assert res.user_id == mock_user.id
     mock_user_querier.create_user.assert_called_once_with(
-        email="test@example.com", hashed_password="hashed_pass"
+        email="test@example.com", hashed_password="hashed_pass", discord_id=None
     )
     assert mock_redis.delete.call_count == 2
 

@@ -93,7 +93,8 @@ async def _wait_for_job(photo_id: uuid.UUID, timeout_s: int = 60) -> str:
                 await conn.execute(
                     text(
                         "SELECT status FROM processing_jobs "
-                        "WHERE photo_id = :pid AND job_type = 'face_detection'"
+                        "WHERE photo_id = :pid "
+                        "AND job_type IN ('face_detection', 'face_recheck')"
                     ),
                     {"pid": photo_id},
                 )

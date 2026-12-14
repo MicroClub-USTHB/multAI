@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -11,13 +11,12 @@ from app.deps.token_auth import MobileUserSchema, require_onboarded_mobile_user
 from app.deps.rate_limit import RateLimiter
 from app.router.photo_image import photo_image_response
 from app.service.photo_variants import PhotoSize
-from db.generated.photos import ListEventPhotosForUserRow, ListUserPhotosRow
 
 router = APIRouter(prefix="/photos")
 
 
 async def _photo_items(
-    photos: Sequence[ListUserPhotosRow | ListEventPhotosForUserRow],
+    photos: Sequence[Any],
     *,
     user_id: UUID,
     container: Container,
@@ -26,6 +25,9 @@ async def _photo_items(
     its faces are and which one is theirs."""
     faces = await container.face_box_service.for_member(
         user_id=user_id, photo_ids=[p.id for p in photos]
+    )
+    favorites = await container.user_collections_service.favorite_ids(
+        user_id, [p.id for p in photos]
     )
     return [
         {
@@ -38,6 +40,7 @@ async def _photo_items(
             "created_at": p.created_at.isoformat(),
             "face_count": p.face_count,
             "faces": [box.model_dump() for box in faces.get(p.id, [])],
+            "is_favorite": p.id in favorites,
         }
         for p in photos
     ]

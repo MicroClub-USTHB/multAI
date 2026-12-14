@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import asyncio
 import uuid
 from collections.abc import AsyncIterable
 from typing import Optional, Any
@@ -18,6 +19,7 @@ from app.core.securite import (
     decrypt_refresh_cache_payload,
 )
 from app.core.config import settings
+from app.core.vector import vector_literal
 from app.infra.redis import RedisClient
 from app.infra.nats import NatsClient
 from app.infra.minio import Bucket, IMAGES_BUCKET_NAME
@@ -295,7 +297,7 @@ class AuthService:
         if not settings.OTP_ACTIVATED:
             logger.info("OTP deactivated, creating user directly")
             user = await self.user_querier.create_user(
-                email=req.email, hashed_password=hashed
+                email=req.email, hashed_password=hashed, discord_id=None
             )
             if not user:
                 raise AppException.internal_error("Failed to create user")
@@ -404,7 +406,7 @@ class AuthService:
 
         try:
             user = await self.user_querier.create_user(
-                email=req.email, hashed_password=data["hashed_password"]
+                email=req.email, hashed_password=data["hashed_password"], discord_id=None
             )
             if not user:
                 raise AppException.internal_error("Failed to create user")
@@ -646,7 +648,7 @@ class AuthService:
         averaging = await self.face_embedding_service.compute_average_embedding_stream(
             image_payloads
         )
-        vector_literal = "[" + ", ".join(str(x) for x in averaging) + "]"
+        embedding_literal = vector_literal(averaging)
 
         locked_existing = await self.user_querier.get_user_by_id_for_update(id=user_id)
         if not locked_existing:
@@ -658,7 +660,7 @@ class AuthService:
             )
 
         user = await self.user_querier.set_user_embedding(
-            dollar_1=vector_literal,
+            dollar_1=embedding_literal,
             id=user_id,
         )
         if not user:
@@ -780,15 +782,49 @@ class AuthService:
         self, *, avatar_key: str, data: bytes, content_type: str, filename: str
     ) -> None:
         try:
+            stored, stored_type, stored_name = await asyncio.to_thread(
+                self._shrink_avatar, data, content_type, filename
+            )
             bucket = Bucket(IMAGES_BUCKET_NAME, "avatars")
             await bucket.put_bytes(
-                data=data,
+                data=stored,
                 object_name=avatar_key,
-                content_type=content_type,
-                filename=filename,
+                content_type=stored_type,
+                filename=stored_name,
             )
         except Exception as exc:
             raise AppException.storage_error("Failed to upload avatar image") from exc
+
+    @staticmethod
+    def _shrink_avatar(
+        data: bytes, content_type: str, filename: str
+    ) -> tuple[bytes, str, str]:
+        """Downscale to at most 512 px; the avatar is displayed tiny.
+
+        Keeps the original bytes when PIL cannot read the format, so every
+        accepted upload type still works.
+        """
+        import io
+
+        from PIL import Image, ImageOps
+
+        try:
+            with Image.open(io.BytesIO(data)) as opened:
+                img = ImageOps.exif_transpose(opened)
+                if img.mode in ("RGBA", "LA", "P"):
+                    rgba = img.convert("RGBA")
+                    background = Image.new("RGB", rgba.size, (255, 255, 255))
+                    background.paste(rgba, mask=rgba.split()[-1])
+                    img = background
+                else:
+                    img = img.convert("RGB")
+                img.thumbnail((512, 512))
+                out = io.BytesIO()
+                img.save(out, format="JPEG", quality=85)
+            stem = filename.rsplit(".", 1)[0]
+            return out.getvalue(), "image/jpeg", f"{stem}.jpg"
+        except Exception:
+            return data, content_type, filename
 
     async def get_avatar_bytes(self, *, user_id: uuid.UUID) -> tuple[bytes, str, str]:
         user = await self.get_user(user_id=user_id)
