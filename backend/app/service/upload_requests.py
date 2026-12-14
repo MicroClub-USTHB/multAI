@@ -10,7 +10,7 @@ import uuid
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
-from app.core.constant import STORED_PHOTO_TYPES, AuditEventType
+from app.core.constant import AuditEventType
 from app.core.exceptions import AppException
 from app.core.logger import logger
 from app.infra.google_drive import (
@@ -534,12 +534,15 @@ class UploadRequestsService:
 
         async def promote(staged_photo: UploadRequestPhoto) -> str:
             async with semaphore:
-                return await self.staged_upload_storage.promote_to_final(
+                final_key = await self.staged_upload_storage.promote_to_final(
                     event_id=event_id,
                     photo_id=staged_photo.id,
                     file_name=staged_photo.file_name,
                     staging_storage_key=staged_photo.staging_storage_key,
                 )
+                if getattr(staged_photo, "source", "drive") == "direct":
+                    await self._ensure_promoted_photo(final_key, staged_photo)
+                return final_key
 
         results = await asyncio.gather(
             *(promote(p) for p in staged_photos), return_exceptions=True
@@ -550,6 +553,23 @@ class UploadRequestsService:
             if isinstance(result, BaseException):
                 raise result
         return keys
+
+    async def _ensure_promoted_photo(
+        self, final_key: str, staged_photo: UploadRequestPhoto
+    ) -> None:
+        """Refuse a direct upload that stopped being a photo after its confirm.
+
+        Its upload URL still works for a while after the confirm, so the staged
+        object can have been overwritten since. Only the server can write the
+        final key, so the copy is what gets checked: it cannot change any more.
+        """
+        if await self.staged_upload_storage.photo_type(final_key) is not None:
+            return
+        await self._delete_staged_keys_best_effort([final_key])
+        raise AppException.bad_request(
+            f"{staged_photo.file_name} was changed after it was uploaded and is "
+            "not a photo any more. Reject this upload."
+        )
 
     async def _reject_request_without_side_effects(
         self,
@@ -984,9 +1004,12 @@ class UploadRequestsService:
                 "Upload did not complete — file not found in storage. Retry the upload."
             )
 
-        # The presigned PUT doesn't sign the type: the uploader chose it.
-        content_type = (stat.content_type or "").split(";", 1)[0].strip().lower()
-        if content_type not in STORED_PHOTO_TYPES:
+        # The presigned PUT doesn't sign the type: the uploader chose it. So the
+        # file's first bytes are checked as well.
+        photo_type = await self.staged_upload_storage.photo_type(
+            photo.staging_storage_key
+        )
+        if photo_type is None:
             await self.upload_request_photo_querier.fail_upload_request_photo_transfer(
                 id=photo_id
             )
@@ -997,7 +1020,7 @@ class UploadRequestsService:
         confirmed = await self.upload_request_photo_querier.confirm_upload_request_photo_transfer(
             id=photo_id,
             size_bytes=stat.size,
-            mime_type=content_type,
+            mime_type=photo_type,
         )
         if confirmed is None:
             raise AppException.internal_error("Failed to confirm upload")
@@ -1068,15 +1091,21 @@ class UploadRequestsService:
             return
 
         try:
-            if late_batch:
-                self._ensure_group_access(
-                    current_staff_user=approved_by, upload_group=group
-                )
-                await self.approve_request(
-                    request_id=upload_request_id, approved_by=approved_by
-                )
-            else:
-                await self.approve_group(group_id=group_id, approved_by=approved_by)
+            # In a savepoint: a failure is only logged here, and the confirm this
+            # runs in still commits. Without it, a group that fails half way (a
+            # file refused at promotion) would keep its first batches approved.
+            async with self.upload_request_querier._conn.begin_nested():
+                if late_batch:
+                    self._ensure_group_access(
+                        current_staff_user=approved_by, upload_group=group
+                    )
+                    await self.approve_request(
+                        request_id=upload_request_id, approved_by=approved_by
+                    )
+                else:
+                    await self.approve_group(
+                        group_id=group_id, approved_by=approved_by
+                    )
             logger.info("auto_approve: group %s approved automatically", group_id)
         except Exception:
             logger.exception("auto_approve: failed to auto-approve group %s", group_id)
