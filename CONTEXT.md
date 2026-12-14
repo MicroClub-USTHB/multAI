@@ -143,7 +143,7 @@ Key conventions:
 | `GET/POST /admin/users/`, `GET/PUT/DELETE /admin/users/{id}` | End-user CRUD |
 | `POST /admin/users/{id}/block｜unblock` | Blocking |
 | `GET/POST /admin/staff-users/`, `PATCH/DELETE /admin/staff-users/{id}` | Staff account CRUD |
-| `GET /admin/audits` | Admin audit log |
+| `GET /admin/audits` | Admin audit log. Admin only |
 | `GET /admin/stats/dashboard｜processing-load｜storage｜alerts` | Admin only |
 
 #### Staff — prefix `/staff` (cookie auth)
