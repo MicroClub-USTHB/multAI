@@ -4,7 +4,7 @@
 # source: photo_reviews.sql
 import dataclasses
 import datetime
-from typing import AsyncIterator, Optional
+from typing import Any, AsyncIterator, Optional
 import uuid
 
 import sqlalchemy
@@ -28,6 +28,14 @@ RETURNING id, photo_id, requested_by, status, reviewed_by, reviewed_at, created_
 """
 
 
+DELETE_REMOVAL_REQUEST = """-- name: delete_removal_request \\:exec
+DELETE FROM photo_removal_requests q
+USING photo_reviews r
+WHERE r.id = q.review_id AND r.photo_id = :p1
+  AND r.status = 'pending' AND q.user_id = :p2
+"""
+
+
 GET_PHOTO_REVIEW = """-- name: get_photo_review \\:one
 SELECT id, photo_id, requested_by, status, reviewed_by, reviewed_at, created_at FROM photo_reviews WHERE id = :p1
 """
@@ -37,9 +45,17 @@ LIST_PHOTO_REVIEWS = """-- name: list_photo_reviews \\:many
 SELECT r.id, r.photo_id, r.requested_by, r.status, r.reviewed_by, r.reviewed_at, r.created_at,
   p.event_id,
   e.name AS event_name,
-  u.display_name AS requested_by_name,
-  u.email AS requested_by_email,
   s.email AS reviewed_by_email,
+  COALESCE((
+    SELECT jsonb_agg(
+      jsonb_build_object(
+        'name', u.display_name, 'email', u.email, 'reason', q.reason, 'note', q.note
+      ) ORDER BY q.created_at, q.user_id
+    )
+    FROM photo_removal_requests q
+    JOIN users u ON u.id = q.user_id
+    WHERE q.review_id = r.id
+  ), '[]'\\:\\:jsonb)\\:\\:jsonb AS requests,
   (SELECT COUNT(*) FROM photo_approvals pa WHERE pa.photo_id = r.photo_id)\\:\\:int AS people,
   (SELECT COUNT(*) FROM photo_approvals pa
    WHERE pa.photo_id = r.photo_id AND pa.decision = 'approved')\\:\\:int AS accepted,
@@ -48,7 +64,6 @@ SELECT r.id, r.photo_id, r.requested_by, r.status, r.reviewed_by, r.reviewed_at,
 FROM photo_reviews r
 JOIN photos p ON p.id = r.photo_id
 JOIN events e ON e.id = p.event_id
-LEFT JOIN users u ON u.id = r.requested_by
 LEFT JOIN staff_users s ON s.id = r.reviewed_by
 WHERE r.status = :p1
 ORDER BY r.reviewed_at DESC NULLS LAST, r.created_at ASC, r.id
@@ -67,9 +82,8 @@ class ListPhotoReviewsRow:
     created_at: datetime.datetime
     event_id: uuid.UUID
     event_name: str
-    requested_by_name: Optional[str]
-    requested_by_email: Optional[str]
     reviewed_by_email: Optional[str]
+    requests: Any
     people: int
     accepted: int
     refused: int
@@ -81,6 +95,16 @@ INSERT INTO photo_reviews (photo_id, requested_by)
 VALUES (:p1, :p2)
 ON CONFLICT (photo_id) WHERE status = 'pending' DO NOTHING
 RETURNING id, photo_id, requested_by, status, reviewed_by, reviewed_at, created_at
+"""
+
+
+SAVE_REMOVAL_REQUEST = """-- name: save_removal_request \\:exec
+INSERT INTO photo_removal_requests (review_id, user_id, reason, note)
+SELECT r.id, :p1\\:\\:uuid, :p2\\:\\:varchar, :p3\\:\\:text
+FROM photo_reviews r
+WHERE r.photo_id = :p4 AND r.status = 'pending'
+ON CONFLICT (review_id, user_id) DO UPDATE
+SET reason = EXCLUDED.reason, note = EXCLUDED.note
 """
 
 
@@ -113,6 +137,9 @@ class AsyncQuerier:
             created_at=row[6],
         )
 
+    async def delete_removal_request(self, *, photo_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        await self._conn.execute(sqlalchemy.text(DELETE_REMOVAL_REQUEST), {"p1": photo_id, "p2": user_id})
+
     async def get_photo_review(self, *, id: uuid.UUID) -> Optional[models.PhotoReview]:
         row = (await self._conn.execute(sqlalchemy.text(GET_PHOTO_REVIEW), {"p1": id})).first()
         if row is None:
@@ -140,12 +167,11 @@ class AsyncQuerier:
                 created_at=row[6],
                 event_id=row[7],
                 event_name=row[8],
-                requested_by_name=row[9],
-                requested_by_email=row[10],
-                reviewed_by_email=row[11],
-                people=row[12],
-                accepted=row[13],
-                refused=row[14],
+                reviewed_by_email=row[9],
+                requests=row[10],
+                people=row[11],
+                accepted=row[12],
+                refused=row[13],
             )
 
     async def open_photo_review(self, *, photo_id: uuid.UUID, requested_by: Optional[uuid.UUID]) -> Optional[models.PhotoReview]:
@@ -161,6 +187,14 @@ class AsyncQuerier:
             reviewed_at=row[5],
             created_at=row[6],
         )
+
+    async def save_removal_request(self, *, user_id: uuid.UUID, reason: Optional[str], note: Optional[str], photo_id: uuid.UUID) -> None:
+        await self._conn.execute(sqlalchemy.text(SAVE_REMOVAL_REQUEST), {
+            "p1": user_id,
+            "p2": reason,
+            "p3": note,
+            "p4": photo_id,
+        })
 
     async def withdraw_photo_review(self, *, photo_id: uuid.UUID) -> None:
         await self._conn.execute(sqlalchemy.text(WITHDRAW_PHOTO_REVIEW), {"p1": photo_id})

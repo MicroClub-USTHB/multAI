@@ -51,11 +51,18 @@ class Scene:
         assert photo is not None
         return str(getattr(photo.status, "value", photo.status))
 
-    async def refuse(self, user_id: uuid.UUID | None = None) -> str:
+    async def refuse(
+        self,
+        user_id: uuid.UUID | None = None,
+        reason: str | None = None,
+        note: str | None = None,
+    ) -> str:
         return await self.service.decide(
             photo_id=self.photo_id,
             user_id=user_id or self.refuser,
             decision="rejected",
+            reason=reason,
+            note=note,
         )
 
     async def approve(self, user_id: uuid.UUID) -> str:
@@ -300,3 +307,33 @@ async def test_someone_who_had_accepted_can_still_object_after_publication(
     assert await scene.refuse(accepted) == "in_review"
     assert await scene.status() == "pending"
     assert len(await scene.reviews()) == 1
+
+
+def _reasons(review: review_queries.ListPhotoReviewsRow) -> list[tuple[str, str]]:
+    return [(r["reason"], r["note"]) for r in review.requests]
+
+
+async def test_the_team_sees_why_each_member_asked(scene: Scene) -> None:
+    await scene.refuse(reason="looks")
+    await scene.refuse(scene.others[0], reason="other", note="My badge is readable")
+    (review,) = await scene.reviews()
+    assert _reasons(review) == [("looks", None), ("other", "My badge is readable")]
+
+    # Asking again replaces the reason; changing one's mind withdraws it.
+    await scene.refuse(reason="privacy")
+    await scene.approve(scene.others[0])
+    (review,) = await scene.reviews()
+    assert _reasons(review) == [("privacy", None)]
+
+
+async def test_reasons_stay_after_the_photo_is_removed(scene: Scene) -> None:
+    await scene.refuse(reason="not_me")
+    await scene.service.remove_reviewed(await scene.review_id(), staff_id=scene.lead_id)
+    (done,) = await scene.reviews("rejected")
+    assert _reasons(done) == [("not_me", None)]
+
+
+async def test_apps_that_send_no_reason_still_work(scene: Scene) -> None:
+    await scene.refuse()
+    (review,) = await scene.reviews()
+    assert _reasons(review) == [(None, None)]

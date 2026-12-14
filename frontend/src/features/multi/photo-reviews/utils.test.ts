@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import type { PhotoReview } from './types'
+import type { PhotoReview, RemovalRequest } from './types'
 
-import { answersSummary, refusedBy } from './utils'
+import { answersSummary, reasonText, requestedBy } from './utils'
+
+const request = (changes: Partial<RemovalRequest> = {}): RemovalRequest => ({
+  name: 'Lina',
+  email: 'lina@test.com',
+  reason: 'privacy',
+  note: null,
+  ...changes,
+})
 
 const review = (changes: Partial<PhotoReview>): PhotoReview => ({
   id: 'r',
@@ -10,8 +18,7 @@ const review = (changes: Partial<PhotoReview>): PhotoReview => ({
   event_id: 'e',
   event_name: 'Hackathon',
   status: 'pending',
-  requested_by_name: 'Lina',
-  requested_by_email: 'lina@test.com',
+  requests: [request()],
   reviewed_by_email: null,
   reviewed_at: null,
   created_at: '2026-12-14T10:00:00Z',
@@ -21,23 +28,31 @@ const review = (changes: Partial<PhotoReview>): PhotoReview => ({
   ...changes,
 })
 
-describe('refusedBy', () => {
-  it('names the first member who refused and counts the others', () => {
-    expect(refusedBy(review({}))).toBe('Lina refused this photo')
-    expect(refusedBy(review({ refused: 2 }))).toBe('Lina and 1 other refused this photo')
-    expect(refusedBy(review({ refused: 3 }))).toBe('Lina and 2 others refused this photo')
+describe('requestedBy', () => {
+  it('names the first member and counts the others', () => {
+    expect(requestedBy(review({}))).toBe('Lina asked to remove this photo')
+    expect(requestedBy(review({ requests: [request(), request()] }))).toMatch(/^Lina and 1 other /)
+    expect(requestedBy(review({ requests: [request(), request(), request()] }))).toMatch(
+      /^Lina and 2 others /,
+    )
   })
   it('falls back when the name or the account is gone', () => {
-    expect(refusedBy(review({ requested_by_name: null }))).toMatch(/^lina@test.com/)
-    expect(refusedBy(review({ requested_by_name: null, requested_by_email: null }))).toMatch(
-      /^A former member/,
-    )
+    expect(requestedBy(review({ requests: [request({ name: null })] }))).toMatch(/^lina@test.com/)
+    expect(requestedBy(review({ requests: [] }))).toMatch(/^A former member/)
+  })
+})
+
+describe('reasonText', () => {
+  it('shows the reason, the note, or that there is none', () => {
+    expect(reasonText(request())).toBe('Privacy')
+    expect(reasonText(request({ reason: 'other', note: 'My badge' }))).toBe('Other: My badge')
+    expect(reasonText(request({ reason: null }))).toBe('No reason given')
   })
 })
 
 describe('answersSummary', () => {
   it('mentions the members who have not answered', () => {
-    expect(answersSummary(review({}))).toBe('2 of 4 accepted, 1 not answered')
-    expect(answersSummary(review({ accepted: 3 }))).toBe('3 of 4 accepted')
+    expect(answersSummary(review({}))).toBe('2 of 4 accepted the photo, 1 not answered')
+    expect(answersSummary(review({ accepted: 3 }))).toBe('3 of 4 accepted the photo')
   })
 })

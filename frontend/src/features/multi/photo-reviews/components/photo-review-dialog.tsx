@@ -10,23 +10,23 @@ import {
 
 import type { PhotoReview, PhotoReviewAction } from '../types'
 
-import { refusedBy } from '../utils'
+import { requestedBy } from '../utils'
 
 const COPY: Record<
   PhotoReviewAction,
   { title: string; effect: string; confirm: string; busy: string }
 > = {
   publish: {
-    title: 'Publish this photo?',
-    effect: 'Everyone in it will see it in their gallery, and will be told the team published it.',
-    confirm: 'Publish',
+    title: 'Refuse the request?',
+    effect: 'The photo is published: everyone in it will see it in their gallery, and will be told the team kept it.',
+    confirm: 'Refuse & publish',
     busy: 'Publishing…',
   },
   remove: {
-    title: 'Remove this photo?',
-    effect: "It will be deleted for everyone in it. This can't be undone.",
-    confirm: 'Remove',
-    busy: 'Removing…',
+    title: 'Accept the request?',
+    effect: "The photo will be deleted for everyone in it. This can't be undone.",
+    confirm: 'Accept & delete',
+    busy: 'Deleting…',
   },
 }
 
@@ -54,7 +54,7 @@ export function PhotoReviewDialog({
         <DialogHeader>
           <DialogTitle>{copy.title}</DialogTitle>
           <DialogDescription>
-            {refusedBy(decision.review)}. {copy.effect}
+            {requestedBy(decision.review)}. {copy.effect}
           </DialogDescription>
         </DialogHeader>
         {error ? (

@@ -1,4 +1,4 @@
-"""Group photos someone in them refused. The whole team sees the requests;
+"""Group photos someone in them asked to remove. The whole team sees the requests;
 team leads decide, like for upload requests."""
 
 from datetime import datetime
@@ -10,11 +10,20 @@ from pydantic import BaseModel, ConfigDict
 
 from app.container import Container, get_container
 from app.deps.cookie_auth import get_current_staff_user, require_multi_team_lead_staff
+from app.schema.request.mobile.photo_approval import RemovalReason
 from db.generated.models import StaffUser
 
 router = APIRouter(prefix="/photo-reviews")
 
 ReviewStatus = Literal["pending", "approved", "rejected"]
+
+
+class RemovalRequest(BaseModel):
+    name: str | None
+    email: str | None
+    # None: sent from an app that does not ask for a reason.
+    reason: RemovalReason | None
+    note: str | None
 
 
 class PhotoReviewItem(BaseModel):
@@ -25,8 +34,7 @@ class PhotoReviewItem(BaseModel):
     event_id: UUID
     event_name: str
     status: ReviewStatus
-    requested_by_name: str | None
-    requested_by_email: str | None
+    requests: list[RemovalRequest]
     reviewed_by_email: str | None
     reviewed_at: datetime | None
     created_at: datetime
@@ -71,7 +79,7 @@ async def publish_photo(
     staff: StaffUser = Depends(require_multi_team_lead_staff),
     container: Container = Depends(get_container),
 ) -> PhotoReviewDecision:
-    """Publish the photo although someone in it refused."""
+    """Refuse the removal request and publish the photo."""
     return PhotoReviewDecision.model_validate(
         await container.photo_approval_service.publish_reviewed(
             review_id, staff_id=staff.id
@@ -85,7 +93,8 @@ async def remove_photo(
     staff: StaffUser = Depends(require_multi_team_lead_staff),
     container: Container = Depends(get_container),
 ) -> PhotoReviewDecision:
-    """Delete the photo for everyone in it. Cannot be undone."""
+    """Accept the removal request: delete the photo for everyone in it.
+    Cannot be undone."""
     return PhotoReviewDecision.model_validate(
         await container.photo_approval_service.remove_reviewed(
             review_id, staff_id=staff.id
