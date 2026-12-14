@@ -74,8 +74,8 @@ export function ApprovalsPage() {
       <div className="bg-secondary/50 border-border text-muted-foreground mt-5 flex gap-3 rounded-xl border p-3.5 text-[13px] leading-relaxed md:max-w-3xl">
         <Info className="text-lavender mt-0.5 size-4 shrink-0" />
         <p>
-          Everyone in a photo must accept before it goes public. If anyone rejects it, it&apos;s
-          removed for everyone.
+          Everyone in a photo must accept before it goes public. If anyone rejects it, it stays
+          hidden and the team decides whether to publish or remove it.
         </p>
       </div>
 
@@ -235,7 +235,7 @@ function ApprovalCard({
 
       {confirmReject ? (
         <Dialog
-          description="It will be deleted for everyone in it. This can't be undone."
+          description="It will be hidden from everyone while the team decides whether to publish or remove it."
           footer={
             <>
               <Button disabled={busy} onClick={() => setConfirmReject(false)} variant="outline">
@@ -246,12 +246,12 @@ function ApprovalCard({
                 onClick={() => mutation.mutate('rejected')}
                 variant="destructive"
               >
-                Remove
+                Reject
               </Button>
             </>
           }
           onClose={() => !busy && setConfirmReject(false)}
-          title="Remove this photo?"
+          title="Reject this photo?"
         />
       ) : null}
     </article>

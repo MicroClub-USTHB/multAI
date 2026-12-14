@@ -164,6 +164,17 @@ class PhotoFace:
 
 
 @dataclasses.dataclass()
+class PhotoReview:
+    id: uuid.UUID
+    photo_id: uuid.UUID
+    requested_by: Optional[uuid.UUID]
+    status: str
+    reviewed_by: Optional[uuid.UUID]
+    reviewed_at: Optional[datetime.datetime]
+    created_at: datetime.datetime
+
+
+@dataclasses.dataclass()
 class ProcessingJob:
     id: uuid.UUID
     photo_id: uuid.UUID

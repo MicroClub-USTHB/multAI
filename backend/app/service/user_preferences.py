@@ -25,6 +25,7 @@ PUSH_SWITCH: dict[str, str] = {
     "photo_distributed": "notify_new_pictures",
     "photo_approval": "notify_needs_approval",
     "photo_fully_approved": "notify_fully_approved",
+    "photo_published_by_team": "notify_fully_approved",
 }
 
 

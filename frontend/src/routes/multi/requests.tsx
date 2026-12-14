@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react';
 import type { UploadRequestGroupSummary } from '@/features/multi/uploads/types';
 
 import { PageHeader } from '@/components/PageHeader';
+import { PhotoReviewsSection } from '@/features/multi/photo-reviews/components/photo-reviews-section';
+import { usePhotoReviews } from '@/features/multi/photo-reviews/hooks';
 import { UploadGroupReviewDialog } from '@/features/multi/uploads/components/upload-group-review-dialog';
 import { UploadGroupsTable } from '@/features/multi/uploads/components/upload-groups-table';
 import { useUploadGroups } from '@/features/multi/uploads/hooks';
@@ -23,9 +25,42 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: 'all', label: 'All' },
 ];
 
+type Section = 'uploads' | 'refused';
+
 function RouteComponent() {
   const { user } = useAuth();
   const canModerate = user?.role === 'multi_team_lead' || user?.role === 'admin';
+  const [section, setSection] = useState<Section>('uploads');
+  const { total: refusedCount } = usePhotoReviews('pending');
+
+  return (
+    <div className="space-y-6 p-4 md:p-6">
+      <PageHeader
+        eyebrow="Staff dashboard"
+        title="Requests"
+        description="Photo uploads and refused group photos waiting for a review."
+      />
+      <Tabs value={section} onValueChange={(value) => setSection(value as Section)}>
+        <TabsList>
+          <TabsTrigger value="uploads">Uploads</TabsTrigger>
+          <TabsTrigger value="refused">
+            Refused photos
+            <span className="text-muted-foreground ml-1.5 text-xs tabular-nums">
+              {refusedCount}
+            </span>
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {section === 'uploads' ? (
+        <UploadRequests canModerate={canModerate} />
+      ) : (
+        <PhotoReviewsSection canModerate={canModerate} />
+      )}
+    </div>
+  );
+}
+
+function UploadRequests({ canModerate }: { canModerate: boolean }) {
   const { groups, isLoading, isError } = useUploadGroups(
     canModerate ? 'all' : 'my',
   );
@@ -49,12 +84,7 @@ function RouteComponent() {
   };
 
   return (
-    <div className="space-y-6 p-4 md:p-6">
-      <PageHeader
-        eyebrow="Staff dashboard"
-        title="Requests"
-        description="Photo upload requests waiting for a review."
-      />
+    <div className="space-y-6">
       <Tabs value={filter} onValueChange={(value) => setFilter(value as Filter)}>
         <TabsList>
           {FILTERS.map((item) => (

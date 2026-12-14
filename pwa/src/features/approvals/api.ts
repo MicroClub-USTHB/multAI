@@ -23,8 +23,11 @@ export function approvalsQuery(status: Decision) {
   })
 }
 
-/** Status of the photo after the decision: it only goes public once everyone in it accepts. */
-export type PhotoStatus = 'approved' | 'pending' | 'rejected'
+/**
+ * Status of the photo after the decision: it goes public once everyone in it
+ * accepts. If anyone refuses, it is `in_review` until the team decides.
+ */
+export type PhotoStatus = 'approved' | 'in_review' | 'pending'
 
 export function decide(photoId: string, decision: 'approved' | 'rejected'): Promise<PhotoStatus> {
   return apiJson<{ photo_status: PhotoStatus }>(
@@ -37,7 +40,8 @@ export function decide(photoId: string, decision: 'approved' | 'rejected'): Prom
 }
 
 export function decisionMessage(decision: 'approved' | 'rejected', status: PhotoStatus): string {
-  if (decision === 'rejected') return 'Photo removed. Nobody will see it.'
+  if (decision === 'rejected') return 'Thanks. The photo is hidden while the team reviews it.'
+  if (status === 'in_review') return 'Thanks. Someone else refused it, so the team will decide.'
   if (status === 'approved') return 'Photo approved. It is now in your gallery.'
   return 'Thanks. It goes public once everyone in it accepts.'
 }
