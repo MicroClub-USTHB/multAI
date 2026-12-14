@@ -13,6 +13,7 @@ import '../bloc/photo_approval_bloc.dart';
 import 'widgets/header_section.dart';
 import 'widgets/photo_approval_card.dart';
 import 'widgets/recent_decisions_section.dart';
+import 'widgets/removal_request_sheet.dart';
 import 'package:multai_mobile/core/theme/app_palette.dart';
 
 class PhotoApprovalPage extends StatefulWidget {
@@ -44,7 +45,7 @@ class _PhotoApprovalPageState extends State<PhotoApprovalPage> {
         if (state is PhotoApprovalDecisionSuccess) {
           final msg = state.decision == 'approved'
               ? 'Photo approved successfully'
-              : 'Photo hidden. The team will review it.';
+              : 'Request sent. The photo is hidden while the team reviews it.';
           context.showSuccessSnackBar(msg);
         }
         if (state is PhotoApprovalError) {
@@ -69,6 +70,13 @@ class _PhotoApprovalPageState extends State<PhotoApprovalPage> {
         );
       },
     );
+  }
+
+  Future<void> _requestRemoval(String photoId) async {
+    final bloc = context.read<PhotoApprovalBloc>();
+    final removal = await showRemovalRequestSheet(context);
+    if (removal == null || !mounted) return;
+    bloc.add(RejectPhoto(photoId: photoId, removal: removal));
   }
 
   Widget _buildBody(BuildContext context, PhotoApprovalState state) {
@@ -113,9 +121,7 @@ class _PhotoApprovalPageState extends State<PhotoApprovalPage> {
                       onAccept: () => context.read<PhotoApprovalBloc>().add(
                         ApprovePhoto(photoId: approval.photoId),
                       ),
-                      onReject: () => context.read<PhotoApprovalBloc>().add(
-                        RejectPhoto(photoId: approval.photoId),
-                      ),
+                      onReject: () => _requestRemoval(approval.photoId),
                     ),
                   ),
                 ),
