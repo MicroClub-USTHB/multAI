@@ -444,8 +444,10 @@ class TestResilience:
 
 class TestStaticHelpers:
     def test_vector_literal_format(self) -> None:
+        from app.core.vector import vector_literal
+
         embedding = [0.1, 0.2, 0.3]
-        result = SingleFaceMatchService._vector_literal(embedding)
+        result = vector_literal(embedding)
         assert result == "[0.1, 0.2, 0.3]"
 
     def test_serialize_bbox_none_returns_none(self) -> None:

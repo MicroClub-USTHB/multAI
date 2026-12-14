@@ -76,8 +76,7 @@ async def test_enrollment_persists_embedding(
     # 1. Setup: Create a user without an embedding
     user = await user_queries.AsyncQuerier(db_conn).create_user(
         email=f"test-enroll-{uuid.uuid4()}@multai.com",
-        hashed_password="hash",
-    )
+        hashed_password="hash", discord_id=None)
     assert user is not None
     user_id = user.id
 

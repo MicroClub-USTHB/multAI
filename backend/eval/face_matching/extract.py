@@ -141,6 +141,7 @@ class Extractor:
         if self._service is None:
             fe = self._factory(providers=self._providers, det_size=self._det_size)
             self._service = FaceEmbeddingService(face_embedding=fe)
+            self._service.prepare()
             recorder = self._recorder = _RecordingModel(fe.model)
             fe.model = recorder
             look = self._service.second_look

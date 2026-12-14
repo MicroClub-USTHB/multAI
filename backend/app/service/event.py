@@ -2,7 +2,10 @@ from datetime import datetime
 import secrets
 import uuid
 from typing import List, Optional
+from fastapi import HTTPException
+
 from app.core.exceptions import AppException
+from app.infra.minio import Bucket, IMAGES_BUCKET_NAME
 from app.schema.request.internal.event import HrEventSync
 
 from app.schema.response.web.event import (
@@ -62,12 +65,10 @@ class EventService:
                 or existing.end_date != req.ends_at
             ):
                 updated = await self.e_querier.update_synced_event(
-                    event_queries.UpdateSyncedEventParams(
-                        external_id=req.external_id,
-                        name=req.name,
-                        event_date=req.starts_at,
-                        end_date=req.ends_at,
-                    )
+                    external_id=req.external_id,
+                    name=req.name,
+                    event_date=req.starts_at,
+                    end_date=req.ends_at,
                 )
                 if updated:
                     return EventResponse.model_validate(updated)
@@ -183,3 +184,71 @@ class EventService:
         async for e in self.p_querier.get_user_events(user_id=user_id):
             events.append(UserEventResponse.model_validate(e))
         return events
+
+    # --- Look: logo, colour, description, type, cover (issue #143) ---
+
+    _LOGO_PREFIX = "event-logos"
+
+    async def set_logo(
+        self,
+        event_id: uuid.UUID,
+        *,
+        data: bytes,
+        content_type: str,
+        filename: str,
+        color: str,
+    ) -> EventResponse:
+        """Stores a new logo (one object per upload, so cached URLs change) and
+        its main colour, then removes the previous logo."""
+        event = await self.e_querier.get_event_by_id(id=event_id)
+        if not event:
+            raise AppException.not_found("Event not found")
+        key = f"{event_id}/{uuid.uuid4().hex}"
+        bucket = Bucket(IMAGES_BUCKET_NAME, self._LOGO_PREFIX)
+        try:
+            await bucket.put_bytes(
+                data=data, object_name=key, content_type=content_type, filename=filename
+            )
+        except Exception as exc:
+            raise AppException.storage_error("Failed to store the event logo") from exc
+        updated = await self.e_querier.set_event_logo(
+            id=event_id, logo_key=key, logo_color=color.upper()
+        )
+        if not updated:
+            await bucket.delete(key)
+            raise AppException.not_found("Event not found")
+        if event.logo_key and event.logo_key != key:
+            try:
+                await bucket.delete(event.logo_key)
+            except Exception:  # an orphaned old logo is harmless
+                pass
+        return EventResponse.model_validate(updated)
+
+    async def get_logo(self, event_id: uuid.UUID) -> tuple[bytes, str, str]:
+        event = await self.e_querier.get_event_by_id(id=event_id)
+        if not event or not event.logo_key:
+            raise AppException.not_found("This event has no logo")
+        try:
+            return await Bucket(IMAGES_BUCKET_NAME, self._LOGO_PREFIX).get(event.logo_key)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise AppException.storage_error("Failed to load the event logo") from exc
+
+    async def update_details(
+        self,
+        event_id: uuid.UUID,
+        *,
+        description: Optional[str],
+        event_type: str,
+        cover_photo_id: Optional[uuid.UUID],
+    ) -> EventResponse:
+        updated = await self.e_querier.update_event_details(
+            id=event_id,
+            description=description,
+            event_type=event_type,
+            cover_photo_id=cover_photo_id,
+        )
+        if not updated:
+            raise AppException.not_found("Event not found")
+        return EventResponse.model_validate(updated)

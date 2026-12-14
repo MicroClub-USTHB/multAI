@@ -19,6 +19,7 @@ from app.core.securite import (
     decrypt_refresh_cache_payload,
 )
 from app.core.config import settings
+from app.core.vector import vector_literal
 from app.infra.redis import RedisClient
 from app.infra.nats import NatsClient
 from app.infra.minio import Bucket, IMAGES_BUCKET_NAME
@@ -296,7 +297,7 @@ class AuthService:
         if not settings.OTP_ACTIVATED:
             logger.info("OTP deactivated, creating user directly")
             user = await self.user_querier.create_user(
-                email=req.email, hashed_password=hashed
+                email=req.email, hashed_password=hashed, discord_id=None
             )
             if not user:
                 raise AppException.internal_error("Failed to create user")
@@ -405,7 +406,7 @@ class AuthService:
 
         try:
             user = await self.user_querier.create_user(
-                email=req.email, hashed_password=data["hashed_password"]
+                email=req.email, hashed_password=data["hashed_password"], discord_id=None
             )
             if not user:
                 raise AppException.internal_error("Failed to create user")
@@ -647,7 +648,7 @@ class AuthService:
         averaging = await self.face_embedding_service.compute_average_embedding_stream(
             image_payloads
         )
-        vector_literal = "[" + ", ".join(str(x) for x in averaging) + "]"
+        embedding_literal = vector_literal(averaging)
 
         locked_existing = await self.user_querier.get_user_by_id_for_update(id=user_id)
         if not locked_existing:
@@ -659,7 +660,7 @@ class AuthService:
             )
 
         user = await self.user_querier.set_user_embedding(
-            dollar_1=vector_literal,
+            dollar_1=embedding_literal,
             id=user_id,
         )
         if not user:

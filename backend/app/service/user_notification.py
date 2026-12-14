@@ -5,8 +5,12 @@ from app.core.exceptions import AppException
 from app.core.logger import logger
 from app.schema.internal.notification import UnifiedNotification
 from app.worker.notification.notification_queue import NotificationQueue
+from app.schema.response.web.event import event_logo_url
+from app.service.user_preferences import UserPreferencesService, wants_push
 from db.generated import devices as device_queries
+from db.generated import events as event_queries
 from db.generated import notifications as notification_queries
+from db.generated import photos as photo_queries
 from db.generated.models import Notification
 
 
@@ -16,10 +20,41 @@ class UserNotificationService:
         notification_querier: notification_queries.AsyncQuerier,
         notification_queue: NotificationQueue,
         device_querier: device_queries.AsyncQuerier | None = None,
+        preferences_service: UserPreferencesService | None = None,
+        photo_querier: photo_queries.AsyncQuerier | None = None,
+        event_querier: event_queries.AsyncQuerier | None = None,
     ) -> None:
         self.notification_querier = notification_querier
         self._notification_queue = notification_queue
         self._device_querier = device_querier
+        self._preferences = preferences_service
+        self._photo_querier = photo_querier
+        self._event_querier = event_querier
+
+    async def _with_event(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Issue #146: name the event a photo notification is about, so the app
+        can show its logo and \"Event: ...\" without another request."""
+        if "event_id" in payload or not payload.get("photo_id"):
+            return payload
+        if self._photo_querier is None or self._event_querier is None:
+            return payload
+        try:
+            photo = await self._photo_querier.get_photo_by_id(id=uuid.UUID(str(payload["photo_id"])))
+            if photo is None:
+                return payload
+            event = await self._event_querier.get_event_by_id(id=photo.event_id)
+        except Exception as exc:  # enrichment is a nicety, never a failure
+            logger.warning("Could not add the event to a notification: %s", exc)
+            return payload
+        if event is None:
+            return {**payload, "event_id": str(photo.event_id)}
+        return {
+            **payload,
+            "event_id": str(event.id),
+            "event_name": event.name,
+            "event_logo_url": event_logo_url(event.id, event.logo_key),
+            "event_logo_color": event.logo_color,
+        }
 
     async def _resolve_tokens(self, user_id: uuid.UUID) -> list[str]:
         if self._device_querier is None:
@@ -38,6 +73,7 @@ class UserNotificationService:
         payload: dict[str, Any],
         notification: UnifiedNotification | None = None,
     ) -> Notification:
+        payload = await self._with_event(payload)
         notification_record = await self.notification_querier.create_notification(
             user_id=user_id,
             type=type,
@@ -45,6 +81,14 @@ class UserNotificationService:
         )
         if notification_record is None:
             raise AppException.internal_error("Failed to create user notification")
+
+        # Issue #145: the member's switches decide the push; the in-app
+        # notification is always kept.
+        if notification is not None and self._preferences is not None:
+            prefs = await self._preferences.get(user_id)
+            if not wants_push(prefs, type):
+                logger.info("Push %s off for user %s", type, user_id)
+                notification = None
 
         if notification is not None:
             if not notification.tokens:

@@ -1,6 +1,8 @@
 from typing import Optional
 import hashlib
 
+from pydantic import BaseModel
+
 from fastapi import APIRouter, Depends, Request, UploadFile
 from fastapi.responses import Response
 from app.core.image_validation import build_image_payload
@@ -15,6 +17,9 @@ from app.deps.token_auth import MobileUserSchema, get_current_mobile_user
 from app.deps.rate_limit import RateLimiter
 
 from app.schema.request.mobile.auth import (
+    ForgotPasswordRequest,
+    ForgotPasswordVerifyRequest,
+    ResetPasswordRequest,
     MobileLoginRequest,
     MobileRegisterRequest,
     RegisterVerifyRequest,
@@ -333,3 +338,96 @@ async def get_avatar_image(
     if etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=headers)
     return Response(content=data, media_type=content_type, headers=headers)
+
+
+# --- Forgotten password (issue #142) ---
+
+
+class ResetTokenResponse(BaseModel):
+    reset_token: str
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+@router.post(
+    "/forgot-password",
+    response_model=MessageResponse,
+    dependencies=[Depends(RateLimiter(requests=3, window=60))],
+)
+async def forgot_password(
+    req: ForgotPasswordRequest,
+    container: Container = Depends(get_container),
+) -> MessageResponse:
+    """Sends a 6-digit code if the address has a password account. Always the
+    same answer, so it can't tell which addresses exist."""
+    await container.password_reset_service.request_code(req.email)
+    return MessageResponse(message="If this address has an account, a code is on its way.")
+
+
+@router.post(
+    "/forgot-password/verify",
+    response_model=ResetTokenResponse,
+    dependencies=[Depends(RateLimiter(requests=10, window=60))],
+)
+async def forgot_password_verify(
+    req: ForgotPasswordVerifyRequest,
+    container: Container = Depends(get_container),
+) -> ResetTokenResponse:
+    token = await container.password_reset_service.verify_code(req.email, req.otp)
+    return ResetTokenResponse(reset_token=token)
+
+
+@router.post(
+    "/reset-password",
+    response_model=MessageResponse,
+    dependencies=[Depends(RateLimiter(requests=5, window=60))],
+)
+async def reset_password(
+    req: ResetPasswordRequest,
+    container: Container = Depends(get_container),
+) -> MessageResponse:
+    """Sets the new password and signs the member out everywhere."""
+    await container.password_reset_service.reset(req.reset_token, req.new_password)
+    return MessageResponse(message="Password changed. Sign in with your new password.")
+
+
+# --- Member preferences (issue #145) ---
+
+
+class PreferencesSchema(BaseModel):
+    auto_approve_group_photos: bool
+    notify_all: bool
+    notify_new_pictures: bool
+    notify_fully_approved: bool
+    notify_needs_approval: bool
+
+
+class PreferencesPatch(BaseModel):
+    auto_approve_group_photos: Optional[bool] = None
+    notify_all: Optional[bool] = None
+    notify_new_pictures: Optional[bool] = None
+    notify_fully_approved: Optional[bool] = None
+    notify_needs_approval: Optional[bool] = None
+
+
+@router.get("/me/preferences", response_model=PreferencesSchema)
+async def get_preferences(
+    current_user: MobileUserSchema = Depends(get_current_mobile_user),
+    container: Container = Depends(get_container),
+) -> PreferencesSchema:
+    prefs = await container.user_preferences_service.get(current_user.user_id)
+    return PreferencesSchema(**prefs.as_dict())
+
+
+@router.patch("/me/preferences", response_model=PreferencesSchema)
+async def update_preferences(
+    req: PreferencesPatch,
+    current_user: MobileUserSchema = Depends(get_current_mobile_user),
+    container: Container = Depends(get_container),
+) -> PreferencesSchema:
+    """Only the fields sent change."""
+    changes = req.model_dump(exclude_none=True)
+    prefs = await container.user_preferences_service.update(current_user.user_id, **changes)
+    return PreferencesSchema(**prefs.as_dict())

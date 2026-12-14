@@ -86,14 +86,19 @@ class PastPhotoMatchService:
                     user_id=user_id,
                     confidence=face.distance,
                 )
+                await self._photos.clear_photo_low_confidence(id=face.photo_id)
                 own_photos += 1
             else:
-                await self._approvals.create_photo_approval(
+                approval = await self._approvals.create_photo_approval(
                     photo_id=face.photo_id, user_id=user_id, decision="pending"
                 )
+                if approval is None:
+                    # Another run already asked this member for this photo.
+                    continue
                 await self._photos.update_photo_status(
                     id=face.photo_id, status="pending"
                 )
+                await self._photos.clear_photo_low_confidence(id=face.photo_id)
                 group_photos += 1
 
         logger.info(
@@ -134,7 +139,7 @@ class PastPhotoMatchService:
                     photo_id=photo_id
                 )
             ]
-            if decisions and all(d == "approved" for d in decisions):
+            if decisions and all(d in ("approved", "overruled") for d in decisions):
                 await self._photos.update_photo_status(id=photo_id, status="approved")
 
         logger.info(

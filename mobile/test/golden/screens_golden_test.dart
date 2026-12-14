@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:multai_mobile/core/design/photo_thumb.dart';
@@ -28,6 +29,7 @@ import 'package:multai_mobile/features/notifications/presentation/screens/notifi
 import 'package:multai_mobile/features/onboarding/presentation/screens/onboarding_screen.dart';
 import 'package:multai_mobile/features/photo_approval/domain/entities/photo_approval_entity.dart';
 import 'package:multai_mobile/features/photo_approval/presentation/screens/photo_approval_page.dart';
+import 'package:multai_mobile/features/photo_approval/presentation/screens/widgets/removal_request_sheet.dart';
 import 'package:multai_mobile/features/splash/presentation/pages/splash_screen.dart';
 
 import 'golden_helper.dart';
@@ -201,6 +203,35 @@ void main() {
       onReject: (_) {},
       onApproveAll: () {},
     ),
+  ));
+
+  for (final width in [320.0, 360.0, 393.0, 430.0]) {
+    testWidgets('approval labels are whole at $width', (t) async {
+      await t.runAsync(loadFigmaFonts);
+      await pumpFigmaFrame(
+        t,
+        ApprovalsView(
+          pending: const [PhotoApprovalEntity(id: 'x1', photoId: 'p4', decision: ApprovalDecision.pending)],
+          history: const [PhotoApprovalEntity(id: 'x2', photoId: 'p2', decision: ApprovalDecision.rejected)],
+          onBack: () {},
+          onRefresh: () async {},
+          onAccept: (_) {},
+          onReject: (_) {},
+          onApproveAll: () {},
+        ),
+        size: Size(width, 1100),
+      );
+      for (final label in ['Request removal', 'Accept']) {
+        expect(t.renderObject<RenderParagraph>(find.text(label)).didExceedMaxLines, isFalse, reason: label);
+      }
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('removal request', (t) => shot(
+    t,
+    'removal-request',
+    const Scaffold(body: SafeArea(child: Padding(padding: EdgeInsets.all(16), child: RemovalRequestForm()))),
   ));
 
   Widget profile({bool dark = false}) => _tabs(

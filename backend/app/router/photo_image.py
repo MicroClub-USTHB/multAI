@@ -9,6 +9,7 @@ from fastapi import Request
 from fastapi.responses import Response
 
 from app.core.http_cache import etag_matches, photo_etag
+from app.core.stored_photo_response import stored_photo_response
 from app.service.photo_variants import (
     VARIANT_CONTENT_TYPE,
     PhotoSize,
@@ -56,8 +57,4 @@ async def photo_image_response(
     if etag_matches(if_none_match, etag):
         return Response(status_code=304, headers=headers)
     data, filename, content_type = await read_original()
-    return Response(
-        content=data,
-        media_type=content_type,
-        headers={"Content-Disposition": f'inline; filename="{filename}"', **headers},
-    )
+    return stored_photo_response(data, filename, content_type, headers)

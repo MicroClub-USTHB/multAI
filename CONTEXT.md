@@ -143,7 +143,7 @@ Key conventions:
 | `GET/POST /admin/users/`, `GET/PUT/DELETE /admin/users/{id}` | End-user CRUD |
 | `POST /admin/users/{id}/block｜unblock` | Blocking |
 | `GET/POST /admin/staff-users/`, `PATCH/DELETE /admin/staff-users/{id}` | Staff account CRUD |
-| `GET /admin/audits` | Admin audit log |
+| `GET /admin/audits` | Admin audit log. Admin only |
 | `GET /admin/stats/dashboard｜processing-load｜storage｜alerts` | Admin only |
 
 #### Staff — prefix `/staff` (cookie auth)
@@ -164,6 +164,8 @@ Key conventions:
 | `POST /staff/uploads/{id}/approve｜reject` | Per-request moderation |
 | `GET /staff/uploads/groups`, `/groups/{id}`, `/groups/{id}/photos` | Group views |
 | `POST /staff/uploads/groups/{id}/approve｜reject` | Group moderation |
+| `GET /staff/photo-reviews?status=…` | Group photos members asked to remove, with their reasons, waiting for the team (or decided) |
+| `POST /staff/photo-reviews/{id}/publish｜remove` | Team lead decision: refuse the request and publish, or accept it and delete for everyone |
 | `POST /staff/uploads/direct/groups` | Create direct-upload group for an event |
 | `POST /staff/uploads/direct/groups/{id}/batches` | Register files, get presigned PUT URLs |
 | `POST /staff/uploads/direct/photos/{photo_id}/confirm｜fail` | Finalize per-file transfer |
@@ -233,7 +235,9 @@ stale pending (45 min), batch size (200), `AUTO_APPROVE`.
 - `EventParticipant` — user↔event membership (scan to join).
 - `Photo` — MinIO/Drive identifiers, `status` (`pending|approved|rejected`), sync/cleanup fields.
 - `PhotoFace`, `FaceMatch` — embeddings and matches.
-- `PhotoApproval` — mobile user approval decisions with expiry.
+- `PhotoApproval` — mobile user approval decisions with expiry; `overruled` once the team published a refused photo.
+- `PhotoRemovalRequest` — who asked to remove the photo of a review, with a reason (`looks|privacy|not_me|other`) and note.
+- `PhotoReview` — opened when a member asks to remove a group photo, which stays hidden (and is never auto-approved) until a team lead publishes or removes it.
 - `UploadRequest`, `UploadRequestGroup`, `UploadRequestPhoto` — staff upload review flow (Drive and direct).
 - `Session`, `RefreshToken`, `Device` — mobile auth/session.
 - `Notification`, `StaffNotification`, `Audit`, stats queries.
@@ -293,6 +297,7 @@ Actual frontend→backend calls found in code:
 | Events | `GET /admin/events/?…`, `POST /admin/events/`, `POST /admin/events/{id}/{draft|schedule|archive}` |
 | Notifications | `GET /staff/notifications`, `POST /staff/notifications/read` |
 | Upload groups | `GET /staff/uploads/groups?scope=…`, `GET /staff/uploads/groups/{id}`, `POST …/approve`, `POST …/reject` |
+| Removal requests | `GET /staff/photo-reviews?status=…`, `POST /staff/photo-reviews/{id}/publish`, `POST …/remove` |
 | Preview | `GET /staff/uploads/{requestId}/photos/{photoId}/preview` (blob URL) |
 | Direct upload | `POST /staff/uploads/direct/groups`, `…/batches`, `…/photos/{id}/confirm|fail`, `…/resume`, `GET …/groups/{id}` |
 | Drive URL import | `POST /staff/drive/import-urls` |

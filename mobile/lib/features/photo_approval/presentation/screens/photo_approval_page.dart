@@ -15,9 +15,10 @@ import '../../../member/data/member_api.dart';
 import '../../../notifications/presentation/screens/notifications_screen.dart' show timeAgo;
 import '../../domain/entities/photo_approval_entity.dart';
 import '../bloc/photo_approval_bloc.dart';
+import 'widgets/removal_request_sheet.dart';
 
 /// Photo approvals: group photos the member appears in that wait for their
-/// OK (Reject / Accept, or Approve all), then the recent decisions. The
+/// OK (Request removal / Accept, or Approve all), then the recent decisions. The
 /// photos can't be screenshotted here.
 class PhotoApprovalPage extends StatefulWidget {
   const PhotoApprovalPage({super.key, this.focusPhotoId});
@@ -61,27 +62,12 @@ class _PhotoApprovalPageState extends State<PhotoApprovalPage> {
     }
   }
 
-  void _reject(PhotoApprovalEntity a) {
-    showMDialog<void>(
-      context,
-      icon: LucideIcons.trash2,
-      tone: MDialogTone.destructive,
-      title: 'Reject this photo?',
-      description: 'It will be deleted for everyone in it. This can’t be undone.',
-      actions: (ctx) => [
-        MButton(label: 'Cancel', variant: MButtonVariant.outline, size: MButtonSize.md, onPressed: () => Navigator.pop(ctx)),
-        MButton(
-          label: 'Reject',
-          variant: MButtonVariant.destructive,
-          size: MButtonSize.md,
-          onPressed: () {
-            Navigator.pop(ctx);
-            setState(() => _deciding = a.photoId);
-            context.read<PhotoApprovalBloc>().add(RejectPhoto(photoId: a.photoId));
-          },
-        ),
-      ],
-    );
+  Future<void> _requestRemoval(PhotoApprovalEntity a) async {
+    final bloc = context.read<PhotoApprovalBloc>();
+    final removal = await showRemovalRequestSheet(context);
+    if (removal == null || !mounted) return;
+    setState(() => _deciding = a.photoId);
+    bloc.add(RejectPhoto(photoId: a.photoId, removal: removal));
   }
 
   @override
@@ -93,8 +79,12 @@ class _PhotoApprovalPageState extends State<PhotoApprovalPage> {
           showMToast(
             context,
             state.decision == 'approved'
-                ? (state.photoStatus == 'approved' ? 'Everyone agreed: the photo is published.' : 'Accepted. Waiting for the others in it.')
-                : 'Rejected. The photo was removed for everyone.',
+                ? switch (state.photoStatus) {
+                    'approved' => 'Everyone agreed: the photo is published.',
+                    'in_review' => 'Accepted. Someone else asked to remove it, so the team will decide.',
+                    _ => 'Accepted. Waiting for the others in it.',
+                  }
+                : 'Request sent. The photo is hidden while the team reviews it.',
           );
         }
         if (state is PhotoApprovalError) {
@@ -118,7 +108,7 @@ class _PhotoApprovalPageState extends State<PhotoApprovalPage> {
             setState(() => _deciding = a.photoId);
             context.read<PhotoApprovalBloc>().add(ApprovePhoto(photoId: a.photoId));
           },
-          onReject: _reject,
+          onReject: _requestRemoval,
           onApproveAll: _approveAll,
         );
       },
@@ -162,6 +152,8 @@ class ApprovalsView extends StatelessWidget {
     final items = [...?pending]..sort((a, b) => (b.photoId == focusPhotoId ? 1 : 0) - (a.photoId == focusPhotoId ? 1 : 0));
     final width = MediaQuery.sizeOf(context).width;
     final columns = width >= 1100 ? 3 : width >= 700 ? 2 : 1;
+    // Both labels need about 170 px each: one above the other on narrow phones.
+    final stacked = width < 420;
     final decided = history.where((h) => !h.decision.isPending).take(10).toList();
     return Scaffold(
       backgroundColor: m.background,
@@ -200,7 +192,7 @@ class ApprovalsView extends StatelessWidget {
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            'Everyone in a photo must accept before it goes public. If anyone rejects it, it’s removed for everyone.',
+                            'Everyone in a photo must accept before it goes public. If anyone asks to remove it, it stays hidden and the team decides whether to publish or remove it.',
                             style: MText.sm.copyWith(fontSize: 13, color: m.mutedForeground, height: 1.6),
                           ),
                         ),
@@ -251,7 +243,7 @@ class ApprovalsView extends StatelessWidget {
                       crossAxisCount: columns,
                       crossAxisSpacing: 16,
                       mainAxisSpacing: 16,
-                      mainAxisExtent: (width - 48 - 16 * (columns - 1)) / columns * 3 / 4 + 168,
+                      mainAxisExtent: (width - 48 - 16 * (columns - 1)) / columns * 3 / 4 + (stacked ? 216 : 168),
                     ),
                     itemCount: items.length,
                     itemBuilder: (context, i) => MRiseIn(
@@ -259,6 +251,7 @@ class ApprovalsView extends StatelessWidget {
                       child: _ApprovalCard(
                         approval: items[i],
                         highlight: items[i].photoId == focusPhotoId,
+                        stacked: stacked,
                         busy: deciding == items[i].photoId,
                         onAccept: () => onAccept(items[i]),
                         onReject: () => onReject(items[i]),
@@ -311,10 +304,11 @@ class ApprovalsView extends StatelessWidget {
 }
 
 class _ApprovalCard extends StatelessWidget {
-  const _ApprovalCard({required this.approval, required this.highlight, required this.busy, required this.onAccept, required this.onReject});
+  const _ApprovalCard({required this.approval, required this.highlight, required this.stacked, required this.busy, required this.onAccept, required this.onReject});
 
   final PhotoApprovalEntity approval;
   final bool highlight;
+  final bool stacked;
   final bool busy;
   final VoidCallback onAccept;
   final VoidCallback onReject;
@@ -322,6 +316,21 @@ class _ApprovalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = context.m;
+    final remove = MButton(
+      label: 'Request removal',
+      size: MButtonSize.md,
+      variant: MButtonVariant.destructive,
+      expand: true,
+      onPressed: busy ? null : onReject,
+    );
+    final accept = MButton(
+      label: 'Accept',
+      icon: LucideIcons.check,
+      size: MButtonSize.md,
+      expand: true,
+      loading: busy,
+      onPressed: busy ? null : onAccept,
+    );
     return AnimatedContainer(
       duration: const Duration(milliseconds: 300),
       decoration: BoxDecoration(
@@ -351,15 +360,14 @@ class _ApprovalCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text('Can the others in it see it too?', style: MText.sm.copyWith(color: m.mutedForeground)),
                 const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: MButton(label: 'Reject', icon: LucideIcons.x, size: MButtonSize.md, variant: MButtonVariant.destructive, onPressed: busy ? null : onReject),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(child: MButton(label: 'Accept', icon: LucideIcons.check, size: MButtonSize.md, loading: busy, onPressed: busy ? null : onAccept)),
-                  ],
-                ),
+                if (stacked) ...[accept, const SizedBox(height: 8), remove] else
+                  Row(
+                    children: [
+                      Expanded(child: remove),
+                      const SizedBox(width: 8),
+                      Expanded(child: accept),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -390,7 +398,7 @@ class _DecisionRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(ok ? 'You accepted' : 'You rejected', style: MText.smMedium),
+                  Text(ok ? 'You accepted' : 'You asked to remove it', style: MText.smMedium),
                   if (approval.decidedAt != null) Text(timeAgo(approval.decidedAt!), style: MText.xs.copyWith(color: m.mutedForeground)),
                 ],
               ),

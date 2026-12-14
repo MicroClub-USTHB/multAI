@@ -112,6 +112,8 @@ matched AS (
 INSERT INTO photo_approvals (photo_id, user_id, decision)
 SELECT photo_id, user_id, $6
 FROM matched
+WHERE true
+ON CONFLICT (photo_id, user_id) DO NOTHING
 RETURNING *;
 
 -- name: WidenFaceSearch :exec
@@ -240,3 +242,8 @@ SET bbox = (
     )
 )::text
 WHERE photo_id = sqlc.arg(photo_id) AND bbox IS NOT NULL;
+
+-- name: DeletePhotoFacesByPhotoId :exec
+-- A rejected photo keeps no face data: its face_matches go with it (cascade).
+DELETE FROM photo_faces
+WHERE photo_id = sqlc.arg(photo_id);

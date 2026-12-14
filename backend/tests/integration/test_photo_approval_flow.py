@@ -18,6 +18,8 @@ from db.generated import staff_user as staff_queries
 from db.generated import events as event_queries
 from db.generated import photos as photo_queries
 from db.generated import photo_approvals as approval_queries
+from db.generated import photo_faces as photo_face_queries
+from db.generated import photo_reviews as review_queries
 
 
 # ===========================================================================
@@ -64,9 +66,19 @@ def approval_service(
     return PhotoApprovalService(
         photo_approval_querier=approval_queries.AsyncQuerier(db_conn),
         photo_querier=photo_queries.AsyncQuerier(db_conn),
+        photo_face_querier=photo_face_queries.AsyncQuerier(db_conn),
+        photo_review_querier=review_queries.AsyncQuerier(db_conn),
         storage_service=mock_storage,
         audit_service=mock_audit,
     )
+
+
+async def _team_removes(
+    service: PhotoApprovalService, photo_id: uuid.UUID, staff_id: uuid.UUID
+) -> None:
+    _, reviews = await service.list_reviews(status="pending", limit=100, offset=0)
+    (review,) = [r for r in reviews if r.photo_id == photo_id]
+    await service.remove_reviewed(review.id, staff_id=staff_id)
 
 
 # ===========================================================================
@@ -102,8 +114,7 @@ async def test_group_photo_approval_lifecycle(
     user_ids = []
     for i in range(3):
         u = await uq.create_user(
-            email=f"approval-{uuid.uuid4()}@test.com", hashed_password="hash"
-        )
+            email=f"approval-{uuid.uuid4()}@test.com", hashed_password="hash", discord_id=None)
         user_ids.append(u.id)
 
     uploader_id, user1_id, user2_id = user_ids
@@ -186,12 +197,12 @@ async def test_group_photo_approval_lifecycle(
 
 
 @pytest.mark.asyncio
-async def test_group_photo_rejection_deletes_storage(
+async def test_removing_a_refused_photo_deletes_storage(
     approval_service: PhotoApprovalService,
     mock_storage: AsyncMock,
     db_conn,
 ) -> None:
-    """Test that a single rejection sets the photo to 'rejected' and deletes from MinIO."""
+    """Once the team agrees with the refusal, the photo leaves MinIO."""
     event_id = uuid.uuid4()
     photo_id = uuid.uuid4()
 
@@ -209,8 +220,7 @@ async def test_group_photo_rejection_deletes_storage(
     user_ids = []
     for i in range(2):
         u = await uq.create_user(
-            email=f"reject-{uuid.uuid4()}@test.com", hashed_password="hash"
-        )
+            email=f"reject-{uuid.uuid4()}@test.com", hashed_password="hash", discord_id=None)
         user_ids.append(u.id)
 
     uploader_id, user1_id = user_ids
@@ -248,6 +258,24 @@ async def test_group_photo_rejection_deletes_storage(
     await aq.create_photo_approval(
         photo_id=photo_id, user_id=user1_id, decision="pending"
     )
+    # The face the worker found on it, matched to user 1.
+    embedding = "[" + ",".join(["0.1"] * 512) + "]"
+    face_id = (
+        await db_conn.execute(
+            text(
+                "INSERT INTO photo_faces (photo_id, face_index, embedding) "
+                "VALUES (:photo_id, 0, CAST(:embedding AS vector)) RETURNING id"
+            ),
+            {"photo_id": photo_id, "embedding": embedding},
+        )
+    ).scalar_one()
+    await db_conn.execute(
+        text(
+            "INSERT INTO face_matches (photo_face_id, user_id, confidence) "
+            "VALUES (:face_id, :user_id, 0.9)"
+        ),
+        {"face_id": face_id, "user_id": user1_id},
+    )
 
     try:
         # 2. User 1 rejects
@@ -256,11 +284,25 @@ async def test_group_photo_rejection_deletes_storage(
         )
 
         # 3. Verify
-        assert result == "rejected"
+        assert result == "in_review"
+        mock_storage.delete_storage_key.assert_not_called()
+        await _team_removes(approval_service, photo_id, event_creator_id)
         mock_storage.delete_storage_key.assert_called_once_with("test/reject.jpg")
 
         photo = await photo_queries.AsyncQuerier(db_conn).get_photo_by_id(id=photo_id)
         assert photo.status == "rejected"
+
+        # No face data is kept from a rejected photo.
+        faces_left = await db_conn.execute(
+            text("SELECT COUNT(*) FROM photo_faces WHERE photo_id = :photo_id"),
+            {"photo_id": photo_id},
+        )
+        assert faces_left.scalar_one() == 0
+        matches_left = await db_conn.execute(
+            text("SELECT COUNT(*) FROM face_matches WHERE photo_face_id = :face_id"),
+            {"face_id": face_id},
+        )
+        assert matches_left.scalar_one() == 0
 
     finally:
         await db_conn.execute(
@@ -278,12 +320,12 @@ async def test_group_photo_rejection_deletes_storage(
 
 
 @pytest.mark.asyncio
-async def test_rejection_removes_photo_from_every_user(
+async def test_removal_by_the_team_hides_photo_from_every_user(
     approval_service: PhotoApprovalService,
     mock_storage: AsyncMock,
     db_conn,
 ) -> None:
-    """A rejection must delete all approval rows and hide the photo from lists."""
+    """A removal must delete all approval rows and hide the photo from lists."""
     event_id = uuid.uuid4()
     photo_id = uuid.uuid4()
 
@@ -301,8 +343,7 @@ async def test_rejection_removes_photo_from_every_user(
     user_ids = []
     for _ in range(3):
         u = await uq.create_user(
-            email=f"reject-all-{uuid.uuid4()}@test.com", hashed_password="hash"
-        )
+            email=f"reject-all-{uuid.uuid4()}@test.com", hashed_password="hash", discord_id=None)
         user_ids.append(u.id)
 
     uploader_id, rejecter_id, other_id = user_ids
@@ -346,7 +387,8 @@ async def test_rejection_removes_photo_from_every_user(
         result = await approval_service.decide(
             photo_id=photo_id, user_id=rejecter_id, decision="rejected"
         )
-        assert result == "rejected"
+        assert result == "in_review"
+        await _team_removes(approval_service, photo_id, event_creator_id)
 
         # Photo is rejected.
         photo = await pq.get_photo_by_id(id=photo_id)
@@ -413,8 +455,7 @@ async def test_list_excludes_rejected_photos_even_with_leftover_rows(
     event_creator_id = staff.id
 
     user = await uq.create_user(
-        email=f"list-rejected-{uuid.uuid4()}@test.com", hashed_password="hash"
-    )
+        email=f"list-rejected-{uuid.uuid4()}@test.com", hashed_password="hash", discord_id=None)
     user_id = user.id
 
     event = await eq.create_event(
