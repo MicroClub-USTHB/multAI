@@ -48,16 +48,24 @@ function PhotoTile({
             Unavailable
           </div>
         ) : (
-          <img
-            src={eventPhotoImageUrl(eventId, photo.id, 'thumb')}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            className="size-full object-cover"
-            onError={() => setFailed(true)}
-          />
+          <a
+            href={eventPhotoImageUrl(eventId, photo.id)}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Open the photo full size"
+            className="block size-full"
+          >
+            <img
+              src={eventPhotoImageUrl(eventId, photo.id, 'thumb')}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              className="size-full object-cover"
+              onError={() => setFailed(true)}
+            />
+          </a>
         )}
-        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/60 to-transparent px-2 pt-6 pb-1.5 text-[10px] font-medium text-white">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/60 to-transparent px-2 pt-6 pb-1.5 text-[10px] font-medium text-white">
           <span>{photo.status}</span>
           <span>
             {photo.face_count} {photo.face_count === 1 ? 'face' : 'faces'}
