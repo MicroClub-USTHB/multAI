@@ -58,7 +58,7 @@ SELECT id, user_id, name, created_at, updated_at FROM user_albums WHERE id = :p1
 
 
 LIST_ALBUM_PHOTOS = """-- name: list_album_photos \\:many
-SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at,
+SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at, p.low_confidence_faces, p.low_confidence_reviewed_at,
   (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)\\:\\:int AS face_count
 FROM user_album_photos ap
 JOIN photos p ON p.id = ap.photo_id
@@ -83,6 +83,8 @@ class ListAlbumPhotosRow:
     drive_synced_at: Optional[datetime.datetime]
     source: str
     storage_cleaned_at: Optional[datetime.datetime]
+    low_confidence_faces: bool
+    low_confidence_reviewed_at: Optional[datetime.datetime]
     face_count: int
 
 
@@ -111,7 +113,7 @@ class ListAlbumsRow:
 
 
 LIST_FAVORITE_PHOTOS = """-- name: list_favorite_photos \\:many
-SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at,
+SELECT p.id, p.event_id, p.uploaded_by, p.storage_key, p.taken_at, p.day_number, p.visibility, p.status, p.created_at, p.drive_file_id, p.drive_synced_at, p.source, p.storage_cleaned_at, p.low_confidence_faces, p.low_confidence_reviewed_at,
   (SELECT COUNT(*) FROM photo_faces pf2 WHERE pf2.photo_id = p.id)\\:\\:int AS face_count
 FROM user_photo_favorites f
 JOIN photos p ON p.id = f.photo_id
@@ -136,6 +138,8 @@ class ListFavoritePhotosRow:
     drive_synced_at: Optional[datetime.datetime]
     source: str
     storage_cleaned_at: Optional[datetime.datetime]
+    low_confidence_faces: bool
+    low_confidence_reviewed_at: Optional[datetime.datetime]
     face_count: int
 
 
@@ -221,7 +225,9 @@ class AsyncQuerier:
                 drive_synced_at=row[10],
                 source=row[11],
                 storage_cleaned_at=row[12],
-                face_count=row[13],
+                low_confidence_faces=row[13],
+                low_confidence_reviewed_at=row[14],
+                face_count=row[15],
             )
 
     async def list_albums(self, *, user_id: uuid.UUID) -> AsyncIterator[ListAlbumsRow]:
@@ -253,7 +259,9 @@ class AsyncQuerier:
                 drive_synced_at=row[10],
                 source=row[11],
                 storage_cleaned_at=row[12],
-                face_count=row[13],
+                low_confidence_faces=row[13],
+                low_confidence_reviewed_at=row[14],
+                face_count=row[15],
             )
 
     async def remove_album_photo(self, *, album_id: uuid.UUID, photo_id: uuid.UUID) -> None:
