@@ -11,6 +11,7 @@ from app.service.session import SessionService
 from app.service.staged_upload_storage import StagedUploadStorageService
 from app.service.staff_drive import StaffDriveService
 from app.service.staff_notifications import StaffNotificationsService
+from app.service.photo_failures import PhotoFailuresService
 from app.service.staff_user import StaffUserService
 
 from app.service.audit import AuditService
@@ -26,6 +27,7 @@ from app.service.password_reset import PasswordResetService
 from db.generated import devices as device_queries
 from db.generated import photo_approvals as photo_approval_queries
 from db.generated import photo_reviews as photo_review_queries
+from db.generated import photo_processing_dlq as photo_dlq_queries
 from db.generated import processing_jobs as processing_job_queries
 from db.generated import photo_faces as photo_face_queries
 from db.generated import photos as photo_queries
@@ -190,6 +192,12 @@ class Container:
             notification_service=self.user_notifications_service,
             staff_user_querier=self.staff_user_querier,
             staff_notifications_service=self.staff_notifications_service,
+        )
+
+        self.photo_dlq_querier = photo_dlq_queries.AsyncQuerier(conn)
+        self.photo_failures_service = PhotoFailuresService(
+            dlq_querier=self.photo_dlq_querier,
+            photo_approval_service=self.photo_approval_service,
         )
 
         self.past_photo_match_service = PastPhotoMatchService(

@@ -136,7 +136,11 @@ class PhotoApprovalService:
     async def remove_reviewed(self, review_id: UUID, *, staff_id: UUID) -> PhotoReview:
         """The team accepts the removal request: the photo is gone for everyone."""
         review = await self._close_review(review_id, status="rejected", staff_id=staff_id)
-        photo_id = review.photo_id
+        await self.remove_photo(review.photo_id)
+        return review
+
+    async def remove_photo(self, photo_id: UUID) -> None:
+        """Delete a photo for everyone: its files, face data and approvals."""
         members = await self._members_of(photo_id)
         await self._photo_querier.update_photo_status(id=photo_id, status="rejected")
         await self._delete_photo_storage(photo_id)
@@ -148,7 +152,6 @@ class PhotoApprovalService:
         )
         # Issue #146: tell everyone in it the group photo is gone.
         await self._notify(members, "photo_rejected", photo_id)
-        return review
 
     async def _close_review(
         self, review_id: UUID, *, status: str, staff_id: UUID

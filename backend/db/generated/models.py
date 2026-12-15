@@ -26,6 +26,12 @@ class EventStatus(str, enum.Enum):
     ARCHIVED = "archived"
 
 
+class PhotoDlqStatus(str, enum.Enum):
+    OPEN = "open"
+    RETRIED = "retried"
+    REMOVED = "removed"
+
+
 class PhotoStatus(str, enum.Enum):
     PENDING = "pending"
     APPROVED = "approved"
@@ -162,6 +168,20 @@ class PhotoFace:
     face_index: int
     embedding: Optional[Any]
     bbox: Optional[str]
+    created_at: datetime.datetime
+
+
+@dataclasses.dataclass()
+class PhotoProcessingDlq:
+    id: uuid.UUID
+    photo_id: uuid.UUID
+    event_id: uuid.UUID
+    payload: Any
+    error: str
+    attempts: int
+    status: Any
+    resolved_by: Optional[uuid.UUID]
+    resolved_at: Optional[datetime.datetime]
     created_at: datetime.datetime
 
 

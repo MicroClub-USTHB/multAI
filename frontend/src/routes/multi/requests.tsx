@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react';
 import type { UploadRequestGroupSummary } from '@/features/multi/uploads/types';
 
 import { PageHeader } from '@/components/PageHeader';
+import { PhotoFailuresSection } from '@/features/multi/photo-failures/components/photo-failures-section';
+import { usePhotoFailures } from '@/features/multi/photo-failures/hooks';
 import { PhotoReviewsSection } from '@/features/multi/photo-reviews/components/photo-reviews-section';
 import { usePhotoReviews } from '@/features/multi/photo-reviews/hooks';
 import { UploadGroupReviewDialog } from '@/features/multi/uploads/components/upload-group-review-dialog';
@@ -12,7 +14,16 @@ import { useUploadGroups } from '@/features/multi/uploads/hooks';
 import { useAuth } from '@/hooks/useAuth';
 import { Card, CardContent, Tabs, TabsList, TabsTrigger } from '@/shared/ui';
 
+type Section = 'uploads' | 'removals' | 'failed';
+
+const SECTIONS: Section[] = ['uploads', 'removals', 'failed'];
+
 export const Route = createFileRoute('/multi/requests')({
+  // ?section=failed opens the failed photos, e.g. from a notification.
+  validateSearch: (search: Record<string, unknown>): { section?: Section } =>
+    SECTIONS.includes(search.section as Section)
+      ? { section: search.section as Section }
+      : {},
   component: RouteComponent,
 });
 
@@ -25,13 +36,14 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: 'all', label: 'All' },
 ];
 
-type Section = 'uploads' | 'removals';
-
 function RouteComponent() {
   const { user } = useAuth();
   const canModerate = user?.role === 'multi_team_lead' || user?.role === 'admin';
-  const [section, setSection] = useState<Section>('uploads');
+  const search = Route.useSearch();
+  const [section, setSection] = useState<Section>(search.section ?? 'uploads');
   const { total: removalCount } = usePhotoReviews('pending');
+  // Only team leads and admins may see or act on failed photos.
+  const { total: failedCount } = usePhotoFailures(canModerate);
 
   return (
     <div className="space-y-6 p-4 md:p-6">
@@ -49,10 +61,20 @@ function RouteComponent() {
               {removalCount}
             </span>
           </TabsTrigger>
+          {canModerate ? (
+            <TabsTrigger value="failed">
+              Failed photos
+              <span className="text-muted-foreground ml-1.5 text-xs tabular-nums">
+                {failedCount}
+              </span>
+            </TabsTrigger>
+          ) : null}
         </TabsList>
       </Tabs>
       {section === 'uploads' ? (
         <UploadRequests canModerate={canModerate} />
+      ) : section === 'failed' && canModerate ? (
+        <PhotoFailuresSection />
       ) : (
         <PhotoReviewsSection canModerate={canModerate} />
       )}

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from typing import TYPE_CHECKING
 from collections.abc import Awaitable, Callable
@@ -38,10 +39,13 @@ from db.generated import models
 from db.generated import photo_faces as photo_face_queries
 from db.generated import photos as photo_queries
 from db.generated import processing_jobs as processing_job_queries
+from db.generated import staff_user as staff_user_queries
+from db.generated import photo_processing_dlq as photo_dlq_queries
 from db.generated.photo_faces import InsertPhotoFaceWithApprovalParams
 
 if TYPE_CHECKING:
     from app.service.photo_approval import PhotoApprovalService
+    from app.service.staff_notifications import StaffNotificationsService
     from app.service.user_preferences import UserPreferencesService
 
 
@@ -49,6 +53,7 @@ if TYPE_CHECKING:
 # a photo nobody is found on waits in a face_recheck job for its second check.
 FIRST_CHECK_JOB = "face_detection"
 RECHECK_JOB = "face_recheck"
+PROCESSING_FAILED_NOTIFICATION = "photo_processing_failed"
 
 
 class PhotoApprovalDecision(str, Enum):
@@ -136,6 +141,82 @@ class PhotoWorker:
             logger.info("Photo %s is waiting for its second check", photo_id)
             return False
         return True
+
+    @staticmethod
+    async def record_give_up(
+        event: PhotoProcessEvent,
+        exc: Exception,
+        *,
+        photo_querier: photo_queries.AsyncQuerier,
+        processing_job_querier: processing_job_queries.AsyncQuerier,
+        staff_user_querier: staff_user_queries.AsyncQuerier,
+        staff_notifications_service: StaffNotificationsService,
+        dlq_querier: photo_dlq_queries.AsyncQuerier,
+        payload: dict[str, object] | None = None,
+        attempts: int = 1,
+    ) -> None:
+        """Make a photo that failed every retry visible to the multi team.
+
+        Each failed attempt rolled its transaction back, job row included, so
+        without this the photo stays pending with nothing saying why. Runs in
+        a transaction of its own: marks the job failed, keeps the photo in the
+        dead-letter queue until a team lead retries or removes it, and tells
+        the uploader and the team leads."""
+        photo = await photo_querier.get_photo_by_id(id=event.photo_id)
+        if photo is None:
+            # Deleted meanwhile: nobody is waiting for it.
+            return
+        job = await processing_job_querier.get_processing_job_by_photo_id(
+            photo_id=event.photo_id
+        )
+        if job is None or job.status == models.ProcessingJobStatus.COMPLETED:
+            job = await processing_job_querier.create_processing_job(
+                photo_id=event.photo_id,
+                job_type=RECHECK_JOB if event.check > 1 else FIRST_CHECK_JOB,
+            )
+        if job is not None:
+            await processing_job_querier.update_processing_job_status(
+                id=job.id, status="failed"
+            )
+
+        error = f"{type(exc).__name__}: {exc}"[:500]
+        entry = await dlq_querier.upsert_open_photo_dlq(
+            photo_dlq_queries.UpsertOpenPhotoDlqParams(
+                photo_id=event.photo_id,
+                event_id=photo.event_id,
+                payload=payload or event.model_dump(mode="json"),
+                error=error,
+                attempts=attempts,
+            )
+        )
+
+        recipients: list[uuid.UUID] = []
+        if photo.uploaded_by is not None:
+            recipients.append(photo.uploaded_by)
+        async for staff_id in staff_user_querier.list_reviewer_ids():
+            if staff_id not in recipients:
+                recipients.append(staff_id)
+        for staff_id in recipients:
+            await staff_notifications_service.create_notification(
+                staff_user_id=staff_id,
+                type=PROCESSING_FAILED_NOTIFICATION,
+                payload={
+                    "title": "Photo could not be processed",
+                    "message": (
+                        "Face matching kept failing for this photo, so no "
+                        "member received it. Retry or remove it on the Requests page."
+                    ),
+                    "photo_failure_id": str(entry.id) if entry else None,
+                    "photo_id": str(event.photo_id),
+                    "event_id": str(photo.event_id),
+                    "error": error,
+                },
+            )
+        logger.error(
+            "Photo %s failed every retry; job marked failed, %d staff notified",
+            event.photo_id,
+            len(recipients),
+        )
 
     @classmethod
     async def analyze(
@@ -251,7 +332,7 @@ class PhotoWorker:
             logger.exception(
                 "Single face match failed for photo %s: %s", event.photo_id, exc
             )
-            return None
+            raise
 
     async def _handle_group_photo(
         self, event: PhotoProcessEvent, faces: list[DetectedFace]
@@ -329,10 +410,15 @@ class PhotoWorker:
                 await self._approval_service.decide(  # type: ignore[union-attr]
                     photo_id=event.photo_id, user_id=user_id, decision="approved"
                 )
-                logger.info("Auto-approved group photo %s for user %s", event.photo_id, user_id)
+                logger.info(
+                    "Auto-approved group photo %s for user %s", event.photo_id, user_id
+                )
             except Exception as exc:
                 logger.warning(
-                    "Auto-approve failed for user %s on photo %s: %s", user_id, event.photo_id, exc
+                    "Auto-approve failed for user %s on photo %s: %s",
+                    user_id,
+                    event.photo_id,
+                    exc,
                 )
 
         if approvals_created == 0:
@@ -369,9 +455,7 @@ class PhotoWorker:
             NatsSubjects.PHOTO_PROCESS, again.model_dump_json().encode("utf-8")
         )
 
-    async def _job_for(
-        self, event: PhotoProcessEvent
-    ) -> models.ProcessingJob | None:
+    async def _job_for(self, event: PhotoProcessEvent) -> models.ProcessingJob | None:
         """The job this check completes: the waiting one on a second check."""
         if self._pj_querier is None:
             return None
@@ -527,6 +611,28 @@ async def run_worker() -> None:
     # The API applies migrations on start and Watchtower can recreate this
     # worker before that finishes: wait briefly so the first messages do not
     # hit a schema that is still migrating.
+    async def give_up(data: bytes, exc: Exception, attempts: int) -> None:
+        event = PhotoWorker._parse_event(data)
+        if event is None:
+            return
+        try:
+            payload = json.loads(data)
+        except ValueError:
+            payload = None
+        async with engine.begin() as conn:
+            container = Container(conn)
+            await PhotoWorker.record_give_up(
+                event,
+                exc,
+                photo_querier=container.photo_querier,
+                processing_job_querier=container.processing_job_querier,
+                staff_user_querier=container.staff_user_querier,
+                staff_notifications_service=container.staff_notifications_service,
+                dlq_querier=container.photo_dlq_querier,
+                payload=payload,
+                attempts=attempts,
+            )
+
     await wait_for_schema()
     await NatsClient.js_subscribe(
         subject=NatsSubjects.PHOTO_PROCESS,
@@ -536,6 +642,7 @@ async def run_worker() -> None:
         max_ack_pending=worker_settings.max_in_flight,
         ack_wait_seconds=worker_settings.ack_wait_seconds,
         max_deliver=worker_settings.max_deliver,
+        on_give_up=give_up,
     )
 
     logger.info(
