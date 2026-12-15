@@ -101,7 +101,7 @@ async def test_give_up_hook_runs_only_on_the_last_delivery() -> None:
     await NatsClient._settle_failed_message(
         last, "photo.process", error, on_give_up=on_give_up
     )
-    on_give_up.assert_awaited_once_with(last.data, error)
+    on_give_up.assert_awaited_once_with(last.data, error, MAX_DELIVERIES)
     last.term.assert_awaited_once()
 
 

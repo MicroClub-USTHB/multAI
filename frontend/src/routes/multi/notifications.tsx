@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { Bell, CheckCheck, RefreshCcw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
@@ -300,6 +300,15 @@ function NotificationRow({
 				</button>
 
 				<div className='flex shrink-0 items-center gap-2'>
+					{notification.type === 'photo_processing_failed' ? (
+						<Button
+							render={
+								<Link to='/multi/requests' search={{ section: 'failed' }} />
+							}
+						>
+							Review failed photo
+						</Button>
+					) : null}
 					{!isRead ? (
 						<Button
 							variant='outline'

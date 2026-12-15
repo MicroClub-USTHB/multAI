@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from typing import TYPE_CHECKING
 from collections.abc import Awaitable, Callable
@@ -39,6 +40,7 @@ from db.generated import photo_faces as photo_face_queries
 from db.generated import photos as photo_queries
 from db.generated import processing_jobs as processing_job_queries
 from db.generated import staff_user as staff_user_queries
+from db.generated import photo_processing_dlq as photo_dlq_queries
 from db.generated.photo_faces import InsertPhotoFaceWithApprovalParams
 
 if TYPE_CHECKING:
@@ -149,13 +151,17 @@ class PhotoWorker:
         processing_job_querier: processing_job_queries.AsyncQuerier,
         staff_user_querier: staff_user_queries.AsyncQuerier,
         staff_notifications_service: StaffNotificationsService,
+        dlq_querier: photo_dlq_queries.AsyncQuerier,
+        payload: dict[str, object] | None = None,
+        attempts: int = 1,
     ) -> None:
         """Make a photo that failed every retry visible to the multi team.
 
         Each failed attempt rolled its transaction back, job row included, so
         without this the photo stays pending with nothing saying why. Runs in
-        a transaction of its own: marks the job failed and tells the uploader
-        and the team leads."""
+        a transaction of its own: marks the job failed, keeps the photo in the
+        dead-letter queue until a team lead retries or removes it, and tells
+        the uploader and the team leads."""
         photo = await photo_querier.get_photo_by_id(id=event.photo_id)
         if photo is None:
             # Deleted meanwhile: nobody is waiting for it.
@@ -173,6 +179,17 @@ class PhotoWorker:
                 id=job.id, status="failed"
             )
 
+        error = f"{type(exc).__name__}: {exc}"[:500]
+        entry = await dlq_querier.upsert_open_photo_dlq(
+            photo_dlq_queries.UpsertOpenPhotoDlqParams(
+                photo_id=event.photo_id,
+                event_id=photo.event_id,
+                payload=payload or event.model_dump(mode="json"),
+                error=error,
+                attempts=attempts,
+            )
+        )
+
         recipients: list[uuid.UUID] = []
         if photo.uploaded_by is not None:
             recipients.append(photo.uploaded_by)
@@ -187,11 +204,12 @@ class PhotoWorker:
                     "title": "Photo could not be processed",
                     "message": (
                         "Face matching kept failing for this photo, so no "
-                        "member received it. Upload it again or contact an admin."
+                        "member received it. Retry or remove it on the Requests page."
                     ),
+                    "photo_failure_id": str(entry.id) if entry else None,
                     "photo_id": str(event.photo_id),
                     "event_id": str(photo.event_id),
-                    "error": f"{type(exc).__name__}: {exc}"[:500],
+                    "error": error,
                 },
             )
         logger.error(
@@ -593,10 +611,14 @@ async def run_worker() -> None:
     # The API applies migrations on start and Watchtower can recreate this
     # worker before that finishes: wait briefly so the first messages do not
     # hit a schema that is still migrating.
-    async def give_up(data: bytes, exc: Exception) -> None:
+    async def give_up(data: bytes, exc: Exception, attempts: int) -> None:
         event = PhotoWorker._parse_event(data)
         if event is None:
             return
+        try:
+            payload = json.loads(data)
+        except ValueError:
+            payload = None
         async with engine.begin() as conn:
             container = Container(conn)
             await PhotoWorker.record_give_up(
@@ -606,6 +628,9 @@ async def run_worker() -> None:
                 processing_job_querier=container.processing_job_querier,
                 staff_user_querier=container.staff_user_querier,
                 staff_notifications_service=container.staff_notifications_service,
+                dlq_querier=container.photo_dlq_querier,
+                payload=payload,
+                attempts=attempts,
             )
 
     await wait_for_schema()

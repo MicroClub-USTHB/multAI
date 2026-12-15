@@ -166,12 +166,13 @@ class NatsClient:
         max_ack_pending: int | None = None,
         ack_wait_seconds: float | None = None,
         max_deliver: int | None = None,
-        on_give_up: Callable[[bytes, Exception], Awaitable[None]] | None = None,
+        on_give_up: Callable[[bytes, Exception, int], Awaitable[None]] | None = None,
     ) -> None:
         """Push-subscribe a durable consumer.
 
-        on_give_up, when given, is called with the message data and the last
-        error once the message has failed its final retry, before it is
+        on_give_up, when given, is called with the message data, the last
+        error and the number of deliveries once the message has failed its
+        final retry, before it is
         terminated, so the caller can record the failure somewhere visible.
 
         max_ack_pending, ack_wait_seconds and max_deliver, when given, are
@@ -236,7 +237,7 @@ class NatsClient:
         msg: Msg,
         subject_name: str,
         exc: Exception,
-        on_give_up: Callable[[bytes, Exception], Awaitable[None]] | None = None,
+        on_give_up: Callable[[bytes, Exception, int], Awaitable[None]] | None = None,
     ) -> None:
         """Retry a failed message later, then give up on it.
 
@@ -259,7 +260,7 @@ class NatsClient:
             )
             if on_give_up is not None:
                 try:
-                    await on_give_up(msg.data, exc)
+                    await on_give_up(msg.data, exc, delivered)
                 except Exception:
                     logger.exception(
                         "Recording the give-up of a message from %s failed",

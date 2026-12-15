@@ -565,6 +565,7 @@ async def test_give_up_marks_job_failed_and_notifies_uploader_and_leads(
     )
     mock_pj_querier.get_processing_job_by_photo_id.return_value = None
     notifications = AsyncMock()
+    dlq = AsyncMock()
 
     await PhotoWorker.record_give_up(
         sample_event,
@@ -573,6 +574,8 @@ async def test_give_up_marks_job_failed_and_notifies_uploader_and_leads(
         processing_job_querier=mock_pj_querier,
         staff_user_querier=_staff_querier(lead, uploader),
         staff_notifications_service=notifications,
+        dlq_querier=dlq,
+        attempts=10,
     )
 
     job = mock_pj_querier.create_processing_job.return_value
@@ -587,6 +590,11 @@ async def test_give_up_marks_job_failed_and_notifies_uploader_and_leads(
     payload = notifications.create_notification.call_args.kwargs["payload"]
     assert payload["photo_id"] == str(sample_event.photo_id)
     assert payload["title"]
+    assert payload["photo_failure_id"] == str(dlq.upsert_open_photo_dlq.return_value.id)
+    entry = dlq.upsert_open_photo_dlq.call_args.args[0]
+    assert entry.photo_id == sample_event.photo_id
+    assert entry.attempts == 10
+    assert entry.payload["photo_id"] == str(sample_event.photo_id)
 
 
 @pytest.mark.asyncio
@@ -595,6 +603,7 @@ async def test_give_up_on_a_deleted_photo_does_nothing(
 ):
     mock_photo_querier.get_photo_by_id.return_value = None
     notifications = AsyncMock()
+    dlq = AsyncMock()
 
     await PhotoWorker.record_give_up(
         sample_event,
@@ -603,7 +612,9 @@ async def test_give_up_on_a_deleted_photo_does_nothing(
         processing_job_querier=mock_pj_querier,
         staff_user_querier=_staff_querier(uuid.uuid4()),
         staff_notifications_service=notifications,
+        dlq_querier=dlq,
     )
 
     mock_pj_querier.update_processing_job_status.assert_not_awaited()
+    dlq.upsert_open_photo_dlq.assert_not_awaited()
     notifications.create_notification.assert_not_awaited()
