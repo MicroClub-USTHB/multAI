@@ -225,7 +225,7 @@ export function FullScreenSpinner() {
 
 /** Loading placeholder block (shadcn Skeleton). */
 export function Skeleton({ className }: { className?: string }) {
-  return <div aria-hidden className={clsx('bg-muted animate-pulse rounded-lg', className)} />
+  return <div aria-hidden className={clsx('bg-muted shimmer rounded-lg', className)} />
 }
 
 /** Error state for a failed query, with a retry. */

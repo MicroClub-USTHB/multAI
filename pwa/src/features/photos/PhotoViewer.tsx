@@ -1,9 +1,10 @@
 import { ChevronLeft, ChevronRight, Download, Share, X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { Portal } from '../../components/Portal'
 import { Spinner } from '../../components/ui'
 import { IS_IOS, saveBlob } from '../../lib/download'
+import { coverFrom, EASE_DRAWER, EASE_OUT, onScreen, prefersReducedMotion } from '../../lib/motion'
 import { canDisplay, fetchPhotoBlob, isServerCopy, type Photo, photoFileName } from './api'
 import { peekThumbnail } from './thumbnails'
 
@@ -16,6 +17,155 @@ const TAKEN = new Intl.DateTimeFormat('en-US', {
 })
 
 type Loaded = { blob: Blob; id: string; url: string }
+
+/** The grid tile a photo was opened from, if it is still on screen. */
+function tileOf(photoId: string): HTMLElement | null {
+  const tile = document.querySelector<HTMLElement>(`[data-photo-tile="${CSS.escape(photoId)}"]`)
+  return tile && onScreen(tile.getBoundingClientRect()) ? tile : null
+}
+
+/**
+ * The viewer's motion: the photo grows out of its tile on open, follows the
+ * finger on a swipe down, and shrinks back into its tile on close. Without a
+ * tile on screen (approvals, or scrolled away) it fades instead. While open,
+ * the tile itself is hidden, so the photo looks lifted out of the grid.
+ */
+function useViewerMotion(photoId: string | undefined, onClose: () => void) {
+  const image = useRef<HTMLImageElement>(null)
+  const backdrop = useRef<HTMLDivElement>(null)
+  const chrome = useRef<HTMLElement[]>([])
+  const opened = useRef(false)
+  const closing = useRef(false)
+  const reduced = useRef(prefersReducedMotion())
+
+  // Hide the tile of the photo on screen; show it again when leaving it.
+  useEffect(() => {
+    if (!photoId) return
+    const tile = document.querySelector<HTMLElement>(`[data-photo-tile="${CSS.escape(photoId)}"]`)
+    if (tile) tile.style.visibility = 'hidden'
+    return () => {
+      if (tile) tile.style.visibility = ''
+    }
+  }, [photoId])
+
+  /** Runs once, when the first picture of the photo is on screen. */
+  const playOpen = useCallback(() => {
+    const img = image.current
+    if (opened.current || !img || !photoId) return
+    opened.current = true
+    const tile = reduced.current ? null : tileOf(photoId)
+    const backdropIn = { duration: reduced.current ? 150 : 260, easing: EASE_OUT }
+    backdrop.current?.animate([{ opacity: 0 }, { opacity: 1 }], backdropIn)
+    chrome.current.forEach((el) =>
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { ...backdropIn, delay: 80, fill: 'backwards' }),
+    )
+    if (!tile) {
+      img.animate(
+        [
+          { opacity: 0, transform: 'scale(0.96)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        {
+          duration: reduced.current ? 150 : 240,
+          easing: EASE_OUT,
+        },
+      )
+      return
+    }
+    const from = coverFrom(tile.getBoundingClientRect(), img.getBoundingClientRect())
+    img.animate([from, { clipPath: 'inset(0px 0px round 0px)', transform: 'none' }], {
+      duration: 360,
+      easing: EASE_DRAWER,
+    })
+  }, [photoId])
+
+  /** Close with the photo going home to its tile, from wherever it is now. */
+  const close = useCallback(() => {
+    const img = image.current
+    if (closing.current) return
+    closing.current = true
+    const tile = photoId && !reduced.current ? tileOf(photoId) : null
+    const duration = reduced.current ? 120 : 280
+    for (const el of [backdrop.current, ...chrome.current]) {
+      el?.animate([{ opacity: getComputedStyle(el).opacity }, { opacity: 0 }], {
+        duration,
+        easing: EASE_OUT,
+        fill: 'forwards',
+      })
+    }
+    if (!img) return onClose()
+    const current = img.style.transform || 'none'
+    img.style.transform = ''
+    let move: Animation
+    if (tile) {
+      // Measure without the drag offset: coverFrom works from the resting box.
+      const to = coverFrom(tile.getBoundingClientRect(), img.getBoundingClientRect())
+      move = img.animate([{ clipPath: 'inset(0px 0px round 0px)', transform: current }, to], {
+        duration,
+        easing: EASE_DRAWER,
+        fill: 'forwards',
+      })
+    } else {
+      move = img.animate(
+        [
+          { opacity: 1, transform: current },
+          { opacity: 0, transform: `${current === 'none' ? '' : current} scale(0.92)`.trim() },
+        ],
+        { duration, easing: EASE_OUT, fill: 'forwards' },
+      )
+    }
+    move.onfinish = onClose
+    move.oncancel = onClose
+  }, [onClose, photoId])
+
+  // A picture already decoded (the cached thumbnail) fires no load event to wait for.
+  useLayoutEffect(() => {
+    if (image.current?.complete && image.current.naturalWidth) playOpen()
+  })
+
+  /** Swipe down: the photo follows the finger and the black behind it thins. */
+  const drag = useCallback((dy: number) => {
+    const img = image.current
+    if (!img || closing.current) return
+    const pull = Math.max(0, dy)
+    const progress = Math.min(pull / (window.innerHeight * 0.6), 1)
+    img.style.transform = `translateY(${pull}px) scale(${1 - progress * 0.25})`
+    if (backdrop.current) backdrop.current.style.opacity = String(1 - progress * 0.85)
+    chrome.current.forEach((el) => (el.style.opacity = String(1 - progress * 2)))
+  }, [])
+
+  /** Let go: far or fast enough closes, otherwise the photo settles back. */
+  const release = useCallback(
+    (dy: number, msElapsed: number) => {
+      const img = image.current
+      if (!img || closing.current) return
+      const velocity = dy / Math.max(msElapsed, 1)
+      if (dy > 120 || (dy > 30 && velocity > 0.5)) {
+        // The backdrop and bars fade on from where the drag left them.
+        return close()
+      }
+      const current = img.style.transform
+      img.style.transform = ''
+      img.animate([{ transform: current || 'none' }, { transform: 'none' }], {
+        duration: 260,
+        easing: EASE_DRAWER,
+      })
+      for (const el of [backdrop.current, ...chrome.current]) {
+        if (!el) continue
+        const from = el.style.opacity
+        el.style.opacity = ''
+        el.animate([{ opacity: from || '1' }, { opacity: 1 }], { duration: 200, easing: EASE_OUT })
+      }
+    },
+    [close],
+  )
+
+  const setChrome = (index: number) => (el: HTMLElement | null) => {
+    if (el) chrome.current[index] = el
+  }
+
+  return { backdrop, close, drag, image, playOpen, release, setChrome }
+}
 
 /**
  * The photo on screen, in two steps: the 1600 px copy first, so it shows
@@ -97,7 +247,11 @@ export function PhotoViewer({
   const [saving, setSaving] = useState(false)
   const [zoomed, setZoomed] = useState(false)
   const [notice, setNotice] = useState<null | string>(null)
-  const touchStart = useRef<null | { x: number; y: number }>(null)
+  const touchStart = useRef<null | { at: number; vertical: boolean | null; x: number; y: number }>(
+    null,
+  )
+  const motion = useViewerMotion(photo?.id, onClose)
+  const close = motion.close
   const lastTap = useRef(0)
   const closeButton = useRef<HTMLButtonElement>(null)
 
@@ -122,13 +276,13 @@ export function PhotoViewer({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') close()
       if (event.key === 'ArrowLeft') go(index - 1)
       if (event.key === 'ArrowRight') go(index + 1)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [go, index, onClose])
+  }, [close, go, index])
 
   if (!photo) return null
 
@@ -193,14 +347,18 @@ export function PhotoViewer({
       <div
         aria-label="Photo viewer"
         aria-modal
-        className="fixed inset-0 z-50 flex animate-[fade-in_150ms_ease-out] flex-col bg-black text-white"
+        className="fixed inset-0 z-50 flex flex-col text-white"
         role="dialog"
       >
-        <header className="pt-safe absolute inset-x-0 top-0 z-10 flex items-center justify-between bg-gradient-to-b from-black/70 to-transparent px-2 pb-6">
+        <div aria-hidden className="absolute inset-0 bg-black" ref={motion.backdrop} />
+        <header
+          ref={motion.setChrome(0)}
+          className="pt-safe absolute inset-x-0 top-0 z-10 flex items-center justify-between bg-gradient-to-b from-black/70 to-transparent px-2 pb-6"
+        >
           <button
             aria-label="Close"
             className="rounded-full p-3 transition-colors hover:bg-white/10"
-            onClick={onClose}
+            onClick={close}
             ref={closeButton}
             type="button"
           >
@@ -215,8 +373,9 @@ export function PhotoViewer({
         <div
           className={
             zoomed
-              ? 'flex-1 overflow-auto overscroll-contain'
-              : 'relative flex flex-1 touch-pan-y items-center justify-center overflow-hidden sm:cursor-zoom-in'
+              ? 'relative flex-1 overflow-auto overscroll-contain'
+              : // touch-none: a swipe down drags the photo instead of the page.
+                'relative flex flex-1 touch-none items-center justify-center overflow-hidden sm:cursor-zoom-in'
           }
           onClick={() => {
             const now = Date.now()
@@ -233,11 +392,29 @@ export function PhotoViewer({
             if (!start || zoomed) return
             const dx = e.changedTouches[0].clientX - start.x
             const dy = e.changedTouches[0].clientY - start.y
-            if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) go(dx > 0 ? index - 1 : index + 1)
-            else if (dy > 120 && Math.abs(dy) > Math.abs(dx)) onClose()
+            if (start.vertical) motion.release(dy, Date.now() - start.at)
+            else if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy))
+              go(dx > 0 ? index - 1 : index + 1)
+          }}
+          onTouchMove={(e) => {
+            const start = touchStart.current
+            // One finger only: a second one would make the photo jump.
+            if (!start || zoomed || e.touches.length > 1) return
+            const dx = e.touches[0].clientX - start.x
+            const dy = e.touches[0].clientY - start.y
+            // Decide the direction once, after a few pixels.
+            if (start.vertical === null && Math.hypot(dx, dy) > 8)
+              start.vertical = dy > 0 && Math.abs(dy) > Math.abs(dx)
+            if (start.vertical) motion.drag(dy)
           }}
           onTouchStart={(e) => {
-            touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
+            if (e.touches.length > 1) return
+            touchStart.current = {
+              at: Date.now(),
+              vertical: null,
+              x: e.touches[0].clientX,
+              y: e.touches[0].clientY,
+            }
           }}
         >
           {screen || placeholder ? (
@@ -250,6 +427,8 @@ export function PhotoViewer({
               }
               draggable={false}
               key={photo.id}
+              onLoad={motion.playOpen}
+              ref={motion.image}
               src={screen?.url ?? placeholder ?? undefined}
             />
           ) : null}
@@ -273,7 +452,10 @@ export function PhotoViewer({
           ) : null}
         </div>
 
-        <footer className="pb-safe bg-gradient-to-t from-black/90 to-black/50 px-4 pt-3 sm:flex sm:items-center sm:gap-6 sm:px-8 sm:pb-2">
+        <footer
+          ref={motion.setChrome(1)}
+          className="pb-safe relative bg-gradient-to-t from-black/90 to-black/50 px-4 pt-3 sm:flex sm:items-center sm:gap-6 sm:px-8 sm:pb-2"
+        >
           <div className="min-w-0 sm:flex-1">
             {name ? <p className="truncate text-sm font-semibold">{name}</p> : null}
             <p className="text-xs text-white/60">

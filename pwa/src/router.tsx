@@ -226,6 +226,9 @@ const routeTree = rootRoute.addChildren([
 
 export const router = createRouter({
   basepath: import.meta.env.BASE_URL,
+  // Pages cross-fade, and an event's cover and title morph into its page
+  // (styles.css: view transitions). Browsers without the API just switch.
+  defaultViewTransition: true,
   defaultNotFoundComponent: () => <Navigate replace to="/" />,
   routeTree,
   scrollRestoration: true,

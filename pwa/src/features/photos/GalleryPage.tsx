@@ -1,12 +1,14 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { PageHeader } from '../../components/AppShell'
 import { EmptyState } from '../../components/EmptyState'
 import { Button, QueryError, Skeleton } from '../../components/ui'
+import { markPhotosSeen } from '../../lib/prefs'
 import { myEventsQuery } from '../events/api'
 import { countKinds, isKind, type PhotoKind } from './api'
+import { useNewPhotos } from './newPhotos'
 import { PhotoBrowser } from './PhotoBrowser'
 import { ordered, PhotoFilters, type PhotoOrder } from './PhotoFilters'
 import { PHOTO_GRID } from './PhotoGrid'
@@ -28,6 +30,11 @@ export function GalleryPage() {
   const events = useQuery(myEventsQuery())
   const [kind, setKind] = useState<PhotoKind>('all')
   const [order, setOrder] = useState<PhotoOrder>('newest')
+  const fresh = useNewPhotos()
+  // Opening the gallery is seeing them: the badges stay until the next visit.
+  useEffect(() => {
+    if (fresh.newest) markPhotosSeen(fresh.newest)
+  }, [fresh.newest])
 
   const photos = query.data?.pages.flat() ?? []
   const counts = countKinds(photos)
@@ -83,6 +90,7 @@ export function GalleryPage() {
                 fetchNextPage={() => void query.fetchNextPage()}
                 hasNextPage={query.hasNextPage}
                 isFetchingNextPage={query.isFetchingNextPage}
+                isNew={fresh.isNew}
                 photos={shown}
               />
             )}

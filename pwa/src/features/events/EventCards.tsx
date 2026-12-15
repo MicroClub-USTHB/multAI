@@ -7,6 +7,7 @@ import folderBack from '../../assets/figma/folder/back.svg'
 import folderFrontStroke from '../../assets/figma/folder/front-stroke.svg'
 import folderFront from '../../assets/figma/folder/front.svg'
 import { API_BASE } from '../../lib/api'
+import { eventCoverTransition, eventTitleTransition } from '../../lib/motion'
 import { useOnScreen } from '../../lib/useOnScreen'
 import { eventCoverQuery } from '../photos/queries'
 import { useThumbnail } from '../photos/thumbnails'
@@ -76,6 +77,7 @@ export function EventFolder({ event }: { event: MemberEvent }) {
           className="top-[31px] left-[0px] h-[94.6px] w-[91.8px] -rotate-[10.69deg] group-hover:-translate-x-1.5 group-hover:-translate-y-2 group-hover:-rotate-[16deg]"
           enabled={onScreen}
           photoId={first ?? null}
+          transitionName={first ? eventCoverTransition(event.id) : undefined}
         />
         <Paper
           className="top-[26px] left-[58px] h-[89.9px] w-[90.1px] rotate-[12.65deg] group-hover:translate-x-1.5 group-hover:-translate-y-2.5 group-hover:rotate-[18deg]"
@@ -119,7 +121,12 @@ export function EventFolder({ event }: { event: MemberEvent }) {
         ) : null}
       </div>
       <div className="w-full text-center">
-        <p className="text-foreground truncate text-lg font-medium">{event.name}</p>
+        <p
+          className="text-foreground truncate text-lg font-medium"
+          style={{ viewTransitionName: eventTitleTransition(event.id) }}
+        >
+          {event.name}
+        </p>
         <p className="text-muted-foreground text-xs">
           {total === undefined ? ' ' : `${total} photo${total === 1 ? '' : 's'}`}
         </p>
@@ -132,10 +139,13 @@ function Paper({
   className,
   enabled,
   photoId,
+  transitionName,
 }: {
   className: string
   enabled: boolean
   photoId: null | string
+  /** Morphs this photo into the event page's cover. */
+  transitionName?: string
 }) {
   const thumb = useThumbnail(photoId, enabled)
   return (
@@ -144,6 +154,7 @@ function Paper({
         'from-secondary to-ring absolute overflow-hidden rounded-[10.5px] bg-gradient-to-br shadow-[-2px_0_3.5px_rgba(9,34,115,0.25),3px_4px_10.5px_-2px_rgba(9,34,115,0.5)] transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]',
         className,
       )}
+      style={transitionName ? { viewTransitionName: transitionName } : undefined}
     >
       {thumb.url ? (
         <img
