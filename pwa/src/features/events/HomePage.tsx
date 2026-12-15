@@ -3,6 +3,7 @@ import mark2 from '../../assets/figma/mascot/mark-2.svg'
 import { Mascot } from '../../components/brand/Mascot'
 import { PendingApprovalsBanner } from '../approvals/PendingApprovalsBanner'
 import { NotificationBell } from '../notifications/NotificationBell'
+import { NewPhotosBanner } from '../photos/NewPhotosBanner'
 import { JoinEventCard } from './JoinEventCard'
 
 /**
@@ -22,6 +23,7 @@ export function HomePage() {
 
       <div className="mx-auto max-w-[375px] md:max-w-[420px] md:pt-10">
         <PendingApprovalsBanner />
+        <NewPhotosBanner />
 
         <div className="relative mx-auto mt-6 h-[138px] w-[201px]">
           <Mascot className="absolute top-0 left-0 h-[205px] w-[201px]" />

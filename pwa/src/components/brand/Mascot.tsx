@@ -41,7 +41,12 @@ export function Mascot({
   return (
     <svg
       aria-hidden
-      className={clsx('mascot overflow-visible', float && 'mascot-float', className)}
+      // Decoration only: its glow spills past the box, and must not catch taps meant for what is under it.
+      className={clsx(
+        'mascot pointer-events-none overflow-visible',
+        float && 'mascot-float',
+        className,
+      )}
       viewBox="0 0 135.198 138"
     >
       <defs>

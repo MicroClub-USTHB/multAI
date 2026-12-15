@@ -449,12 +449,15 @@ export function PageHeader({
   back,
   subtitle,
   title,
+  titleTransitionName,
 }: {
   action?: ReactNode
   /** Where the chevron goes when there is no history to go back to. */
   back?: To
   subtitle?: ReactNode
   title: string
+  /** view-transition-name of the title, to morph it from the page before. */
+  titleTransitionName?: string
 }) {
   const router = useRouter()
   const canGoBack = useCanGoBack()
@@ -478,7 +481,12 @@ export function PageHeader({
               <ChevronLeft className="size-7" strokeWidth={2.25} />
             </button>
           ) : null}
-          <h1 className="text-primary truncate text-3xl font-bold">{title}</h1>
+          <h1
+            className="text-primary truncate text-3xl font-bold"
+            style={titleTransitionName ? { viewTransitionName: titleTransitionName } : undefined}
+          >
+            {title}
+          </h1>
         </div>
         {action ? <div className="flex shrink-0 items-center gap-[7px]">{action}</div> : null}
       </div>

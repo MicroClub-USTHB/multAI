@@ -7,6 +7,7 @@ import { PageHeader } from '../../components/AppShell'
 import { EmptyState } from '../../components/EmptyState'
 import { Button, QueryError, Skeleton, Spinner } from '../../components/ui'
 import { saveBlob } from '../../lib/download'
+import { eventCoverTransition, eventTitleTransition, HAS_VIEW_TRANSITIONS } from '../../lib/motion'
 import { downloadEventZip } from '../backup/api'
 import { countKinds, isKind, type PhotoKind } from '../photos/api'
 import { PhotoBrowser } from '../photos/PhotoBrowser'
@@ -62,7 +63,8 @@ export function EventPage() {
   }
 
   return (
-    <div className="rise-in">
+    // With view transitions the page change already animates it in.
+    <div className={HAS_VIEW_TRANSITIONS ? undefined : 'rise-in'}>
       <PageHeader
         action={
           <>
@@ -73,6 +75,7 @@ export function EventPage() {
         back="/events"
         subtitle={`Your favorite moments from ${event.name} are here · ${formatEventDate(event)}`}
         title={event.name}
+        titleTransitionName={eventTitleTransition(event.id)}
       />
       <div className="px-6 pb-6 md:px-8">
         <Cover eventId={event.id} />
@@ -88,7 +91,10 @@ function Cover({ eventId }: { eventId: string }) {
   const thumb = useThumbnail(cover.data?.photoId ?? null, true)
   if (cover.isSuccess && !cover.data.photoId) return null
   return (
-    <div className="bg-secondary mb-5 aspect-[2.2/1] w-full overflow-hidden rounded-lg md:aspect-[4/1]">
+    <div
+      className="bg-secondary mb-5 aspect-[2.2/1] w-full overflow-hidden rounded-lg md:aspect-[4/1]"
+      style={{ viewTransitionName: eventCoverTransition(eventId) }}
+    >
       {thumb.url ? (
         <img
           alt=""
@@ -96,7 +102,7 @@ function Cover({ eventId }: { eventId: string }) {
           src={thumb.url}
         />
       ) : (
-        <div className="size-full animate-pulse" />
+        <div className="shimmer size-full" />
       )}
     </div>
   )

@@ -11,12 +11,14 @@ export function PhotoBrowser({
   fetchNextPage,
   hasNextPage,
   isFetchingNextPage,
+  isNew,
   photos,
 }: {
   eventName?: (photo: Photo) => string | undefined
   fetchNextPage: () => void
   hasNextPage: boolean
   isFetchingNextPage: boolean
+  isNew?: (photo: Photo) => boolean
   photos: Photo[]
 }) {
   const [openId, setOpenId] = useState<null | string>(null)
@@ -27,6 +29,7 @@ export function PhotoBrowser({
     <>
       <PhotoGrid
         hasMore={hasNextPage}
+        isNew={isNew}
         loadingMore={isFetchingNextPage}
         onLoadMore={fetchNextPage}
         onOpen={(index) => setOpenId(photos[index].id)}

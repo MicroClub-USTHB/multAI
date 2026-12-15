@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearch } from '@tanstack/react-router'
 import { clsx } from 'clsx'
 import { Check, CheckCircle2, History, ImageOff, Info, X, XCircle } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import type { Photo } from '../photos/api'
 
@@ -23,6 +23,7 @@ import {
   type Removal,
 } from './api'
 import { RemovalDialog } from './RemovalDialog'
+import { type SwipeSide, SwipeDecision } from './SwipeDecision'
 
 const APPROVAL_GRID = 'grid gap-4 md:grid-cols-2 xl:grid-cols-3'
 
@@ -64,6 +65,11 @@ export function ApprovalsPage() {
           <p>
             Everyone in a photo must accept before it goes public. If anyone asks to remove it, it
             stays hidden and the team decides whether to publish or remove it.
+            {items.length ? (
+              <span className="text-foreground mt-1 block font-medium">
+                Tip: swipe a photo right to accept, left to ask for its removal.
+              </span>
+            ) : null}
           </p>
         </div>
 
@@ -146,7 +152,7 @@ function PhotoThumb({ className, photoId }: { className: string; photoId: string
       ) : error ? (
         <ImageOff className="text-muted-foreground absolute inset-0 m-auto size-5" />
       ) : (
-        <span className="bg-muted/60 absolute inset-0 animate-pulse" />
+        <span className="bg-muted/60 shimmer absolute inset-0" />
       )}
     </span>
   )
@@ -165,10 +171,17 @@ function ApprovalCard({
 }) {
   const queryClient = useQueryClient()
   const [asking, setAsking] = useState(false)
+  // A swipe left waits on the removal dialog: did the member send it?
+  const swipeAnswer = useRef<((stays: boolean) => void) | null>(null)
+  const answerSwipe = (stays: boolean) => {
+    swipeAnswer.current?.(stays)
+    swipeAnswer.current = null
+  }
   const mutation = useMutation({
     mutationFn: (removal: Removal | undefined) => decide(approval.photo_id, removal),
     onSuccess: async (status, removal) => {
       setAsking(false)
+      answerSwipe(true)
       onDecided(decisionMessage(removal ? 'rejected' : 'approved', status))
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: approvalKeys.all }),
@@ -179,58 +192,77 @@ function ApprovalCard({
   })
   const busy = mutation.isPending
 
-  return (
-    <article
-      className={clsx(
-        'bg-card overflow-hidden rounded-2xl border',
-        highlight ? 'border-primary/40 ring-ring ring-3' : 'border-border',
-      )}
-    >
-      <button
-        aria-label="View the photo full screen"
-        className="block w-full"
-        onClick={onView}
-        type="button"
-      >
-        <PhotoThumb className="aspect-[4/3] w-full" photoId={approval.photo_id} />
-      </button>
-      <div className="p-4">
-        <p className="text-primary text-[11px] font-semibold tracking-wider uppercase">
-          Photo approval
-        </p>
-        <h2 className="mt-1 font-semibold">You appear in this photo</h2>
-        <p className="text-muted-foreground mt-0.5 text-sm">
-          Can the others in it see it too?
-          {approval.decided_at ? ` · ${timeAgo(approval.decided_at)}` : ''}
-        </p>
-        {mutation.isError && !asking ? (
-          <ErrorAlert className="mt-3">{mutation.error.message}</ErrorAlert>
-        ) : null}
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          <Button disabled={busy} onClick={() => setAsking(true)} variant="destructive">
-            <X className="size-4" />
-            Request removal
-          </Button>
-          <Button
-            loading={busy && !mutation.variables}
-            disabled={busy}
-            onClick={() => mutation.mutate(undefined)}
-          >
-            {busy && !mutation.variables ? null : <Check className="size-4" />}
-            Accept
-          </Button>
-        </div>
-      </div>
+  const onSwipe = async (side: SwipeSide): Promise<boolean> => {
+    if (side === 'right') {
+      try {
+        await mutation.mutateAsync(undefined)
+        return true
+      } catch {
+        return false
+      }
+    }
+    setAsking(true)
+    return new Promise((resolve) => (swipeAnswer.current = resolve))
+  }
 
-      {asking ? (
-        <RemovalDialog
-          busy={busy}
-          error={mutation.error?.message ?? null}
-          onClose={() => !busy && setAsking(false)}
-          onSubmit={(removal) => mutation.mutate(removal)}
-        />
-      ) : null}
-    </article>
+  return (
+    <SwipeDecision disabled={busy} onSwipe={onSwipe}>
+      <article
+        className={clsx(
+          'bg-card overflow-hidden rounded-2xl border',
+          highlight ? 'border-primary/40 ring-ring ring-3' : 'border-border',
+        )}
+      >
+        <button
+          aria-label="View the photo full screen"
+          className="block w-full"
+          onClick={onView}
+          type="button"
+        >
+          <PhotoThumb className="aspect-[4/3] w-full" photoId={approval.photo_id} />
+        </button>
+        <div className="p-4">
+          <p className="text-primary text-[11px] font-semibold tracking-wider uppercase">
+            Photo approval
+          </p>
+          <h2 className="mt-1 font-semibold">You appear in this photo</h2>
+          <p className="text-muted-foreground mt-0.5 text-sm">
+            Can the others in it see it too?
+            {approval.decided_at ? ` · ${timeAgo(approval.decided_at)}` : ''}
+          </p>
+          {mutation.isError && !asking ? (
+            <ErrorAlert className="mt-3">{mutation.error.message}</ErrorAlert>
+          ) : null}
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <Button disabled={busy} onClick={() => setAsking(true)} variant="destructive">
+              <X className="size-4" />
+              Request removal
+            </Button>
+            <Button
+              loading={busy && !mutation.variables}
+              disabled={busy}
+              onClick={() => mutation.mutate(undefined)}
+            >
+              {busy && !mutation.variables ? null : <Check className="size-4" />}
+              Accept
+            </Button>
+          </div>
+        </div>
+
+        {asking ? (
+          <RemovalDialog
+            busy={busy}
+            error={mutation.error?.message ?? null}
+            onClose={() => {
+              if (busy) return
+              setAsking(false)
+              answerSwipe(false)
+            }}
+            onSubmit={(removal) => mutation.mutate(removal)}
+          />
+        ) : null}
+      </article>
+    </SwipeDecision>
   )
 }
 
