@@ -1,5 +1,6 @@
 import dataclasses
 from enum import Enum
+from collections.abc import Awaitable
 from typing import Any, Callable, Optional
 from nats.aio.client import Client as NATS
 from nats.js.client import JetStreamContext
@@ -165,8 +166,13 @@ class NatsClient:
         max_ack_pending: int | None = None,
         ack_wait_seconds: float | None = None,
         max_deliver: int | None = None,
+        on_give_up: Callable[[bytes, Exception], Awaitable[None]] | None = None,
     ) -> None:
         """Push-subscribe a durable consumer.
+
+        on_give_up, when given, is called with the message data and the last
+        error once the message has failed its final retry, before it is
+        terminated, so the caller can record the failure somewhere visible.
 
         max_ack_pending, ack_wait_seconds and max_deliver, when given, are
         applied to the consumer on the server, including one that already
@@ -207,7 +213,9 @@ class NatsClient:
             try:
                 await callback(msg.data)
             except Exception as exc:
-                await NatsClient._settle_failed_message(msg, subject_name, exc)
+                await NatsClient._settle_failed_message(
+                    msg, subject_name, exc, on_give_up=on_give_up
+                )
                 return
             await msg.ack()
 
@@ -225,7 +233,10 @@ class NatsClient:
 
     @staticmethod
     async def _settle_failed_message(
-        msg: Msg, subject_name: str, exc: Exception
+        msg: Msg,
+        subject_name: str,
+        exc: Exception,
+        on_give_up: Callable[[bytes, Exception], Awaitable[None]] | None = None,
     ) -> None:
         """Retry a failed message later, then give up on it.
 
@@ -246,6 +257,14 @@ class NatsClient:
                 exc,
                 exc_info=exc,
             )
+            if on_give_up is not None:
+                try:
+                    await on_give_up(msg.data, exc)
+                except Exception:
+                    logger.exception(
+                        "Recording the give-up of a message from %s failed",
+                        subject_name,
+                    )
             await msg.term()
             return
         delay = retry_delay_seconds(delivered)

@@ -2,6 +2,7 @@ import uuid
 from unittest.mock import AsyncMock, patch, MagicMock
 
 import pytest
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.infra.nats import NatsSubjects
 from app.service.face_embedding import (
@@ -9,7 +10,7 @@ from app.service.face_embedding import (
     FaceImagePayload,
     decode_image,
 )
-from app.worker.photo_worker.main import PhotoNotFound, PhotoWorker
+from app.worker.photo_worker.main import AnalyzedPhoto, PhotoNotFound, PhotoWorker
 from app.worker.photo_worker.schema.event import PhotoProcessEvent
 from db.generated import models
 
@@ -197,9 +198,7 @@ async def test_unmatched_low_confidence_face_is_flagged_for_staff_review(
     mock_single_face_service,
     mock_photo_querier,
 ):
-    face = DetectedFace(
-        bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.42
-    )
+    face = DetectedFace(bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.42)
     mock_face_service.detect_faces.return_value = [face]
     mock_single_face_service.process_detected_face.return_value = False
 
@@ -218,9 +217,7 @@ async def test_matched_low_confidence_face_is_not_flagged_for_review(
     mock_single_face_service,
     mock_photo_querier,
 ):
-    face = DetectedFace(
-        bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.42
-    )
+    face = DetectedFace(bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.42)
     mock_face_service.detect_faces.return_value = [face]
     mock_single_face_service.process_detected_face.return_value = True
 
@@ -237,9 +234,7 @@ async def test_unmatched_normal_confidence_face_is_not_flagged_for_review(
     mock_single_face_service,
     mock_photo_querier,
 ):
-    face = DetectedFace(
-        bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.82
-    )
+    face = DetectedFace(bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.82)
     mock_face_service.detect_faces.return_value = [face]
     mock_single_face_service.process_detected_face.return_value = False
 
@@ -257,12 +252,8 @@ async def test_unmatched_low_confidence_group_faces_are_flagged_for_review(
     mock_photo_querier,
 ):
     faces = [
-        DetectedFace(
-            bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.42
-        ),
-        DetectedFace(
-            bbox=(100, 100, 200, 200), embedding=[0.2] * 512, det_score=0.35
-        ),
+        DetectedFace(bbox=(0, 0, 100, 100), embedding=[0.1] * 512, det_score=0.42),
+        DetectedFace(bbox=(100, 100, 200, 200), embedding=[0.2] * 512, det_score=0.35),
     ]
     mock_face_service.detect_faces.return_value = faces
     mock_photo_face_querier.insert_photo_face_with_approval.return_value = None
@@ -349,6 +340,28 @@ async def test_handle_message_success_single_face(
         mock_pj_querier.create_processing_job.assert_called_once_with(
             photo_id=sample_event.photo_id, job_type="face_detection"
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [SQLAlchemyError("DB down"), MemoryError("OOM")])
+async def test_matching_error_makes_persist_raise_and_never_completes(
+    photo_worker,
+    sample_event,
+    mock_single_face_service,
+    mock_pj_querier,
+    error,
+):
+    face = DetectedFace(bbox=(0, 0, 100, 100), embedding=[0.1] * 512)
+    mock_single_face_service.process_detected_face.side_effect = error
+
+    with pytest.raises(type(error)):
+        await photo_worker.persist(AnalyzedPhoto(event=sample_event, faces=[face]))
+
+    statuses = [
+        call.kwargs.get("status")
+        for call in mock_pj_querier.update_processing_job_status.call_args_list
+    ]
+    assert "completed" not in statuses
 
 
 @pytest.mark.asyncio
@@ -521,3 +534,76 @@ async def test_a_file_that_is_not_an_image_leaves_a_failed_job_and_stays_hidden(
     mock_photo_querier.update_photo_status.assert_not_called()
     mock_photo_querier.update_photo_visibility.assert_not_called()
     publish.assert_not_called()
+
+
+def _photo(photo_id: uuid.UUID, uploaded_by: uuid.UUID | None) -> MagicMock:
+    photo = MagicMock()
+    photo.id = photo_id
+    photo.event_id = uuid.uuid4()
+    photo.uploaded_by = uploaded_by
+    return photo
+
+
+def _staff_querier(*ids: uuid.UUID) -> MagicMock:
+    querier = MagicMock()
+
+    async def reviewers():
+        for staff_id in ids:
+            yield staff_id
+
+    querier.list_reviewer_ids = reviewers
+    return querier
+
+
+@pytest.mark.asyncio
+async def test_give_up_marks_job_failed_and_notifies_uploader_and_leads(
+    sample_event, mock_photo_querier, mock_pj_querier
+):
+    uploader, lead = uuid.uuid4(), uuid.uuid4()
+    mock_photo_querier.get_photo_by_id.return_value = _photo(
+        sample_event.photo_id, uploader
+    )
+    mock_pj_querier.get_processing_job_by_photo_id.return_value = None
+    notifications = AsyncMock()
+
+    await PhotoWorker.record_give_up(
+        sample_event,
+        SQLAlchemyError("DB down"),
+        photo_querier=mock_photo_querier,
+        processing_job_querier=mock_pj_querier,
+        staff_user_querier=_staff_querier(lead, uploader),
+        staff_notifications_service=notifications,
+    )
+
+    job = mock_pj_querier.create_processing_job.return_value
+    mock_pj_querier.update_processing_job_status.assert_awaited_once_with(
+        id=job.id, status="failed"
+    )
+    notified = [
+        c.kwargs["staff_user_id"]
+        for c in notifications.create_notification.call_args_list
+    ]
+    assert notified == [uploader, lead]
+    payload = notifications.create_notification.call_args.kwargs["payload"]
+    assert payload["photo_id"] == str(sample_event.photo_id)
+    assert payload["title"]
+
+
+@pytest.mark.asyncio
+async def test_give_up_on_a_deleted_photo_does_nothing(
+    sample_event, mock_photo_querier, mock_pj_querier
+):
+    mock_photo_querier.get_photo_by_id.return_value = None
+    notifications = AsyncMock()
+
+    await PhotoWorker.record_give_up(
+        sample_event,
+        PhotoNotFound(sample_event.photo_id),
+        photo_querier=mock_photo_querier,
+        processing_job_querier=mock_pj_querier,
+        staff_user_querier=_staff_querier(uuid.uuid4()),
+        staff_notifications_service=notifications,
+    )
+
+    mock_pj_querier.update_processing_job_status.assert_not_awaited()
+    notifications.create_notification.assert_not_awaited()
