@@ -756,6 +756,28 @@ class TestBlockedUserRaceCondition:
         assert exc_info.value.status_code == 401
 
 
+class TestLoginWithoutPassword:
+    @pytest.mark.asyncio
+    async def test_mcid_account_gets_401_not_500(
+        self,
+        auth_service: AuthService,
+        user_querier: AsyncMock,
+        redis: AsyncMock,
+    ) -> None:
+        """An account made with MCID has no password. Logging in to it with
+        the e-mail form must say so, not crash on the missing hash."""
+        user = _make_user()
+        user.hashed_password = None
+        user_querier.get_user_by_email.return_value = user
+
+        with pytest.raises(HTTPException) as exc_info:
+            await auth_service.mobile_login(redis, _make_login_request())
+
+        assert exc_info.value.status_code == 401
+        assert "MCID" in str(exc_info.value.detail)
+        user_querier.get_user_by_id_for_update.assert_not_called()
+
+
 # ===========================================================================
 # 7. check_rate_limit fail-open behavior
 # ===========================================================================
