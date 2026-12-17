@@ -7,6 +7,8 @@ export type Photo = {
   event_id: string
   face_count: null | number
   id: string
+  /** The matching gave it to the member: they can say it is not them. */
+  linked_to_me?: boolean
   status: string
   taken_at: null | string
   visibility: string
@@ -38,6 +40,16 @@ export function listEventPhotos(
   return apiJson<EventPhotos>(
     `/user/photos/event/${encodeURIComponent(eventId)}?sort=desc&limit=${limit}&offset=${offset}`,
   )
+}
+
+/**
+ * Says the member is not on this photo. It leaves their photos (the others on
+ * it keep it) and is never given to them again.
+ */
+export function reportNotMe(photoId: string): Promise<void> {
+  return apiJson<unknown>(`/user/photos/${encodeURIComponent(photoId)}/not-me`, {
+    method: 'POST',
+  }).then(() => undefined)
 }
 
 /**
