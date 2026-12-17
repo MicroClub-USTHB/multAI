@@ -140,7 +140,14 @@ class AuthService:
         if existing_user.blocked:
             logger.warning("login attempt: user_blocked user_id=%s", existing_user.id)
             raise AppException.forbidden("User is blocked")
-        if not verify_password(req.password, existing_user.hashed_password or ""):
+        if not existing_user.hashed_password:
+            # Signed up with MCID: no password to check. Before this, passlib
+            # raised on the empty hash and the member got a 500.
+            logger.warning("login attempt: no_password user_id=%s", existing_user.id)
+            raise AppException.unauthorized(
+                "This account has no password: sign in with MCID instead."
+            )
+        if not verify_password(req.password, existing_user.hashed_password):
             logger.warning(
                 "login attempt: invalid_credentials user_id=%s", existing_user.id
             )
