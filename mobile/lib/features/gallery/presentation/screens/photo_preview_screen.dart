@@ -27,6 +27,9 @@ class PhotoPreviewScreen extends StatefulWidget {
   final int initialIndex;
   final ValueChanged<PhotoEntity>? onChanged;
 
+  /// The member said the photo is not them: it left their photos.
+  final ValueChanged<String>? onRemoved;
+
   const PhotoPreviewScreen({
     super.key,
     required this.photoIds,
@@ -34,6 +37,7 @@ class PhotoPreviewScreen extends StatefulWidget {
     this.photos,
     this.initialPaths = const {},
     this.onChanged,
+    this.onRemoved,
   });
 
   @override
@@ -82,6 +86,13 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
     if (updated == null || !mounted) return;
     setState(() => _photos![_index] = updated);
     widget.onChanged?.call(updated);
+  }
+
+  Future<void> _notMe() async {
+    final id = widget.photoIds[_index];
+    if (!await PhotoActions.reportNotMe(context, id) || !mounted) return;
+    widget.onRemoved?.call(id);
+    Navigator.of(context).pop();
   }
 
   @override
@@ -142,7 +153,10 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
                         style: MText.smSemibold.copyWith(color: Colors.white),
                       ),
                     ),
-                    const SizedBox(width: 44),
+                    if ((_current?.linkedToMe ?? false) && widget.onRemoved != null)
+                      _BarButton(icon: LucideIcons.userX, label: 'Not me', onTap: _notMe)
+                    else
+                      const SizedBox(width: 64),
                   ],
                 ),
               ),

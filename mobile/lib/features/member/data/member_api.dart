@@ -69,6 +69,11 @@ class MemberApi {
   Future<void> removeFromAlbum(String id, List<String> photoIds) =>
       _api.send('DELETE', '/user/albums/$id/photos', body: {'photo_ids': photoIds});
 
+  /// The member is not on this photo: it leaves their photos (the others on
+  /// it keep it) and is never given to them again.
+  Future<void> reportNotMe(String photoId) =>
+      _api.send('POST', '/user/photos/$photoId/not-me');
+
   // ── Group photo approvals (#146) ────────────────────────────────────────
   /// One photo: "approved" or "rejected". Returns the photo's new status.
   Future<String?> decide(String photoId, String decision) async {

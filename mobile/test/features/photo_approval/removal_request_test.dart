@@ -114,6 +114,18 @@ void main() {
       expect((await result)?.note, 'My badge');
     });
 
+    testWidgets('not me only takes the member off the photo', (tester) async {
+      await open(tester);
+      await tester.tap(find.text("It's not me"));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('The others in it keep it.'), findsOneWidget);
+      await tester.ensureVisible(find.text('Remove from my photos'));
+      await tester.tap(find.text('Remove from my photos'));
+      await tester.pumpAndSettle();
+      expect((await result)?.reason, RemovalReason.notMe);
+    });
+
     testWidgets('cancelling sends nothing', (tester) async {
       await open(tester);
       await tester.ensureVisible(find.text('Cancel'));

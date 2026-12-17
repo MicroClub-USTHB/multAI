@@ -65,6 +65,15 @@ class _RemovalRequestFormState extends State<RemovalRequestForm> {
             error: _tooLong ? 'Keep it under ${RemovalRequest.noteMaxLength} characters.' : null,
             onChanged: (_) => setState(() {}),
           ),
+        if (_reason == RemovalReason.notMe)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Nothing for the team to decide: it leaves your photos and won’t be shown to you again. '
+              'The others in it keep it.',
+              style: MText.sm.copyWith(color: context.m.mutedForeground),
+            ),
+          ),
         const SizedBox(height: 16),
         Row(
           children: [
@@ -79,7 +88,7 @@ class _RemovalRequestFormState extends State<RemovalRequestForm> {
             const SizedBox(width: 8),
             Expanded(
               child: MButton(
-                label: 'Send request',
+                label: _reason == RemovalReason.notMe ? 'Remove from my photos' : 'Send request',
                 variant: MButtonVariant.destructive,
                 size: MButtonSize.md,
                 onPressed: _ready ? _send : null,

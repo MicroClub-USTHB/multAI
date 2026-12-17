@@ -11,6 +11,7 @@ class PhotoModel extends PhotoEntity {
     required super.createdAt,
     super.faceCount,
     super.isFavorite,
+    super.linkedToMe,
     super.localPath,
   });
 
@@ -27,6 +28,7 @@ class PhotoModel extends PhotoEntity {
       createdAt: DateTime.parse(json['created_at'] as String),
       faceCount: json['face_count'] as int? ?? 0,
       isFavorite: json['is_favorite'] as bool? ?? false,
+      linkedToMe: json['linked_to_me'] as bool? ?? false,
     );
   }
 
@@ -41,6 +43,7 @@ class PhotoModel extends PhotoEntity {
       createdAt: createdAt,
       faceCount: faceCount,
       isFavorite: isFavorite,
+      linkedToMe: linkedToMe,
       localPath: path,
     );
   }

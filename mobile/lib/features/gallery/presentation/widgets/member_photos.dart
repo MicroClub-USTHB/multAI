@@ -343,6 +343,7 @@ class PhotoMenuButton extends StatelessWidget {
         'favorite' => PhotoActions.toggleFavorite(context, photo).then((p) => p == null ? null : onChanged?.call(p)),
         'album' => PhotoActions.addToAlbum(context, [photo.id]),
         'remove' => PhotoActions.removeFromAlbum(context, albumId!, photo.id).then((ok) => ok ? onRemoved?.call(photo.id) : null),
+        'not_me' => PhotoActions.reportNotMe(context, photo.id).then((ok) => ok ? onRemoved?.call(photo.id) : null),
         _ => null,
       },
       itemBuilder: (_) => [
@@ -352,6 +353,7 @@ class PhotoMenuButton extends StatelessWidget {
         item('favorite', photo.isFavorite ? LucideIcons.heartOff : LucideIcons.heart, photo.isFavorite ? 'Remove from favorites' : 'Add to favorites'),
         item('album', LucideIcons.folderPlus, 'Add to album'),
         if (albumId != null) item('remove', LucideIcons.folderMinus, 'Remove from album', danger: true),
+        if (photo.linkedToMe && onRemoved != null) item('not_me', LucideIcons.userX, 'This isn’t me', danger: true),
       ],
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -361,14 +363,27 @@ class PhotoMenuButton extends StatelessWidget {
   }
 }
 
-/// Opens the full-screen viewer on [photos] at [index].
-Future<void> openPhotoViewer(BuildContext context, List<PhotoEntity> photos, int index, {ValueChanged<PhotoEntity>? onChanged}) {
+/// Opens the full-screen viewer on [photos] at [index]. [onRemoved]: the
+/// member said a photo is not them, so it leaves the list.
+Future<void> openPhotoViewer(
+  BuildContext context,
+  List<PhotoEntity> photos,
+  int index, {
+  ValueChanged<PhotoEntity>? onChanged,
+  ValueChanged<String>? onRemoved,
+}) {
   return Navigator.of(context).push(
     PageRouteBuilder(
       opaque: false,
       transitionDuration: const Duration(milliseconds: 280),
       reverseTransitionDuration: const Duration(milliseconds: 220),
-      pageBuilder: (_, _, _) => PhotoPreviewScreen(photoIds: [for (final p in photos) p.id], photos: photos, initialIndex: index, onChanged: onChanged),
+      pageBuilder: (_, _, _) => PhotoPreviewScreen(
+        photoIds: [for (final p in photos) p.id],
+        photos: photos,
+        initialIndex: index,
+        onChanged: onChanged,
+        onRemoved: onRemoved,
+      ),
       transitionsBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
     ),
   );
@@ -431,6 +446,31 @@ abstract final class PhotoActions {
     }
   }
 
+  /// "This isn't me": after a confirmation the photo leaves the member's
+  /// photos (the others on it keep it). True when it is gone.
+  static Future<bool> reportNotMe(BuildContext context, String photoId) async {
+    final go = await showMDialog<bool>(
+      context,
+      icon: LucideIcons.userX,
+      tone: MDialogTone.destructive,
+      title: 'This isn’t you?',
+      description: 'It leaves your photos and won’t be shown to you again. The others in it keep it.',
+      actions: (ctx) => [
+        MButton(label: 'Cancel', variant: MButtonVariant.secondary, size: MButtonSize.md, onPressed: () => Navigator.pop(ctx, false)),
+        MButton(label: 'Remove', variant: MButtonVariant.destructive, size: MButtonSize.md, onPressed: () => Navigator.pop(ctx, true)),
+      ],
+    );
+    if (go != true) return false;
+    try {
+      await sl<MemberApi>().reportNotMe(photoId);
+      if (context.mounted) showMToast(context, 'Removed from your photos');
+      return true;
+    } catch (_) {
+      if (context.mounted) showMToast(context, 'Couldn’t remove the photo. Try again.', error: true);
+      return false;
+    }
+  }
+
   /// Sheet listing the member's albums, plus "New album".
   static Future<void> addToAlbum(BuildContext context, List<String> photoIds) async {
     await showMSheet<void>(
@@ -451,6 +491,7 @@ abstract final class PhotoActions {
     createdAt: p.createdAt,
     faceCount: p.faceCount,
     isFavorite: favorite,
+    linkedToMe: p.linkedToMe,
     localPath: p.localPath,
   );
 }
