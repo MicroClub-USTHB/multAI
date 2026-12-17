@@ -169,7 +169,7 @@ class _PhotoListPageState extends State<PhotoListPage> {
                           sliver: PhotoTileGrid(
                             photos: ordered,
                             albumId: widget.albumId,
-                            onOpen: (i) => openPhotoViewer(context, ordered, i, onChanged: _changed),
+                            onOpen: (i) => openPhotoViewer(context, ordered, i, onChanged: _changed, onRemoved: _pager.remove),
                             onChanged: _changed,
                             onRemoved: _pager.remove,
                           ),

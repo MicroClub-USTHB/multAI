@@ -77,6 +77,7 @@ class PhotoLocalDataSource {
     'day_number': p.dayNumber,
     'created_at': p.createdAt.toIso8601String(),
     'face_count': p.faceCount,
+    'linked_to_me': p.linkedToMe,
   };
 
   static PhotoEntity _photoFromJson(Map<String, dynamic> json) => PhotoEntity(
@@ -90,5 +91,6 @@ class PhotoLocalDataSource {
     dayNumber: json['day_number'] as int?,
     createdAt: DateTime.parse(json['created_at'] as String),
     faceCount: json['face_count'] as int? ?? 0,
+    linkedToMe: json['linked_to_me'] as bool? ?? false,
   );
 }

@@ -21,12 +21,14 @@ from app.service.user_photo import UserPhotoService
 from app.service.upload_requests import UploadRequestsService
 from app.service.users import AuthService
 from app.service.past_photo_match import PastPhotoMatchService
+from app.service.not_me import NotMeService
 from app.service.user_notification import UserNotificationService
 from app.service.mcdi import McdiService
 from app.service.password_reset import PasswordResetService
 from db.generated import devices as device_queries
 from db.generated import photo_approvals as photo_approval_queries
 from db.generated import photo_reviews as photo_review_queries
+from db.generated import photo_not_me_reports as not_me_report_queries
 from db.generated import photo_processing_dlq as photo_dlq_queries
 from db.generated import processing_jobs as processing_job_queries
 from db.generated import photo_faces as photo_face_queries
@@ -181,11 +183,12 @@ class Container:
         )
 
         self.photo_variant_service = PhotoVariantService()
+        self.photo_review_querier = photo_review_queries.AsyncQuerier(conn)
         self.photo_approval_service = PhotoApprovalService(
             photo_approval_querier=self.photo_approval_querier,
             photo_querier=self.photo_querier,
             photo_face_querier=self.photo_face_querier,
-            photo_review_querier=photo_review_queries.AsyncQuerier(conn),
+            photo_review_querier=self.photo_review_querier,
             storage_service=self.staged_upload_storage_service,
             audit_service=self.audit_service,
             variant_service=self.photo_variant_service,
@@ -204,6 +207,17 @@ class Container:
             photo_face_querier=self.photo_face_querier,
             photo_approval_querier=self.photo_approval_querier,
             photo_querier=self.photo_querier,
+            notification_service=self.user_notifications_service,
+        )
+
+        self.not_me_service = NotMeService(
+            conn=conn,
+            report_querier=not_me_report_queries.AsyncQuerier(conn),
+            photo_querier=self.photo_querier,
+            photo_face_querier=self.photo_face_querier,
+            photo_approval_querier=self.photo_approval_querier,
+            photo_review_querier=self.photo_review_querier,
+            photo_approval_service=self.photo_approval_service,
             notification_service=self.user_notifications_service,
         )
 

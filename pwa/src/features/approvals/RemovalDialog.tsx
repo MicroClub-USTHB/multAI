@@ -19,10 +19,16 @@ export function RemovalDialog({
   const [reason, setReason] = useState<null | RemovalReason>(null)
   const [note, setNote] = useState('')
   const ready = reason !== null && (reason !== 'other' || note.trim() !== '')
+  // Not them: nothing for the team to decide, only this member leaves the photo.
+  const notMe = reason === 'not_me'
 
   return (
     <Dialog
-      description="The photo is hidden while the team decides. If they accept, it is deleted for everyone. If not, it is published to the people in it."
+      description={
+        notMe
+          ? "It leaves your photos and won't be shown to you again. The others in it keep it."
+          : 'The photo is hidden while the team decides. If they accept, it is deleted for everyone. If not, it is published to the people in it.'
+      }
       footer={
         <>
           <Button disabled={busy} onClick={onClose} variant="outline">
@@ -36,12 +42,12 @@ export function RemovalDialog({
             }
             variant="destructive"
           >
-            Send request
+            {notMe ? 'Remove from my photos' : 'Send request'}
           </Button>
         </>
       }
       onClose={onClose}
-      title="Ask to remove this photo"
+      title={notMe ? 'Remove from your photos' : 'Ask to remove this photo'}
     >
       <fieldset disabled={busy}>
         <legend className="mb-2 text-sm font-medium">Why should it be removed?</legend>

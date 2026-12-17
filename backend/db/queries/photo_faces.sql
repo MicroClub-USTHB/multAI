@@ -101,6 +101,11 @@ matched_user AS (
     WHERE u.face_embedding IS NOT NULL
       AND u.deleted_at IS NULL
       AND u.face_embedding <=> $3::vector <= $4
+      -- Never a member who said the photo is not them.
+      AND NOT EXISTS (
+          SELECT 1 FROM photo_not_me_reports r
+          WHERE r.photo_id = f.photo_id AND r.user_id = u.id
+      )
     ORDER BY u.face_embedding <=> $3::vector ASC
     LIMIT 1
 ),
@@ -175,6 +180,13 @@ WHERE n.distance <= sqlc.arg(max_distance)::float8
       SELECT 1 FROM photo_approvals pa
       WHERE pa.photo_id = n.photo_id AND pa.user_id = me.member_id
   )
+  -- The member said this photo is not them.
+  AND NOT EXISTS (
+      SELECT 1 FROM photo_not_me_reports r
+      WHERE r.photo_id = n.photo_id AND r.user_id = me.member_id
+  )
+  -- Someone who said the photo is not them does not count as looking more
+  -- like the face.
   AND NOT EXISTS (
       SELECT 1 FROM users other
       JOIN event_participants oep
@@ -183,6 +195,10 @@ WHERE n.distance <= sqlc.arg(max_distance)::float8
         AND other.face_embedding IS NOT NULL
         AND other.deleted_at IS NULL
         AND other.face_embedding <=> n.embedding < n.distance
+        AND NOT EXISTS (
+            SELECT 1 FROM photo_not_me_reports r
+            WHERE r.photo_id = n.photo_id AND r.user_id = other.id
+        )
   )
 ORDER BY n.photo_id, n.distance;
 

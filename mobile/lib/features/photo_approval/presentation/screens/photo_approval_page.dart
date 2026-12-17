@@ -78,7 +78,9 @@ class _PhotoApprovalPageState extends State<PhotoApprovalPage> {
           setState(() => _deciding = null);
           showMToast(
             context,
-            state.decision == 'approved'
+            state.photoStatus == 'not_me'
+                ? 'Removed from your photos. The others in it keep it.'
+                : state.decision == 'approved'
                 ? switch (state.photoStatus) {
                     'approved' => 'Everyone agreed: the photo is published.',
                     'in_review' => 'Accepted. Someone else asked to remove it, so the team will decide.',

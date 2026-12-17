@@ -26,8 +26,9 @@ export function approvalsQuery(status: Decision) {
 /**
  * Status of the photo after the decision: it goes public once everyone in it
  * accepts. If anyone asks to remove it, it is `in_review` until the team decides.
+ * `not_me`: the member said it is not them, so only they left it.
  */
-export type PhotoStatus = 'approved' | 'in_review' | 'pending'
+export type PhotoStatus = 'approved' | 'in_review' | 'not_me' | 'pending'
 
 export type RemovalReason = 'looks' | 'not_me' | 'other' | 'privacy'
 export type Removal = { note?: string; reason: RemovalReason }
@@ -52,6 +53,7 @@ export function decide(photoId: string, removal?: Removal): Promise<PhotoStatus>
 }
 
 export function decisionMessage(decision: 'approved' | 'rejected', status: PhotoStatus): string {
+  if (status === 'not_me') return 'Removed from your photos. The others in it keep it.'
   if (decision === 'rejected') return 'Request sent. The photo is hidden while the team reviews it.'
   if (status === 'in_review')
     return 'Thanks. Someone else asked to remove it, so the team will decide.'

@@ -179,8 +179,9 @@ class _EventDetailViewState extends State<EventDetailView> {
                           padding: const EdgeInsets.symmetric(horizontal: 24),
                           sliver: PhotoTileGrid(
                             photos: ordered,
-                            onOpen: (i) => openPhotoViewer(context, ordered, i, onChanged: _pager.replace),
+                            onOpen: (i) => openPhotoViewer(context, ordered, i, onChanged: _pager.replace, onRemoved: _pager.remove),
                             onChanged: _pager.replace,
+                            onRemoved: _pager.remove,
                           ),
                         ),
                       if (_pager.hasMore)

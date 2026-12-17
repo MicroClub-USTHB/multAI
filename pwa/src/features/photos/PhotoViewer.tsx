@@ -5,6 +5,7 @@ import { Portal } from '../../components/Portal'
 import { Spinner } from '../../components/ui'
 import { IS_IOS, saveBlob } from '../../lib/download'
 import { canDisplay, fetchPhotoBlob, isServerCopy, type Photo, photoFileName } from './api'
+import { NotMeButton } from './NotMeButton'
 import { peekThumbnail } from './thumbnails'
 
 const TAKEN = new Intl.DateTimeFormat('en-US', {
@@ -178,6 +179,17 @@ export function PhotoViewer({
     }
   }
 
+  // The reported photo leaves the list: stay in the viewer on the next one.
+  const showNeighbour = () => {
+    const next = index < photos.length - 1 ? index + 1 : index - 1
+    if (next < 0) {
+      onClose()
+      return
+    }
+    go(next)
+    setNotice('Removed from your photos.')
+  }
+
   const share = async () => {
     if (!file) return
     try {
@@ -206,10 +218,14 @@ export function PhotoViewer({
           >
             <X className="size-6" />
           </button>
-          <span className="text-sm font-medium text-white/80 tabular-nums">
+          <span className="absolute left-1/2 -translate-x-1/2 text-sm font-medium text-white/80 tabular-nums">
             {index + 1} / {photos.length}
           </span>
-          <span className="size-12" />
+          {photo.linked_to_me ? (
+            <NotMeButton onRemoved={showNeighbour} photoId={photo.id} />
+          ) : (
+            <span className="size-12" />
+          )}
         </header>
 
         <div

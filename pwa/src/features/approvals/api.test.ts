@@ -16,6 +16,9 @@ describe('decisionMessage', () => {
     expect(decisionMessage('approved', 'approved')).toMatch(/gallery/)
     expect(decisionMessage('approved', 'pending')).toMatch(/everyone/)
   })
+  it('says the others keep a photo that is not the member', () => {
+    expect(decisionMessage('rejected', 'not_me')).toMatch(/others in it keep it/)
+  })
 })
 
 describe('focusFirst', () => {
