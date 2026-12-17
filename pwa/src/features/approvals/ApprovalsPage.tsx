@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearch } from '@tanstack/react-router'
 import { clsx } from 'clsx'
-import { Check, CheckCircle2, History, ImageOff, Info, X, XCircle } from 'lucide-react'
+import { Check, CheckCheck, CheckCircle2, History, ImageOff, Info, X, XCircle } from 'lucide-react'
 import { useState } from 'react'
 
 import type { Photo } from '../photos/api'
 
 import { PageHeader } from '../../components/AppShell'
+import { Dialog } from '../../components/Dialog'
 import { EmptyState } from '../../components/EmptyState'
 import { Button, ErrorAlert, QueryError, Skeleton } from '../../components/ui'
 import { notificationKeys, timeAgo } from '../notifications/api'
@@ -14,10 +15,13 @@ import { photoKeys } from '../photos/api'
 import { PhotoViewer } from '../photos/PhotoViewer'
 import { useThumbnail } from '../photos/thumbnails'
 import {
+  ACCEPT_ALL_MAX,
+  acceptAllMessage,
   type Approval,
   approvalKeys,
   approvalsQuery,
   decide,
+  decideAll,
   decisionMessage,
   focusFirst,
   type Removal,
@@ -78,6 +82,12 @@ export function ApprovalsPage() {
           </p>
         ) : null}
 
+        {items.length > 1 ? (
+          <div className="mt-4 flex md:justify-end">
+            <AcceptAllButton approvals={items} onDone={setDone} />
+          </div>
+        ) : null}
+
         <section aria-label="Waiting for you" className="mt-5">
           {pending.isPending ? (
             <div className={APPROVAL_GRID}>
@@ -133,6 +143,72 @@ export function ApprovalsPage() {
           />
         ) : null}
       </div>
+    </>
+  )
+}
+
+/**
+ * Accepts every photo on screen at once, after a confirmation. A member found
+ * in a whole event can have dozens of group photos waiting for them.
+ */
+function AcceptAllButton({
+  approvals,
+  onDone,
+}: {
+  approvals: Approval[]
+  onDone: (message: string) => void
+}) {
+  const queryClient = useQueryClient()
+  const [confirming, setConfirming] = useState(false)
+  const photoIds = approvals.slice(0, ACCEPT_ALL_MAX).map((a) => a.photo_id)
+  const count = photoIds.length
+  const mutation = useMutation({
+    mutationFn: () => decideAll(photoIds),
+    onSuccess: async (results) => {
+      setConfirming(false)
+      onDone(acceptAllMessage(results))
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: approvalKeys.all }),
+        queryClient.invalidateQueries({ queryKey: photoKeys.all }),
+        queryClient.invalidateQueries({ queryKey: notificationKeys.all }),
+      ])
+    },
+  })
+  const busy = mutation.isPending
+
+  return (
+    <>
+      <Button
+        className="w-full md:w-auto"
+        onClick={() => {
+          mutation.reset()
+          setConfirming(true)
+        }}
+        variant="secondary"
+      >
+        <CheckCheck className="size-4" />
+        Accept all ({count})
+      </Button>
+      {confirming ? (
+        <Dialog
+          description={`Each one goes public once everyone in it accepts. If one of them shouldn't be shared, cancel and use Request removal on it first.`}
+          footer={
+            <>
+              <Button disabled={busy} onClick={() => setConfirming(false)} variant="outline">
+                Cancel
+              </Button>
+              <Button disabled={busy} loading={busy} onClick={() => mutation.mutate()}>
+                Accept {count} photos
+              </Button>
+            </>
+          }
+          icon={CheckCheck}
+          onClose={() => !busy && setConfirming(false)}
+          title={`Accept all ${count} photos?`}
+        >
+          {mutation.isError ? <ErrorAlert>{mutation.error.message}</ErrorAlert> : null}
+        </Dialog>
+      ) : null}
     </>
   )
 }
