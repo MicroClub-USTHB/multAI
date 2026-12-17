@@ -68,6 +68,13 @@ async def decide_photo_approval(
     current_user: MobileUserSchema = Depends(require_onboarded_mobile_user),
     container: Container = Depends(get_container),
 ) -> dict[str, str]:
+    if req.decision == "rejected" and req.reason == "not_me":
+        # Not a request to remove the photo for everyone: only this member
+        # leaves it, and the others keep it.
+        await container.not_me_service.report(
+            user_id=current_user.user_id, photo_id=photo_id
+        )
+        return {"message": "Removed from your photos", "photo_status": "not_me"}
     photo_status = await container.photo_approval_service.decide(
         photo_id=photo_id,
         user_id=current_user.user_id,

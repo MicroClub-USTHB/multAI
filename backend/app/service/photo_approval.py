@@ -109,6 +109,36 @@ class PhotoApprovalService:
         await self._notify([a.user_id for a in approvals], "photo_fully_approved", photo_id)
         return "approved"
 
+    async def settle(self, photo_id: UUID) -> str:
+        """The status of a group photo after a member was taken off it (they
+        said it is not them), from the answers of those still on it.
+
+        Someone left refusing it: it stays with the team. Otherwise any open
+        request to remove it is withdrawn (the member who left may have been
+        the one asking), and the photo waits for the others or goes out."""
+        approvals = [
+            a
+            async for a in self._approval_querier.get_photo_approvals_by_photo_id(
+                photo_id=photo_id
+            )
+        ]
+        if any(a.decision == "rejected" for a in approvals):
+            return "in_review"
+        await self._review_querier.withdraw_photo_review(photo_id=photo_id)
+        if any(a.decision == "pending" for a in approvals):
+            await self._photo_querier.update_photo_status(id=photo_id, status="pending")
+            return "pending"
+
+        photo = await self._photo_querier.get_photo_by_id(id=photo_id)
+        if photo is not None and photo.status != "approved":
+            await self._photo_querier.update_photo_status(id=photo_id, status="approved")
+            # It was waiting only for the member who left: the others hear it
+            # is out, as when the last of them approves it.
+            await self._notify(
+                [a.user_id for a in approvals], "photo_fully_approved", photo_id
+            )
+        return "approved"
+
     async def list_reviews(
         self, *, status: str, limit: int, offset: int
     ) -> tuple[int, list[photo_review_queries.ListPhotoReviewsRow]]:

@@ -172,6 +172,15 @@ class PhotoFace:
 
 
 @dataclasses.dataclass()
+class PhotoNotMeReport:
+    photo_id: uuid.UUID
+    user_id: uuid.UUID
+    distance: Optional[float]
+    kind: str
+    created_at: datetime.datetime
+
+
+@dataclasses.dataclass()
 class PhotoProcessingDlq:
     id: uuid.UUID
     photo_id: uuid.UUID

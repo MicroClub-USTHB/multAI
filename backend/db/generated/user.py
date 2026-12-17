@@ -34,6 +34,10 @@ JOIN photos p ON p.event_id = ep.event_id
 WHERE p.id = :p2
   AND u.face_embedding IS NOT NULL
   AND u.deleted_at IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM photo_not_me_reports r
+      WHERE r.photo_id = p.id AND r.user_id = u.id
+  )
 ORDER BY distance ASC
 LIMIT 1
 """

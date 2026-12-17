@@ -81,6 +81,7 @@ RETURNING *;
 -- name: FindClosestParticipantByEmbedding :one
 -- The enrolled member who looks most like this face, among those who joined
 -- the event of the photo: a member is only recognised in events they joined.
+-- A member who said the photo is not them is never matched to it again.
 SELECT u.id,
        (u.face_embedding <=> sqlc.arg(embedding)::vector) AS distance
 FROM users u
@@ -89,6 +90,10 @@ JOIN photos p ON p.event_id = ep.event_id
 WHERE p.id = sqlc.arg(photo_id)
   AND u.face_embedding IS NOT NULL
   AND u.deleted_at IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM photo_not_me_reports r
+      WHERE r.photo_id = p.id AND r.user_id = u.id
+  )
 ORDER BY distance ASC
 LIMIT 1;
 -- name: ListUsersWithEmbedding :many
