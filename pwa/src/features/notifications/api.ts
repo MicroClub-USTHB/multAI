@@ -29,8 +29,22 @@ export function markNotificationsRead(ids: string[]): Promise<unknown> {
   })
 }
 
+/** Every unread notification, however many: /read takes at most 100 ids. */
+export function markAllNotificationsRead(): Promise<unknown> {
+  return apiJson('/user/notifications/read-all', { method: 'POST' })
+}
+
 export function unreadCount(items: MemberNotification[] | undefined): number {
   return items?.filter((n) => !n.read_at).length ?? 0
+}
+
+/**
+ * The approval notifications still asking something. The server marks one
+ * read as soon as its photo is decided, wherever (approvals page, Accept all,
+ * the app), so a read one has nothing left to approve.
+ */
+export function pendingApprovals(items: MemberNotification[] | undefined): MemberNotification[] {
+  return items?.filter((n) => n.type === 'photo_approval' && !n.read_at) ?? []
 }
 
 export type NotificationKind = 'approval' | 'event' | 'photo' | 'system'
