@@ -11,11 +11,13 @@ import { approvalKeys, decide } from '../approvals/api'
 import { photoKeys } from '../photos/api'
 import {
   describeNotification,
+  markAllNotificationsRead,
   markNotificationsRead,
   type MemberNotification,
   type NotificationKind,
   notificationKeys,
   notificationsQuery,
+  pendingApprovals,
   timeAgo,
   unreadCount,
 } from './api'
@@ -43,25 +45,38 @@ export function NotificationsPage() {
   const unread = unreadCount(notifications.data)
   const [tab, setTab] = useState<Tab>('unread')
 
+  // Mark them read on screen right away; the refetch confirms. A polling
+  // refetch already on its way would bring the old state back, so cancel it.
+  const showRead = async (isRead: (n: MemberNotification) => boolean) => {
+    await queryClient.cancelQueries({ queryKey: notificationKeys.all })
+    const readAt = new Date().toISOString()
+    queryClient.setQueryData<MemberNotification[]>(notificationKeys.all, (items) =>
+      items?.map((n) => (!n.read_at && isRead(n) ? { ...n, read_at: readAt } : n)),
+    )
+  }
+  const refresh = () => queryClient.invalidateQueries({ queryKey: notificationKeys.all })
+
   const markRead = useMutation({
     mutationFn: markNotificationsRead,
-    onMutate: (ids: string[]) => {
-      const readAt = new Date().toISOString()
-      queryClient.setQueryData<MemberNotification[]>(notificationKeys.all, (items) =>
-        items?.map((n) => (ids.includes(n.id) && !n.read_at ? { ...n, read_at: readAt } : n)),
-      )
-    },
-    // Mark them read on screen right away; the refetch confirms.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: notificationKeys.all }),
+    onMutate: (ids: string[]) => showRead((n) => ids.includes(n.id)),
+    onSettled: refresh,
   })
 
+  const markAll = useMutation({
+    mutationFn: markAllNotificationsRead,
+    onMutate: () => showRead(() => true),
+    onSettled: refresh,
+  })
+
+  // The server marks the photo's approval notification read with the decision.
   const approve = useMutation({
     mutationFn: ({ photoId }: { n: MemberNotification; photoId: string }) => decide(photoId),
     onSuccess: async (_status, { n }) => {
-      if (!n.read_at) markRead.mutate([n.id])
+      await showRead((m) => m.id === n.id)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: approvalKeys.all }),
         queryClient.invalidateQueries({ queryKey: photoKeys.all }),
+        refresh(),
       ])
     },
   })
@@ -78,17 +93,21 @@ export function NotificationsPage() {
   }
 
   const items = notifications.data ?? []
-  const approvals = items.filter((n) => describeNotification(n).kind === 'approval')
+  const approvals = pendingApprovals(items)
   const shown =
     tab === 'unread' ? items.filter((n) => !n.read_at) : tab === 'approvals' ? approvals : items
-  const markAll = () => markRead.mutate(items.filter((n) => !n.read_at).map((n) => n.id))
 
   return (
     <>
       <PageHeader
         action={
           unread ? (
-            <Button className="px-2.5" onClick={markAll} variant="ghost">
+            <Button
+              className="px-2.5"
+              loading={markAll.isPending}
+              onClick={() => markAll.mutate()}
+              variant="ghost"
+            >
               <CheckCheck className="size-4" />
               <span className="hidden sm:inline">Mark all read</span>
             </Button>
@@ -123,7 +142,13 @@ export function NotificationsPage() {
           />
         ) : shown.length === 0 ? (
           <EmptyState
-            title={tab === 'unread' ? 'You’re all caught up' : 'No notifications to show here'}
+            title={
+              tab === 'unread'
+                ? 'You’re all caught up'
+                : tab === 'approvals'
+                  ? 'No photos waiting for you'
+                  : 'No notifications to show here'
+            }
           />
         ) : (
           <ul className="stagger space-y-2.5 md:max-w-2xl" key={tab}>
@@ -200,7 +225,8 @@ function NotificationCard({
             >
               View details
             </Button>
-            {photoId ? (
+            {/* Read: its photo is decided, nothing left to approve. */}
+            {photoId && unread ? (
               <Button
                 size="sm"
                 loading={approving}

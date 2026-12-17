@@ -132,7 +132,30 @@ class UserNotificationService:
                 id=notification_id,
                 user_id=user_id,
             )
-            if notification is None:
-                raise AppException.not_found("Notification not found or already read")
-            notifications.append(notification)
+            # Already read (another tab, the app, a decision) or not theirs:
+            # nothing to do, and it must not undo the others in the list.
+            if notification is not None:
+                notifications.append(notification)
         return notifications
+
+    async def mark_all_read(self, *, user_id: uuid.UUID) -> int:
+        """Every unread notification of the member, however many. Returns how
+        many were marked."""
+        return await self.notification_querier.mark_all_notifications_read(
+            user_id=user_id
+        )
+
+    async def mark_photo_approval_read(
+        self, *, user_id: uuid.UUID, photo_id: uuid.UUID
+    ) -> int:
+        """The member decided the photo: its "photo approval" notification has
+        nothing left to ask, and neither has the summary sent when they joined
+        the event ("you appear in N group photos") once nothing else waits."""
+        marked = await self.notification_querier.mark_photo_approval_notifications_read(
+            user_id=user_id, photo_id=str(photo_id)
+        )
+        return marked + (
+            await self.notification_querier.mark_approval_summary_notifications_read(
+                user_id=user_id
+            )
+        )

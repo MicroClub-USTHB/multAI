@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { Dialog } from '../../components/Dialog'
 import { Button, ErrorAlert } from '../../components/ui'
 import { approvalKeys } from '../approvals/api'
+import { notificationKeys } from '../notifications/api'
 import { photoKeys, reportNotMe } from './api'
 
 /**
@@ -23,6 +24,8 @@ export function NotMeButton({ onRemoved, photoId }: { onRemoved: () => void; pho
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: photoKeys.all }),
         queryClient.invalidateQueries({ queryKey: approvalKeys.all }),
+        // A group photo's approval notification closes with the report.
+        queryClient.invalidateQueries({ queryKey: notificationKeys.all }),
       ])
     },
   })

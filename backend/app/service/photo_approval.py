@@ -63,6 +63,7 @@ class PhotoApprovalService:
         )
         if updated is None:
             raise AppException.not_found("Photo approval not found")
+        await self._clear_approval_notification(user_id=user_id, photo_id=photo_id)
 
         if self._audit_service is not None:
             await self._audit_service.create_record(
@@ -245,6 +246,17 @@ class PhotoApprovalService:
                 logger.info("Skipped photo %s in a bulk decision: %s", pid, exc)
                 results[str(pid)] = "skipped"
         return results
+
+    async def _clear_approval_notification(
+        self, *, user_id: UUID, photo_id: UUID
+    ) -> None:
+        """Decided: the member's "photo approval" notification has nothing left
+        to ask, wherever the decision came from (approvals page, Accept all,
+        notifications page, the app)."""
+        if self._notifications is not None:
+            await self._notifications.mark_photo_approval_read(
+                user_id=user_id, photo_id=photo_id
+            )
 
     async def _notify(self, user_ids: list[UUID], kind: str, photo_id: UUID) -> None:
         if self._notifications is None:
