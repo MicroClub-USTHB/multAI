@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react';
 import type { UploadRequestGroupSummary } from '@/features/multi/uploads/types';
 
 import { PageHeader } from '@/components/PageHeader';
+import { NotMeReportsSection } from '@/features/multi/not-me-reports/components/not-me-reports-section';
+import { useNotMeReports } from '@/features/multi/not-me-reports/hooks';
 import { PhotoFailuresSection } from '@/features/multi/photo-failures/components/photo-failures-section';
 import { usePhotoFailures } from '@/features/multi/photo-failures/hooks';
 import { PhotoReviewsSection } from '@/features/multi/photo-reviews/components/photo-reviews-section';
@@ -14,9 +16,9 @@ import { useUploadGroups } from '@/features/multi/uploads/hooks';
 import { useAuth } from '@/hooks/useAuth';
 import { Card, CardContent, Tabs, TabsList, TabsTrigger } from '@/shared/ui';
 
-type Section = 'uploads' | 'removals' | 'failed';
+type Section = 'uploads' | 'removals' | 'failed' | 'not-me';
 
-const SECTIONS: Section[] = ['uploads', 'removals', 'failed'];
+const SECTIONS: Section[] = ['uploads', 'removals', 'failed', 'not-me'];
 
 export const Route = createFileRoute('/multi/requests')({
   // ?section=failed opens the failed photos, e.g. from a notification.
@@ -44,6 +46,8 @@ function RouteComponent() {
   const { total: removalCount } = usePhotoReviews('pending');
   // Only team leads and admins may see or act on failed photos.
   const { total: failedCount } = usePhotoFailures(canModerate);
+  // Matching mistakes members reported: team leads and admins only.
+  const { total: notMeCount } = useNotMeReports(canModerate);
 
   return (
     <div className="space-y-6 p-4 md:p-6">
@@ -69,12 +73,22 @@ function RouteComponent() {
               </span>
             </TabsTrigger>
           ) : null}
+          {canModerate ? (
+            <TabsTrigger value="not-me">
+              Not me
+              <span className="text-muted-foreground ml-1.5 text-xs tabular-nums">
+                {notMeCount}
+              </span>
+            </TabsTrigger>
+          ) : null}
         </TabsList>
       </Tabs>
       {section === 'uploads' ? (
         <UploadRequests canModerate={canModerate} />
       ) : section === 'failed' && canModerate ? (
         <PhotoFailuresSection />
+      ) : section === 'not-me' && canModerate ? (
+        <NotMeReportsSection />
       ) : (
         <PhotoReviewsSection canModerate={canModerate} />
       )}
