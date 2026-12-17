@@ -96,6 +96,10 @@ class NotMeService:
         approval = await self._reports.delete_member_approval_on_photo(
             photo_id=photo_id, user_id=user_id
         )
+        if approval is not None:
+            await self._notifications.mark_photo_approval_read(
+                user_id=user_id, photo_id=photo_id
+            )
         # Their request to have the photo removed, if any, goes with them.
         await self._reviews.delete_removal_request(photo_id=photo_id, user_id=user_id)
         await self._reports.remove_favorite_of_reported_photo(

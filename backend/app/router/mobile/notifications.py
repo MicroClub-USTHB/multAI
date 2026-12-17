@@ -44,6 +44,19 @@ async def get_all_notifications(
     return response
 
 
+@router.post("/read-all")
+async def mark_all_as_read(
+    container: Container = Depends(get_container),
+    current_user: MobileUserSchema = Depends(require_onboarded_mobile_user),
+) -> dict[str, int]:
+    """Every unread notification, however many (the list route returns them
+    all, but /read takes at most 100 ids)."""
+    marked = await container.user_notifications_service.mark_all_read(
+        user_id=current_user.user_id
+    )
+    return {"marked": marked}
+
+
 @router.post("/read", response_model=UserNotificationListResponse)
 async def mark_as_read(
     req: MarkUserNotificationsReadRequest,
