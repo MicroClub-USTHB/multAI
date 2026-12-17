@@ -187,7 +187,10 @@ services:
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     cpus: 0.5
-    mem_limit: 384m
+    # 384m kept MinIO at its limit (memory.events max hit 2.1 million times,
+    # ~1.5% of the time stalled on reclaim): its own ~175 MB plus the kernel
+    # cache of ~40 GB of small objects. 768m leaves room for the gallery load.
+    mem_limit: 768m
     pids_limit: 128
     logging: *logging
 
@@ -212,10 +215,12 @@ services:
     networks: [backend, egress]
     ports:
       - "127.0.0.1:18000:8000"
-    # The first face enrolment loads buffalo_l: measured ~830 MB peak RSS once
-    # loaded (230 MB before), so 1152m leaves ~40% headroom.
-    cpus: 1.5
-    mem_limit: 1152m
+    # The first face enrolment loads buffalo_l: ~830 MB RSS once loaded (230 MB
+    # before). 1152m was not enough under load: python processes were OOM-killed
+    # at ~1.17 GB in a 1152m container. One uvicorn worker (one model in memory),
+    # with room for it and more cores for the enrolment inference.
+    cpus: 2.5
+    mem_limit: 2048m
     pids_limit: 128
     volumes:
       - insightface_models:/home/app/.insightface
@@ -314,7 +319,8 @@ services:
     <<: *worker
     command: ["python", "-m", "app.worker.photo_worker.main"]
     cpus: 2.0
-    mem_limit: 1152m
+    # ~1 GB with the model loaded and a photo in flight (963 MB peak measured).
+    mem_limit: 1792m
     pids_limit: 128
     volumes:
       - insightface_models:/home/app/.insightface
