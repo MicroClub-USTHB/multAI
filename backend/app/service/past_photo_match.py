@@ -25,6 +25,7 @@ from app.schema.internal.notification import NotificationPriority, UnifiedNotifi
 from app.service.user_notification import UserNotificationService
 from db.generated import photo_approvals as photo_approval_queries
 from db.generated import photo_faces as photo_face_queries
+from db.generated import photo_reviews as photo_review_queries
 from db.generated import photos as photo_queries
 
 
@@ -52,11 +53,13 @@ class PastPhotoMatchService:
         photo_face_querier: photo_face_queries.AsyncQuerier,
         photo_approval_querier: photo_approval_queries.AsyncQuerier,
         photo_querier: photo_queries.AsyncQuerier,
+        photo_review_querier: photo_review_queries.AsyncQuerier,
         notification_service: UserNotificationService,
     ) -> None:
         self._faces = photo_face_querier
         self._approvals = photo_approval_querier
         self._photos = photo_querier
+        self._reviews = photo_review_querier
         self._notifications = notification_service
 
     async def match_user(
@@ -139,7 +142,11 @@ class PastPhotoMatchService:
                     photo_id=photo_id
                 )
             ]
-            if decisions and all(d in ("approved", "overruled") for d in decisions):
+            if (
+                decisions
+                and all(d in ("approved", "overruled") for d in decisions)
+                and not await self._reviews.has_open_photo_review(photo_id=photo_id)
+            ):
                 await self._photos.update_photo_status(id=photo_id, status="approved")
 
         logger.info(

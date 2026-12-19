@@ -885,29 +885,6 @@ class AuthService:
             logger.error("Failed to unblock user: %s", exc)
             raise DBException.handle(exc)
 
-    async def delete_user(self, *, redis: RedisClient, user_id: uuid.UUID) -> User:
-        try:
-            existing = await self.user_querier.get_user_by_id_for_update(id=user_id)
-            if not existing:
-                raise AppException.not_found("User not found")
-
-            session_ids = [
-                s.id
-                async for s in self.session_querier.list_sessions_by_user(
-                    user_id=user_id
-                )
-            ]
-            await self.session_querier.delete_all_user_sessions(user_id=user_id)
-            await self.user_querier.delete_user(id=user_id)
-
-            for sid in session_ids:
-                await SessionService.delete_session_cache(redis=redis, session_id=sid)
-
-            return existing
-        except Exception as exc:
-            logger.error("Failed to delete user: %s", exc)
-            raise DBException.handle(exc)
-
     async def find_closest_user(
         self, *, embedding_literal: str, photo_id: uuid.UUID
     ) -> ClosestUserMatch | None:

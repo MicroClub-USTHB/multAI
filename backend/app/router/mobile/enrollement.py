@@ -143,6 +143,26 @@ async def retake_face(
     return await _enroll(files, container, user, retake=True)
 
 
+@router.delete("/enroll")
+async def remove_face(
+    container: Container = Depends(get_container),
+    user: MobileUserSchema = Depends(get_current_mobile_user),
+) -> dict[str, str]:
+    """The member removes their face and keeps their account: nothing finds
+    them in photos any more until they enroll again."""
+    try:
+        enrolling = await container.redis.exists(_enrollment_lock_key(user.user_id))
+    except Exception:
+        enrolling = False  # Redis down: as for the enrolment itself.
+    if enrolling:
+        # It would put a face back just after this removed it.
+        raise AppException.conflict(
+            "Your face is being saved. Please wait for it to finish."
+        )
+    await container.account_deletion_service.delete_face(user.user_id)
+    return {"detail": "Face removed"}
+
+
 class PhotoCheckResponse(BaseModel):
     ok: bool
     reason: str | None = None

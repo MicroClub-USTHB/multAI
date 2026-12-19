@@ -78,6 +78,13 @@ SET face_embedding = $1::vector,
 WHERE id = $2
 RETURNING *;
 
+-- name: ClearUserEmbedding :exec
+-- The member removed their face: they are not recognised any more.
+UPDATE users
+SET face_embedding = NULL,
+    updated_at = NOW()
+WHERE id = $1;
+
 -- name: FindClosestParticipantByEmbedding :one
 -- The enrolled member who looks most like this face, among those who joined
 -- the event of the photo: a member is only recognised in events they joined.

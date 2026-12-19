@@ -75,10 +75,7 @@ async def delete_user(
     current_staff_user: StaffUser = Depends(require_admin_staff),
     container: Container = Depends(get_container),
 ) -> AdminUserSchema:
-    user = await container.auth_service.delete_user(
-        redis=container.redis,
-        user_id=user_id,
-    )
+    user = await container.account_deletion_service.delete_account(user_id)
     logger.info("admin %s deleted user %s", current_staff_user.id, user_id)
     return to_admin_user_schema(user)
 

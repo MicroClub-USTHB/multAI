@@ -102,6 +102,11 @@ class UpdateProfileRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
 
 
+class DeleteAccountRequest(BaseModel):
+    # Only for accounts that have one (see has_password in /me).
+    password: str | None = Field(default=None, max_length=1024)
+
+
 class SsoDeviceRequest(BaseModel):
     """The device a single sign-on session is bound to: the same fields as a
     password login, without the credentials."""

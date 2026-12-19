@@ -120,7 +120,9 @@ async def test_approve_all_decides_every_waiting_photo() -> None:
         photo_approval_querier=approvals,  # type: ignore[arg-type]
         photo_querier=SimpleNamespace(),  # type: ignore[arg-type]
         photo_face_querier=SimpleNamespace(),  # type: ignore[arg-type]
-        photo_review_querier=AsyncMock(),
+        photo_review_querier=AsyncMock(
+            has_open_photo_review=AsyncMock(return_value=False)
+        ),
         storage_service=SimpleNamespace(),  # type: ignore[arg-type]
     )
     results = await svc.decide_many(user_id=uuid.uuid4(), decision="approved")

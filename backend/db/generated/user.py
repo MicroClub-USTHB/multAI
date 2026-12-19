@@ -12,6 +12,14 @@ import sqlalchemy.ext.asyncio
 from db.generated import models
 
 
+CLEAR_USER_EMBEDDING = """-- name: clear_user_embedding \\:exec
+UPDATE users
+SET face_embedding = NULL,
+    updated_at = NOW()
+WHERE id = :p1
+"""
+
+
 CREATE_USER = """-- name: create_user \\:one
 INSERT INTO users (email, hashed_password, discord_id)
 VALUES (:p1, :p2, :p3)
@@ -159,6 +167,9 @@ RETURNING id, email, hashed_password, created_at, updated_at, display_name, face
 class AsyncQuerier:
     def __init__(self, conn: sqlalchemy.ext.asyncio.AsyncConnection):
         self._conn = conn
+
+    async def clear_user_embedding(self, *, id: uuid.UUID) -> None:
+        await self._conn.execute(sqlalchemy.text(CLEAR_USER_EMBEDDING), {"p1": id})
 
     async def create_user(self, *, email: str, hashed_password: Optional[str], discord_id: Optional[str]) -> Optional[models.User]:
         row = (await self._conn.execute(sqlalchemy.text(CREATE_USER), {"p1": email, "p2": hashed_password, "p3": discord_id})).first()

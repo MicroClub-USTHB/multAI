@@ -44,6 +44,7 @@ class FakeContainer:
     def __init__(self) -> None:
         self.redis = object()
         self.auth_service = RecordingAuthService()
+        self.account_deletion_service = self.auth_service
 
 
 def staff(role: StaffRole) -> StaffUser:
