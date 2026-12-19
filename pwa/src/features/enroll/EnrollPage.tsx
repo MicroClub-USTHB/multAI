@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import faceMask from '../../assets/figma/enroll/face-mask.svg'
 import glasses from '../../assets/figma/enroll/glasses.svg'
@@ -19,6 +19,7 @@ import light from '../../assets/figma/enroll/light.svg'
 import question from '../../assets/figma/enroll/question.svg'
 import { Mascot } from '../../components/brand/Mascot'
 import { Button, CtaButton, ErrorAlert, SegmentedTabs, Spinner } from '../../components/ui'
+import { DeleteAccountDialog } from '../account/LeaveDialogs'
 import { meKey } from '../auth/api'
 import { enrollFace, PHOTO_TYPES, type PhotoType, preparePhoto } from './api'
 import { useFrontCamera } from './camera'
@@ -54,6 +55,8 @@ const TAB_LABELS: Record<string, string> = {
  */
 export function EnrollPage({ retake = false }: { retake?: boolean }) {
   const [ready, setReady] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const stay = useCallback(() => setDeleting(false), [])
   const [tab, setTab] = useState<PhotoType>(ANGLES[0].key)
   const [attempts, setAttempts] = useState<Partial<Record<PhotoType, Attempt>>>({})
   const [privacyOpen, setPrivacyOpen] = useState(false)
@@ -130,6 +133,7 @@ export function EnrollPage({ retake = false }: { retake?: boolean }) {
     return (
       <div className="bg-background pt-safe pb-safe relative flex min-h-dvh flex-col items-center px-6">
         {closeLink}
+        {deleting ? <DeleteAccountDialog onClose={stay} /> : null}
         <div className="stagger flex w-full max-w-[375px] flex-1 flex-col pt-14 pb-8">
           <h1 className="text-primary text-center text-2xl font-semibold">
             Ready to take a selfie?
@@ -169,6 +173,16 @@ export function EnrollPage({ retake = false }: { retake?: boolean }) {
             </Tip>
           </ul>
           <CtaButton className="mt-10" label="I’m ready" onClick={() => setReady(true)} />
+          {/* Without a face there is no Profile page to delete the account from. */}
+          {retake ? null : (
+            <button
+              className="text-muted-foreground hover:text-destructive mx-auto mt-5 text-sm font-medium underline-offset-4 transition-colors hover:underline"
+              onClick={() => setDeleting(true)}
+              type="button"
+            >
+              Delete your account
+            </button>
+          )}
         </div>
       </div>
     )
