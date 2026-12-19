@@ -99,6 +99,12 @@ class ListMemberUploadsForReviewRow:
     user_name: Optional[str]
 
 
+LIST_PENDING_MEMBER_UPLOAD_KEYS = """-- name: list_pending_member_upload_keys \\:many
+SELECT storage_key FROM member_uploads
+WHERE user_id = :p1 AND status = 'pending'
+"""
+
+
 REVIEW_MEMBER_UPLOAD = """-- name: review_member_upload \\:one
 UPDATE member_uploads
 SET status = :p1,
@@ -214,6 +220,11 @@ class AsyncQuerier:
                 user_email=row[13],
                 user_name=row[14],
             )
+
+    async def list_pending_member_upload_keys(self, *, user_id: uuid.UUID) -> AsyncIterator[str]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_PENDING_MEMBER_UPLOAD_KEYS), {"p1": user_id})
+        async for row in result:
+            yield row[0]
 
     async def review_member_upload(self, arg: ReviewMemberUploadParams) -> Optional[models.MemberUpload]:
         row = (await self._conn.execute(sqlalchemy.text(REVIEW_MEMBER_UPLOAD), {

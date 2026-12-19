@@ -12,6 +12,14 @@ import sqlalchemy.ext.asyncio
 from db.generated import models
 
 
+CLEAR_USER_EMBEDDING = """-- name: clear_user_embedding \\:exec
+UPDATE users
+SET face_embedding = NULL,
+    updated_at = NOW()
+WHERE id = :p1
+"""
+
+
 CREATE_USER = """-- name: create_user \\:one
 INSERT INTO users (email, hashed_password, discord_id)
 VALUES (:p1, :p2, :p3)
@@ -100,6 +108,11 @@ class ListUsersWithEmbeddingRow:
     face_embedding: Optional[Any]
 
 
+LOCK_DELETIONS = """-- name: lock_deletions \\:exec
+SELECT pg_advisory_xact_lock(hashtext('member_deletion')\\:\\:bigint)
+"""
+
+
 SET_USER_BLOCKED = """-- name: set_user_blocked \\:one
 UPDATE users
 SET blocked = :p1,
@@ -159,6 +172,9 @@ RETURNING id, email, hashed_password, created_at, updated_at, display_name, face
 class AsyncQuerier:
     def __init__(self, conn: sqlalchemy.ext.asyncio.AsyncConnection):
         self._conn = conn
+
+    async def clear_user_embedding(self, *, id: uuid.UUID) -> None:
+        await self._conn.execute(sqlalchemy.text(CLEAR_USER_EMBEDDING), {"p1": id})
 
     async def create_user(self, *, email: str, hashed_password: Optional[str], discord_id: Optional[str]) -> Optional[models.User]:
         row = (await self._conn.execute(sqlalchemy.text(CREATE_USER), {"p1": email, "p2": hashed_password, "p3": discord_id})).first()
@@ -286,6 +302,9 @@ class AsyncQuerier:
                 id=row[0],
                 face_embedding=row[1],
             )
+
+    async def lock_deletions(self) -> None:
+        await self._conn.execute(sqlalchemy.text(LOCK_DELETIONS))
 
     async def set_user_blocked(self, *, blocked: bool, id: uuid.UUID) -> Optional[models.User]:
         row = (await self._conn.execute(sqlalchemy.text(SET_USER_BLOCKED), {"p1": blocked, "p2": id})).first()

@@ -17,6 +17,7 @@ from app.deps.token_auth import MobileUserSchema, get_current_mobile_user
 from app.deps.rate_limit import RateLimiter
 
 from app.schema.request.mobile.auth import (
+    DeleteAccountRequest,
     ForgotPasswordRequest,
     ForgotPasswordVerifyRequest,
     ResetPasswordRequest,
@@ -37,6 +38,7 @@ from app.schema.response.mobile.auth import (
     UserSchema,
     RegisterPendingResponse,
 )
+from db.generated.models import User
 
 router = APIRouter(prefix="/auth")
 
@@ -219,6 +221,17 @@ async def inactivate_device(
     return {"message": "Device marked as inactive"}
 
 
+def _user_schema(user: User) -> UserSchema:
+    return UserSchema(
+        id=user.id,
+        email=user.email,
+        name=user.display_name,
+        avatar_url="/user/auth/me/avatar/image" if user.avatar_key else None,
+        is_onboarded=user.face_embedding is not None,
+        has_password=user.hashed_password is not None,
+    )
+
+
 @router.get("/me", response_model=MeResponse)
 async def get_me(
     current_user: MobileUserSchema = Depends(get_current_mobile_user),
@@ -256,13 +269,7 @@ async def get_me(
         )
 
     return MeResponse(
-        user=UserSchema(
-            id=user.id,
-            email=user.email,
-            name=user.display_name,
-            avatar_url="/user/auth/me/avatar/image" if user.avatar_key else None,
-            is_onboarded=user.face_embedding is not None,
-        ),
+        user=_user_schema(user),
         devices=device_list,
         sessions=session_schema,
     )
@@ -278,13 +285,7 @@ async def update_profile(
         user_id=current_user.user_id,
         display_name=req.name.strip(),
     )
-    return UserSchema(
-        id=user.id,
-        email=user.email,
-        name=user.display_name,
-        avatar_url="/user/auth/me/avatar/image" if user.avatar_key else None,
-        is_onboarded=user.face_embedding is not None,
-    )
+    return _user_schema(user)
 
 
 @router.post("/me/avatar", response_model=UserSchema)
@@ -311,13 +312,7 @@ async def upload_avatar(
         await container.auth_service.delete_avatar_bytes(avatar_key=object_name)
         raise
 
-    return UserSchema(
-        id=user.id,
-        email=user.email,
-        name=user.display_name,
-        avatar_url="/user/auth/me/avatar/image",
-        is_onboarded=user.face_embedding is not None,
-    )
+    return _user_schema(user)
 
 
 @router.get("/me/avatar/image")
@@ -338,6 +333,27 @@ async def get_avatar_image(
     if etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=headers)
     return Response(content=data, media_type=content_type, headers=headers)
+
+
+@router.post("/me/delete")
+async def delete_my_account(
+    req: DeleteAccountRequest,
+    current_user: MobileUserSchema = Depends(get_current_mobile_user),
+    container: Container = Depends(get_container),
+) -> dict[str, str]:
+    """The member deletes their account, for good. An account with a password
+    has to give it: a phone left unlocked is not enough."""
+    await container.auth_service.check_rate_limit(
+        redis=container.redis,
+        key=f"rate:delete-account:{current_user.user_id}",
+        max_requests=5,
+        window_seconds=900,
+    )
+    await container.account_deletion_service.check_password(
+        current_user.user_id, req.password
+    )
+    await container.account_deletion_service.delete_account(current_user.user_id)
+    return {"detail": "Account deleted"}
 
 
 # --- Forgotten password (issue #142) ---

@@ -4,7 +4,7 @@
 # source: photos.sql
 import dataclasses
 import datetime
-from typing import Any, AsyncIterator, Optional
+from typing import Any, AsyncIterator, List, Optional
 import uuid
 
 import sqlalchemy
@@ -357,6 +357,14 @@ class ListUserPhotosRow:
     face_count: int
 
 
+LOCK_PHOTOS = """-- name: lock_photos \\:exec
+SELECT id FROM photos
+WHERE id = ANY(:p1\\:\\:uuid[])
+ORDER BY id
+FOR NO KEY UPDATE
+"""
+
+
 MARK_PHOTO_DRIVE_SYNCED = """-- name: mark_photo_drive_synced \\:one
 UPDATE photos
 SET drive_file_id = :p2,
@@ -634,6 +642,9 @@ class AsyncQuerier:
                 low_confidence_reviewed_at=row[14],
                 face_count=row[15],
             )
+
+    async def lock_photos(self, *, photo_ids: List[uuid.UUID]) -> None:
+        await self._conn.execute(sqlalchemy.text(LOCK_PHOTOS), {"p1": photo_ids})
 
     async def mark_photo_drive_synced(self, *, id: uuid.UUID, drive_file_id: Optional[str]) -> Optional[models.Photo]:
         row = (await self._conn.execute(sqlalchemy.text(MARK_PHOTO_DRIVE_SYNCED), {"p1": id, "p2": drive_file_id})).first()

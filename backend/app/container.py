@@ -4,6 +4,7 @@ from fastapi import Depends
 from app.deps.ai_deps import get_face_embedding_service
 from app.infra.database import get_db
 from app.infra.redis import RedisClient
+from app.service.account_deletion import AccountDeletionService
 from app.service.device import DeviceService
 from app.service.face_boxes import FaceBoxService
 from app.service.face_embedding import FaceEmbeddingService
@@ -207,6 +208,7 @@ class Container:
             photo_face_querier=self.photo_face_querier,
             photo_approval_querier=self.photo_approval_querier,
             photo_querier=self.photo_querier,
+            photo_review_querier=self.photo_review_querier,
             notification_service=self.user_notifications_service,
         )
 
@@ -239,6 +241,22 @@ class Container:
             photo_querier=self.photo_querier,
             storage=self.staged_upload_storage_service,
             notifications=self.user_notifications_service,
+        )
+
+        self.account_deletion_service = AccountDeletionService(
+            conn=conn,
+            redis=self.redis,
+            user_querier=self.user_querier,
+            session_querier=self.session_querier,
+            photo_querier=self.photo_querier,
+            photo_face_querier=self.photo_face_querier,
+            photo_approval_querier=self.photo_approval_querier,
+            photo_review_querier=self.photo_review_querier,
+            member_upload_querier=member_upload_queries.AsyncQuerier(conn),
+            photo_approval_service=self.photo_approval_service,
+            notification_service=self.user_notifications_service,
+            auth_service=self.auth_service,
+            storage=self.staged_upload_storage_service,
         )
 
         self.face_box_service = FaceBoxService(

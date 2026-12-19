@@ -14,6 +14,16 @@ RETURNING *;
 -- name: GetPhotoById :one
 SELECT * FROM photos WHERE id = $1;
 
+-- name: LockPhotos :exec
+-- Before reading the answers of a group photo to decide its status: two
+-- members answering or leaving at once would each see the other as still
+-- waiting, and the photo would wait for ever. Always in the same order, so
+-- that two of them never block each other.
+SELECT id FROM photos
+WHERE id = ANY(sqlc.arg(photo_ids)::uuid[])
+ORDER BY id
+FOR NO KEY UPDATE;
+
 -- name: UpdatePhotoStatus :one
 UPDATE photos
 SET status = $2

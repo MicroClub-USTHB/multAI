@@ -14,6 +14,8 @@ import { deviceFields } from '../../lib/device'
 export type MeUser = {
   avatar_url: null | string
   email: string
+  /** False for an account that only signs in with MCID. */
+  has_password: boolean
   id: string
   is_onboarded: boolean
   name: null | string

@@ -41,6 +41,24 @@ SELECT id, photo_id, requested_by, status, reviewed_by, reviewed_at, created_at 
 """
 
 
+HAS_OPEN_PHOTO_REVIEW = """-- name: has_open_photo_review \\:one
+SELECT EXISTS (
+  SELECT 1 FROM photo_reviews WHERE photo_id = :p1 AND status = 'pending'
+)\\:\\:boolean
+"""
+
+
+HOLD_REVIEWS_REFUSED_BY_MEMBER = """-- name: hold_reviews_refused_by_member \\:exec
+UPDATE photo_reviews r
+SET requested_by = NULL
+FROM photo_approvals pa
+WHERE pa.photo_id = r.photo_id
+  AND r.status = 'pending'
+  AND pa.decision = 'rejected'
+  AND pa.user_id = :p1\\:\\:uuid
+"""
+
+
 LIST_PHOTO_REVIEWS = """-- name: list_photo_reviews \\:many
 SELECT r.id, r.photo_id, r.requested_by, r.status, r.reviewed_by, r.reviewed_at, r.created_at,
   p.event_id,
@@ -109,7 +127,8 @@ SET reason = EXCLUDED.reason, note = EXCLUDED.note
 
 
 WITHDRAW_PHOTO_REVIEW = """-- name: withdraw_photo_review \\:exec
-DELETE FROM photo_reviews WHERE photo_id = :p1 AND status = 'pending'
+DELETE FROM photo_reviews
+WHERE photo_id = :p1 AND status = 'pending' AND requested_by IS NOT NULL
 """
 
 
@@ -153,6 +172,15 @@ class AsyncQuerier:
             reviewed_at=row[5],
             created_at=row[6],
         )
+
+    async def has_open_photo_review(self, *, photo_id: uuid.UUID) -> Optional[bool]:
+        row = (await self._conn.execute(sqlalchemy.text(HAS_OPEN_PHOTO_REVIEW), {"p1": photo_id})).first()
+        if row is None:
+            return None
+        return row[0]
+
+    async def hold_reviews_refused_by_member(self, *, user_id: uuid.UUID) -> None:
+        await self._conn.execute(sqlalchemy.text(HOLD_REVIEWS_REFUSED_BY_MEMBER), {"p1": user_id})
 
     async def list_photo_reviews(self, *, status: str, offset_count: int, limit_count: int) -> AsyncIterator[ListPhotoReviewsRow]:
         result = await self._conn.stream(sqlalchemy.text(LIST_PHOTO_REVIEWS), {"p1": status, "p2": offset_count, "p3": limit_count})

@@ -25,6 +25,11 @@ LIMIT sqlc.arg('limit_count') OFFSET sqlc.arg('offset_count');
 -- name: GetMemberUpload :one
 SELECT * FROM member_uploads WHERE id = $1;
 
+-- name: ListPendingMemberUploadKeys :many
+-- The files still in staging that only this member's uploads point to.
+SELECT storage_key FROM member_uploads
+WHERE user_id = $1 AND status = 'pending';
+
 -- name: ReviewMemberUpload :one
 -- Only a pending upload can be reviewed, once.
 UPDATE member_uploads

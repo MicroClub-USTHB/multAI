@@ -83,6 +83,7 @@ async def test_an_existing_approval_is_skipped_without_status_or_notification() 
         photo_face_querier=faces,
         photo_approval_querier=approvals,
         photo_querier=photos,
+        photo_review_querier=AsyncMock(),
         notification_service=notifications,
     )
 

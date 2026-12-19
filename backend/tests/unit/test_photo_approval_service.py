@@ -96,11 +96,14 @@ def _make_service(
     photo_face_querier: AsyncMock | None = None,
     photo_review_querier: AsyncMock | None = None,
 ) -> PhotoApprovalService:
+    if photo_review_querier is None:
+        photo_review_querier = AsyncMock()
+        photo_review_querier.has_open_photo_review.return_value = False
     return PhotoApprovalService(
         photo_approval_querier=approval_querier,
         photo_querier=photo_querier,
         photo_face_querier=photo_face_querier or AsyncMock(),
-        photo_review_querier=photo_review_querier or AsyncMock(),
+        photo_review_querier=photo_review_querier,
         storage_service=storage_service,
         audit_service=audit_service,
         variant_service=variant_service or AsyncMock(),

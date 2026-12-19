@@ -11,6 +11,7 @@ from sqlalchemy import text
 from app.service.past_photo_match import PastPhotoMatchService
 from db.generated import photo_approvals as photo_approval_queries
 from db.generated import photo_faces as photo_face_queries
+from db.generated import photo_reviews as photo_review_queries
 from db.generated import photos as photo_queries
 from tests.integration import test_match_event_participants as shared
 from tests.integration.test_match_event_participants import (
@@ -30,6 +31,7 @@ def _service(conn) -> PastPhotoMatchService:
         photo_face_querier=photo_face_queries.AsyncQuerier(conn),
         photo_approval_querier=photo_approval_queries.AsyncQuerier(conn),
         photo_querier=photo_queries.AsyncQuerier(conn),
+        photo_review_querier=photo_review_queries.AsyncQuerier(conn),
         notification_service=AsyncMock(),
     )
 

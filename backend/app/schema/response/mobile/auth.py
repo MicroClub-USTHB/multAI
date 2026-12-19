@@ -34,6 +34,8 @@ class UserSchema(BaseModel):
     name: str | None
     avatar_url: str | None
     is_onboarded: bool
+    # False for an account that only signs in with MCID.
+    has_password: bool
 
 
 class MeResponse(BaseModel):

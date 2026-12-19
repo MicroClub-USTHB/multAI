@@ -16,8 +16,10 @@ import {
   ShieldCheck,
   Smartphone,
   Sun,
+  Trash2,
+  UserX,
 } from 'lucide-react'
-import { type ReactNode, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useRef, useState } from 'react'
 
 import { PageHeader } from '../../components/AppShell'
 import { Dialog } from '../../components/Dialog'
@@ -35,6 +37,7 @@ import { cachedThumbnailCount, clearThumbnails } from '../photos/thumbnails'
 import { avatarKey, revokeDevice, updateName, uploadAvatar, validateName } from './api'
 import { Avatar } from './Avatar'
 import { signedInDevices } from './devices'
+import { DeleteAccountDialog, RemoveFaceDialog } from './LeaveDialogs'
 
 /**
  * Figma ui / account page ("Profile"): avatar, name, e-mail and the theme
@@ -55,6 +58,8 @@ export function AccountPage() {
   const notifications = useQuery(notificationsQuery())
   const [editing, setEditing] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+  const [leaving, setLeaving] = useState<'account' | 'face' | null>(null)
+  const stay = useCallback(() => setLeaving(null), [])
   const [backingUp, setBackingUp] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -189,15 +194,16 @@ export function AccountPage() {
           </Group>
 
           <Group title="More">
-            <button
-              className="hover:bg-secondary/60 flex w-full items-center gap-2.5 px-5 py-4 text-left transition-colors"
-              onClick={() => setSigningOut(true)}
-              type="button"
-            >
-              <LogOut aria-hidden className="text-destructive size-6" />
-              <span className="text-destructive flex-1 text-lg font-medium">Log out</span>
-              <ChevronRight aria-hidden className="text-foreground size-6" />
-            </button>
+            <DangerRow icon={LogOut} onClick={() => setSigningOut(true)} title="Log out" />
+          </Group>
+
+          <Group title="Your data">
+            <DangerRow icon={UserX} onClick={() => setLeaving('face')} title="Remove your face" />
+            <DangerRow
+              icon={Trash2}
+              onClick={() => setLeaving('account')}
+              title="Delete your account"
+            />
           </Group>
         </div>
       </div>
@@ -210,6 +216,8 @@ export function AccountPage() {
         />
       ) : null}
       {backingUp ? <BackupSheet onClose={() => setBackingUp(false)} /> : null}
+      {leaving === 'face' ? <RemoveFaceDialog onClose={stay} /> : null}
+      {leaving === 'account' ? <DeleteAccountDialog onClose={stay} /> : null}
       {signingOut ? (
         <Dialog
           footer={
@@ -324,6 +332,29 @@ function LinkRow({
       </span>
       <ChevronRight aria-hidden className="text-foreground size-6" />
     </Link>
+  )
+}
+
+/** Figma "Log out" row: what it opens cannot be undone, or ends the session. */
+function DangerRow({
+  icon: Icon,
+  onClick,
+  title,
+}: {
+  icon: LucideIcon
+  onClick: () => void
+  title: string
+}) {
+  return (
+    <button
+      className="hover:bg-secondary/60 flex w-full items-center gap-2.5 px-5 py-4 text-left transition-colors"
+      onClick={onClick}
+      type="button"
+    >
+      <Icon aria-hidden className="text-destructive size-[22px] shrink-0" strokeWidth={1.75} />
+      <span className="text-destructive flex-1 text-lg font-medium">{title}</span>
+      <ChevronRight aria-hidden className="text-foreground size-6" />
+    </button>
   )
 }
 

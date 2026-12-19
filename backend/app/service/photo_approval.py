@@ -56,6 +56,7 @@ class PhotoApprovalService:
         reason: str | None = None,
         note: str | None = None,
     ) -> str:
+        await self._photo_querier.lock_photos(photo_ids=[photo_id])
         updated = await self._approval_querier.update_photo_approval_decision(
             photo_id=photo_id,
             decision=decision,
@@ -97,9 +98,9 @@ class PhotoApprovalService:
                 await self._notify_reviewers(review)
             return "in_review"
 
-        if decision == "approved":
-            # The only person refusing it may just have changed their mind.
-            await self._review_querier.withdraw_photo_review(photo_id=photo_id)
+        # The only person refusing it may just have changed their mind.
+        if decision == "approved" and await self._still_in_review(photo_id):
+            return "in_review"
 
         pending = [a for a in approvals if a.decision == "pending"]
         if pending:
@@ -110,13 +111,26 @@ class PhotoApprovalService:
         await self._notify([a.user_id for a in approvals], "photo_fully_approved", photo_id)
         return "approved"
 
-    async def settle(self, photo_id: UUID) -> str:
+    async def _still_in_review(self, photo_id: UUID) -> bool:
+        """Nobody on the photo refuses it any more: withdraw the request to
+        remove it. True if it stays open, because a member who has since
+        deleted their account had refused: only the team can publish it."""
+        await self._review_querier.withdraw_photo_review(photo_id=photo_id)
+        return bool(await self._review_querier.has_open_photo_review(photo_id=photo_id))
+
+    async def settle(
+        self, photo_id: UUID, *, publish_if_nobody_left: bool = True
+    ) -> str:
         """The status of a group photo after a member was taken off it (they
-        said it is not them), from the answers of those still on it.
+        said it is not them, removed their face or deleted their account),
+        from the answers of those still on it.
 
         Someone left refusing it: it stays with the team. Otherwise any open
         request to remove it is withdrawn (the member who left may have been
-        the one asking), and the photo waits for the others or goes out."""
+        the one asking), and the photo waits for the others or goes out. With
+        publish_if_nobody_left=False, a photo nobody is asked about any more
+        keeps its status, like the group photos nobody was recognised on."""
+        await self._photo_querier.lock_photos(photo_ids=[photo_id])
         approvals = [
             a
             async for a in self._approval_querier.get_photo_approvals_by_photo_id(
@@ -125,10 +139,13 @@ class PhotoApprovalService:
         ]
         if any(a.decision == "rejected" for a in approvals):
             return "in_review"
-        await self._review_querier.withdraw_photo_review(photo_id=photo_id)
+        if await self._still_in_review(photo_id):
+            return "in_review"
         if any(a.decision == "pending" for a in approvals):
             await self._photo_querier.update_photo_status(id=photo_id, status="pending")
             return "pending"
+        if not approvals and not publish_if_nobody_left:
+            return "unchanged"
 
         photo = await self._photo_querier.get_photo_by_id(id=photo_id)
         if photo is not None and photo.status != "approved":
@@ -236,6 +253,8 @@ class PhotoApprovalService:
                     user_id=user_id, event_id=event_id
                 )
             ]
+        # All at once, in one order: see LockPhotos.
+        await self._photo_querier.lock_photos(photo_ids=photo_ids)
         results: dict[str, str] = {}
         for pid in dict.fromkeys(photo_ids):
             try:

@@ -8,6 +8,8 @@ import { fetchMe, logout as apiLogout, type Me, meKey } from './api'
 type SessionStatus = 'anonymous' | 'authenticated' | 'error' | 'loading'
 
 type SessionValue = {
+  /** Forgets everything of the member on this device, once their session is gone. */
+  forget: () => void
   me: Me['user'] | null
   /** Retries loading the profile after a network/server error. */
   retry: () => void
@@ -72,6 +74,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   return (
     <SessionContext
       value={{
+        forget: reset,
         me: meQuery.data?.user ?? null,
         retry: () => void meQuery.refetch(),
         signedIn,

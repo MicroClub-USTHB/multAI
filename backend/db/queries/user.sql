@@ -61,6 +61,11 @@ SET blocked = $1,
 WHERE id = $2
 RETURNING *;
 
+-- name: LockDeletions :exec
+-- Members leave one at a time (released at the end of the transaction): each
+-- touches the photos and the notifications of the others.
+SELECT pg_advisory_xact_lock(hashtext('member_deletion')::bigint);
+
 -- name: DeleteUser :exec
 DELETE FROM users
 WHERE id = $1;
@@ -77,6 +82,13 @@ SET face_embedding = $1::vector,
     updated_at = NOW()
 WHERE id = $2
 RETURNING *;
+
+-- name: ClearUserEmbedding :exec
+-- The member removed their face: they are not recognised any more.
+UPDATE users
+SET face_embedding = NULL,
+    updated_at = NOW()
+WHERE id = $1;
 
 -- name: FindClosestParticipantByEmbedding :one
 -- The enrolled member who looks most like this face, among those who joined

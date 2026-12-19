@@ -8,8 +8,28 @@ ON CONFLICT (photo_id) WHERE status = 'pending' DO NOTHING
 RETURNING *;
 
 -- name: WithdrawPhotoReview :exec
--- Nobody refuses the photo any more, so there is nothing to decide.
-DELETE FROM photo_reviews WHERE photo_id = $1 AND status = 'pending';
+-- Nobody refuses the photo any more, so there is nothing to decide. Not when
+-- the requester is gone (see HoldReviewsRefusedByMember): only the team can
+-- answer that one.
+DELETE FROM photo_reviews
+WHERE photo_id = $1 AND status = 'pending' AND requested_by IS NOT NULL;
+
+-- name: HasOpenPhotoReview :one
+SELECT EXISTS (
+  SELECT 1 FROM photo_reviews WHERE photo_id = $1 AND status = 'pending'
+)::boolean;
+
+-- name: HoldReviewsRefusedByMember :exec
+-- The member deletes their account: their refusals disappear with it, but the
+-- photos they refused must not go out because of that. A request without a
+-- requester stays open until the team decides.
+UPDATE photo_reviews r
+SET requested_by = NULL
+FROM photo_approvals pa
+WHERE pa.photo_id = r.photo_id
+  AND r.status = 'pending'
+  AND pa.decision = 'rejected'
+  AND pa.user_id = sqlc.arg('user_id')::uuid;
 
 -- name: SaveRemovalRequest :exec
 -- On the open review of the photo. Asking again replaces the reason.

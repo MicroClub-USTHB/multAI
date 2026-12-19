@@ -67,6 +67,7 @@ class Scene:
             photo_face_querier=face_queries.AsyncQuerier(self.conn),
             photo_approval_querier=approval_queries.AsyncQuerier(self.conn),
             photo_querier=self.photos,
+            photo_review_querier=AsyncMock(),
             notification_service=AsyncMock(),
         ).match_user(self.lina)
 
