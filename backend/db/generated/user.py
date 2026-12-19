@@ -108,6 +108,11 @@ class ListUsersWithEmbeddingRow:
     face_embedding: Optional[Any]
 
 
+LOCK_DELETIONS = """-- name: lock_deletions \\:exec
+SELECT pg_advisory_xact_lock(hashtext('member_deletion')\\:\\:bigint)
+"""
+
+
 SET_USER_BLOCKED = """-- name: set_user_blocked \\:one
 UPDATE users
 SET blocked = :p1,
@@ -297,6 +302,9 @@ class AsyncQuerier:
                 id=row[0],
                 face_embedding=row[1],
             )
+
+    async def lock_deletions(self) -> None:
+        await self._conn.execute(sqlalchemy.text(LOCK_DELETIONS))
 
     async def set_user_blocked(self, *, blocked: bool, id: uuid.UUID) -> Optional[models.User]:
         row = (await self._conn.execute(sqlalchemy.text(SET_USER_BLOCKED), {"p1": blocked, "p2": id})).first()

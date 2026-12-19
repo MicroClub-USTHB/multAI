@@ -248,6 +248,7 @@ class Container:
             redis=self.redis,
             user_querier=self.user_querier,
             session_querier=self.session_querier,
+            photo_querier=self.photo_querier,
             photo_face_querier=self.photo_face_querier,
             photo_approval_querier=self.photo_approval_querier,
             photo_review_querier=self.photo_review_querier,

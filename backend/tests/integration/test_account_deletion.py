@@ -199,6 +199,7 @@ async def scene() -> AsyncIterator[Scene]:
                 redis=redis,
                 user_querier=user_queries.AsyncQuerier(conn),
                 session_querier=session_queries.AsyncQuerier(conn),
+                photo_querier=photos,
                 photo_face_querier=faces,
                 photo_approval_querier=approval_querier,
                 photo_review_querier=reviews,

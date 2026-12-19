@@ -61,6 +61,11 @@ SET blocked = $1,
 WHERE id = $2
 RETURNING *;
 
+-- name: LockDeletions :exec
+-- Members leave one at a time (released at the end of the transaction): each
+-- touches the photos and the notifications of the others.
+SELECT pg_advisory_xact_lock(hashtext('member_deletion')::bigint);
+
 -- name: DeleteUser :exec
 DELETE FROM users
 WHERE id = $1;

@@ -41,6 +41,7 @@ from db.generated import member_uploads as member_upload_queries
 from db.generated import photo_approvals as photo_approval_queries
 from db.generated import photo_faces as photo_face_queries
 from db.generated import photo_reviews as photo_review_queries
+from db.generated import photos as photo_queries
 from db.generated import session as session_queries
 from db.generated import user as user_queries
 from db.generated.models import User
@@ -54,6 +55,7 @@ class AccountDeletionService:
         redis: RedisClient,
         user_querier: user_queries.AsyncQuerier,
         session_querier: session_queries.AsyncQuerier,
+        photo_querier: photo_queries.AsyncQuerier,
         photo_face_querier: photo_face_queries.AsyncQuerier,
         photo_approval_querier: photo_approval_queries.AsyncQuerier,
         photo_review_querier: photo_review_queries.AsyncQuerier,
@@ -67,6 +69,7 @@ class AccountDeletionService:
         self._redis = redis
         self._users = user_querier
         self._sessions = session_querier
+        self._photos = photo_querier
         self._faces = photo_face_querier
         self._approvals = photo_approval_querier
         self._reviews = photo_review_querier
@@ -154,6 +157,16 @@ class AccountDeletionService:
         )
 
     async def _lock(self, user_id: UUID) -> User:
+        # The photos before the member: someone answering one of them holds
+        # it and may be about to write a notification to this member.
+        await self._users.lock_deletions()
+        waiting = [
+            photo_id
+            async for photo_id in self._approvals.list_pending_approval_photo_ids_for_user(
+                user_id=user_id, event_id=None
+            )
+        ]
+        await self._photos.lock_photos(photo_ids=waiting)
         user = await self._users.get_user_by_id_for_update(id=user_id)
         if user is None:
             raise AppException.not_found("User not found")

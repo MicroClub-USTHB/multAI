@@ -56,6 +56,7 @@ class PhotoApprovalService:
         reason: str | None = None,
         note: str | None = None,
     ) -> str:
+        await self._photo_querier.lock_photos(photo_ids=[photo_id])
         updated = await self._approval_querier.update_photo_approval_decision(
             photo_id=photo_id,
             decision=decision,
@@ -129,6 +130,7 @@ class PhotoApprovalService:
         the one asking), and the photo waits for the others or goes out. With
         publish_if_nobody_left=False, a photo nobody is asked about any more
         keeps its status, like the group photos nobody was recognised on."""
+        await self._photo_querier.lock_photos(photo_ids=[photo_id])
         approvals = [
             a
             async for a in self._approval_querier.get_photo_approvals_by_photo_id(
@@ -251,6 +253,8 @@ class PhotoApprovalService:
                     user_id=user_id, event_id=event_id
                 )
             ]
+        # All at once, in one order: see LockPhotos.
+        await self._photo_querier.lock_photos(photo_ids=photo_ids)
         results: dict[str, str] = {}
         for pid in dict.fromkeys(photo_ids):
             try:
