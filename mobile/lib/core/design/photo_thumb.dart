@@ -35,6 +35,16 @@ class PhotoThumb extends StatefulWidget {
   static PhotoPathLoader loader = _defaultLoader;
   static final _paths = <String, String>{};
 
+  /// Evict unresized gallery images and forget their local paths.
+  /// Resized thumbnails have separate cache keys and are left to Flutter.
+  static Future<void> clearCache() async {
+    final providers = <FileImage>{
+      for (final path in _paths.values) FileImage(File(path)),
+    };
+    _paths.clear();
+    await Future.wait(providers.map((provider) => provider.evict()));
+  }
+
   static Future<String?> _defaultLoader(String id, PhotoImageSize size) async {
     final result = await sl<GetPhotoImageUseCase>()(GetPhotoImageParams(photoId: id, size: size));
     return result.fold((_) => null, (path) => path);

@@ -97,10 +97,10 @@ class AccountBloc extends Bloc<AccountEvent, AccountState> {
   ) async {
     emit(AccountLoading());
 
-    // Best-effort cleanup must not delay the visible sign-out. The push token
-    // revoke is started first so it can still use the in-memory access token;
-    // the local session is cleared right after, and the photo cache is purged
-    // in the background once navigation has been requested.
+    // Push token cleanup is best effort and must not delay the visible sign-out.
+    // Start it first so it can still use the in-memory access token. The
+    // shared logout use case clears the local session and waits for the
+    // gallery cache cleanup before the next member can sign in.
     unawaited(_revokePushTokenQuietly());
     final result = await _logoutUseCase(NoParams());
     result.fold(
@@ -111,18 +111,11 @@ class AccountBloc extends Bloc<AccountEvent, AccountState> {
 
     if (emit.isDone) return;
     emit(AccountLoggedOut());
-    unawaited(_clearPhotoCacheQuietly());
   }
 
   Future<void> _revokePushTokenQuietly() async {
     try {
       await _pushNotificationService.revokeToken();
-    } catch (_) {}
-  }
-
-  Future<void> _clearPhotoCacheQuietly() async {
-    try {
-      await _photoCacheService.clearCache();
     } catch (_) {}
   }
 

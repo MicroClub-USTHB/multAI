@@ -50,6 +50,12 @@ class AppLocalStorage implements LocalStorage {
   @override
   Future<void> remove(String key) => _prefs.remove(key);
 
+  Future<void> removeByPrefix(String prefix) async {
+    if (prefix.isEmpty) throw ArgumentError.value(prefix, 'prefix');
+    final keys = _prefs.getKeys().where((key) => key.startsWith(prefix));
+    await Future.wait(keys.map(remove));
+  }
+
   @override
   Future<void> removeSecure(String key) => _secureStorage.delete(key: key);
 }
