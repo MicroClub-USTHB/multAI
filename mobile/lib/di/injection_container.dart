@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:internet_connection_checker_plus/internet_connection_checker_plus.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 
+import '../core/design/photo_thumb.dart';
 import '../core/network/network_info.dart';
 import '../core/network/api_client.dart';
 import '../features/member/data/member_api.dart';
@@ -201,7 +202,18 @@ Future<void> init() async {
   sl.registerLazySingleton(() => RegisterUseCase(sl<AuthRepository>()));
   sl.registerLazySingleton(() => VerifyRegisterUseCase(sl<AuthRepository>()));
   sl.registerLazySingleton(() => ResendOtpUseCase(sl<AuthRepository>()));
-  sl.registerLazySingleton(() => LogoutUseCase(sl<AuthRepository>()));
+  sl.registerLazySingleton(
+    () => LogoutUseCase(
+      sl<AuthRepository>(),
+      clearGalleryCache: () async {
+        await Future.wait([
+          sl<PhotoLocalDataSource>().clearCache(),
+          PhotoThumb.clearCache(),
+          sl<PhotoCacheService>().clearCache(),
+        ]);
+      },
+    ),
+  );
   sl.registerLazySingleton(() => GetCurrentUserUseCase(sl<AuthRepository>()));
 
   // ── Auth BLoC ───────────────────────────────────────────────────────────────
