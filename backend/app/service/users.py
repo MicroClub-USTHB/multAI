@@ -49,6 +49,15 @@ def mcid_placeholder_email(discord_id: str) -> str:
     return f"mcid-{discord_id}@{NO_EMAIL_DOMAIN}"
 
 
+# Registration codes: valid 10 minutes, burned after this many wrong tries.
+REGISTER_OTP_TTL = 600
+REGISTER_OTP_MAX_ATTEMPTS = 5
+
+
+def _register_otp_attempts_key(email: str) -> str:
+    return f"otp_attempts:{email}"
+
+
 class AuthService:
     user_querier: user_queries.AsyncQuerier
     device_querier: device_queries.AsyncQuerier
@@ -342,14 +351,16 @@ class AuthService:
 
     async def _issue_register_otp(self, redis: RedisClient, email: str) -> None:
         """Store a registration OTP for 10 minutes and email it, unless a fixed
-        code is configured (then nothing is sent)."""
+        code is configured (then nothing is sent). A new code gets a fresh
+        count of wrong attempts."""
         fixed = self._fixed_register_otp()
+        await redis.delete(_register_otp_attempts_key(email))
         if fixed is not None:
-            await redis.set(f"otp:{email}", fixed, expire=600)
+            await redis.set(f"otp:{email}", fixed, expire=REGISTER_OTP_TTL)
             logger.warning("fixed registration OTP in use, no email sent to %s", email)
             return
         otp = "".join(secrets.choice("0123456789") for _ in range(6))
-        await redis.set(f"otp:{email}", otp, expire=600)
+        await redis.set(f"otp:{email}", otp, expire=REGISTER_OTP_TTL)
         await NatsClient.js_publish(
             "email.send_otp",
             json.dumps({"email": email, "otp": otp}).encode("utf-8"),
@@ -399,9 +410,26 @@ class AuthService:
         client_ip: Optional[str] = None,
     ) -> MobileAuthResponse:
         otp_key = f"otp:{req.email}"
+        attempts_key = _register_otp_attempts_key(req.email)
         stored_otp = await redis.get(otp_key)
 
-        if not stored_otp or stored_otp != req.otp:
+        if not stored_otp:
+            raise AppException.unauthorized("Invalid or expired OTP")
+        if not secrets.compare_digest(stored_otp, req.otp):
+            # Counted per address, so guessing from many IPs does not help:
+            # the fifth wrong code burns the code, and a new one must be asked.
+            attempts = await redis.incr(attempts_key)
+            if attempts == 1:
+                await redis.expire(attempts_key, REGISTER_OTP_TTL)
+            if attempts >= REGISTER_OTP_MAX_ATTEMPTS:
+                await redis.delete(otp_key)
+                await redis.delete(attempts_key)
+                logger.warning(
+                    "registration code burned after %d wrong attempts", attempts
+                )
+                raise AppException.unauthorized(
+                    "Too many wrong codes. Ask for a new code."
+                )
             raise AppException.unauthorized("Invalid or expired OTP")
 
         pending_key = f"pending_user:{req.email}"
@@ -413,7 +441,9 @@ class AuthService:
 
         try:
             user = await self.user_querier.create_user(
-                email=req.email, hashed_password=data["hashed_password"], discord_id=None
+                email=req.email,
+                hashed_password=data["hashed_password"],
+                discord_id=None,
             )
             if not user:
                 raise AppException.internal_error("Failed to create user")
@@ -423,6 +453,7 @@ class AuthService:
 
         # Clean up redis
         await redis.delete(otp_key)
+        await redis.delete(attempts_key)
         await redis.delete(pending_key)
 
         logger.info("register verify success user_id=%s", user.id)

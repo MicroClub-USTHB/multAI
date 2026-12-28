@@ -144,7 +144,12 @@ async def test_verify_mobile_register_success(
     mock_user_querier.create_user.assert_called_once_with(
         email="test@example.com", hashed_password="hashed_pass", discord_id=None
     )
-    assert mock_redis.delete.call_count == 2
+    deleted = {c.args[0] for c in mock_redis.delete.call_args_list}
+    assert deleted == {
+        "otp:test@example.com",
+        "otp_attempts:test@example.com",
+        "pending_user:test@example.com",
+    }
 
 
 @pytest.mark.asyncio
@@ -248,3 +253,86 @@ def test_otp_fixed_code_must_be_six_digits() -> None:
     assert Settings(OTP_FIXED_CODE="").OTP_FIXED_CODE == ""
     with pytest.raises(ValidationError):
         Settings(OTP_FIXED_CODE="1234")
+
+
+def _verify_request(otp: str) -> RegisterVerifyRequest:
+    return RegisterVerifyRequest(
+        email="test@example.com",
+        password="Password1!",
+        device_name="iPhone",
+        device_type="iOS",
+        physical_device_id=uuid.uuid4(),
+        otp=otp,
+    )
+
+
+@pytest.mark.asyncio
+async def test_wrong_registration_code_is_counted(
+    auth_service: AuthService, mock_redis: AsyncMock, mock_user_querier: AsyncMock
+) -> None:
+    mock_redis.get.return_value = "123456"
+    mock_redis.incr.return_value = 1
+
+    with pytest.raises(Exception) as exc:
+        await auth_service.verify_mobile_register(
+            redis=mock_redis, req=_verify_request("000000")
+        )
+
+    assert "Invalid or expired OTP" in str(exc.value)
+    mock_redis.incr.assert_awaited_once_with("otp_attempts:test@example.com")
+    mock_redis.expire.assert_awaited_once_with("otp_attempts:test@example.com", 600)
+    mock_redis.delete.assert_not_awaited()
+    mock_user_querier.create_user.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_fifth_wrong_registration_code_burns_the_code(
+    auth_service: AuthService, mock_redis: AsyncMock, mock_user_querier: AsyncMock
+) -> None:
+    mock_redis.get.return_value = "123456"
+    mock_redis.incr.return_value = 5
+
+    with pytest.raises(Exception) as exc:
+        await auth_service.verify_mobile_register(
+            redis=mock_redis, req=_verify_request("000000")
+        )
+
+    assert "Too many wrong codes" in str(exc.value)
+    deleted = {c.args[0] for c in mock_redis.delete.call_args_list}
+    assert deleted == {"otp:test@example.com", "otp_attempts:test@example.com"}
+    mock_user_querier.create_user.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_burned_code_fails_even_when_guessed_right(
+    auth_service: AuthService, mock_redis: AsyncMock, mock_user_querier: AsyncMock
+) -> None:
+    # Once burned the code is gone from Redis: the right code no longer works.
+    mock_redis.get.return_value = None
+
+    with pytest.raises(Exception) as exc:
+        await auth_service.verify_mobile_register(
+            redis=mock_redis, req=_verify_request("123456")
+        )
+
+    assert "Invalid or expired OTP" in str(exc.value)
+    mock_redis.incr.assert_not_awaited()
+    mock_user_querier.create_user.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@patch("app.service.users.settings.environment", "production")
+@patch("app.service.users.settings.OTP_FIXED_CODE", None)
+@patch("app.service.users.NatsClient.js_publish")
+async def test_a_new_code_resets_the_wrong_attempts(
+    mock_publish: AsyncMock, auth_service: AuthService, mock_redis: AsyncMock
+) -> None:
+    mock_redis.get.return_value = json.dumps({"hashed_password": "x"})
+    mock_redis.incr.return_value = 1
+
+    await auth_service.mobile_register_resend_otp(
+        redis=mock_redis, email="test@example.com"
+    )
+
+    mock_redis.delete.assert_any_await("otp_attempts:test@example.com")
+    mock_publish.assert_called_once()
