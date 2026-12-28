@@ -54,8 +54,12 @@ class JoinEventSuccess extends EventsLoaded {
 class JoinEventFailure extends EventsLoaded {
   final ErrorPresentation errorPresentation;
 
+  /// No event has this code (Figma "Invalid URL" / "Invalid QR Code").
+  final bool notFound;
+
   JoinEventFailure({
     required this.errorPresentation,
+    this.notFound = false,
     super.activeEvents = const [],
     super.archivedEvents = const [],
     super.isOffline = false,

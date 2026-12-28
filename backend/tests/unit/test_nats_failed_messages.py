@@ -84,3 +84,34 @@ async def test_a_message_failing_every_time_is_eventually_dropped(subscribed) ->
 def test_the_limits_allow_a_restart_to_pass() -> None:
     waited = sum(retry_delay_seconds(n) for n in range(1, nats_module.MAX_DELIVERIES))
     assert waited >= 15 * 60
+
+
+@pytest.mark.asyncio
+async def test_give_up_hook_runs_only_on_the_last_delivery() -> None:
+    on_give_up = AsyncMock()
+    error = ValueError("db down")
+
+    early = _msg(delivered=1)
+    await NatsClient._settle_failed_message(
+        early, "photo.process", error, on_give_up=on_give_up
+    )
+    on_give_up.assert_not_awaited()
+
+    last = _msg(delivered=MAX_DELIVERIES)
+    await NatsClient._settle_failed_message(
+        last, "photo.process", error, on_give_up=on_give_up
+    )
+    on_give_up.assert_awaited_once_with(last.data, error, MAX_DELIVERIES)
+    last.term.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_failing_give_up_hook_still_terminates_the_message() -> None:
+    on_give_up = AsyncMock(side_effect=RuntimeError("db still down"))
+    msg = _msg(delivered=MAX_DELIVERIES)
+
+    await NatsClient._settle_failed_message(
+        msg, "photo.process", ValueError("x"), on_give_up=on_give_up
+    )
+
+    msg.term.assert_awaited_once()

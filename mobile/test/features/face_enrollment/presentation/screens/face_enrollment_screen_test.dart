@@ -1,279 +1,116 @@
-import 'dart:async';
-import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:bloc_test/bloc_test.dart';
-import 'package:mocktail/mocktail.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:multai_mobile/l10n/app_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:multai_mobile/core/design/theme.dart';
 import 'package:multai_mobile/features/face_enrollment/domain/entities/face_photo_entity.dart';
 import 'package:multai_mobile/features/face_enrollment/presentation/bloc/face_enrollment_bloc.dart';
 import 'package:multai_mobile/features/face_enrollment/presentation/screens/face_enrollment_screen.dart';
 
-class MockFaceEnrollmentBloc
-    extends MockBloc<FaceEnrollmentEvent, FaceEnrollmentState>
-    implements FaceEnrollmentBloc {}
+class MockFaceEnrollmentBloc extends MockBloc<FaceEnrollmentEvent, FaceEnrollmentState> implements FaceEnrollmentBloc {}
 
 class FakeFaceEnrollmentEvent extends Fake implements FaceEnrollmentEvent {}
 
-Widget createTestWidget(MockFaceEnrollmentBloc bloc) {
+const _all = {
+  FacePhotoType.frontal: '/tmp/f.jpg',
+  FacePhotoType.leftProfile: '/tmp/l.jpg',
+  FacePhotoType.rightProfile: '/tmp/r.jpg',
+};
+
+Widget _app(MockFaceEnrollmentBloc bloc, {bool ready = false, bool retake = false, String? checkResult, String? selfie = '/tmp/new.jpg'}) {
   return MaterialApp(
-    localizationsDelegates: const [
-      AppLocalizations.delegate,
-      GlobalMaterialLocalizations.delegate,
-      GlobalWidgetsLocalizations.delegate,
-      GlobalCupertinoLocalizations.delegate,
-    ],
-    supportedLocales: AppLocalizations.supportedLocales,
+    theme: MTheme.light,
     home: BlocProvider<FaceEnrollmentBloc>.value(
       value: bloc,
-      child: const FaceEnrollmentScreen(skipCameraInit: true),
+      child: FaceEnrollmentScreen(
+        startReady: ready,
+        retake: retake,
+        takeSelfie: () async => selfie,
+        checkPhoto: (_) async => checkResult,
+      ),
     ),
   );
 }
 
-Future<void> scrollAndTap(WidgetTester tester, Finder finder) async {
-  await tester.ensureVisible(finder);
-  await tester.pump();
-  await tester.tap(finder);
-}
-
-extension on WidgetTester {
-  Future<void> tapNext() => scrollAndTap(this, find.text('Next'));
-  Future<void> tapPrevious() => scrollAndTap(this, find.text('Previous'));
-  Future<void> tapSkipOptional() =>
-      scrollAndTap(this, find.text('Skip'));
-  Future<void> tapSubmit() =>
-      scrollAndTap(this, find.text('Complete'));
-}
-
 void main() {
-  late MockFaceEnrollmentBloc mockBloc;
+  late MockFaceEnrollmentBloc bloc;
+
+  setUpAll(() => registerFallbackValue(FakeFaceEnrollmentEvent()));
 
   setUp(() {
-    mockBloc = MockFaceEnrollmentBloc();
-    when(() => mockBloc.state).thenReturn(const FaceEnrollmentState());
-    registerFallbackValue(FakeFaceEnrollmentEvent());
+    final view = TestWidgetsFlutterBinding.instance.platformDispatcher.views.first;
+    view.physicalSize = const Size(430, 932);
+    view.devicePixelRatio = 1;
+    addTearDown(view.reset);
+    bloc = MockFaceEnrollmentBloc();
+    when(() => bloc.state).thenReturn(const FaceEnrollmentState());
   });
 
-  group('initial render', () {
-    testWidgets('renders the enrollment screen with step title', (tester) async {
-      await tester.pumpWidget(createTestWidget(mockBloc));
-      await tester.pump();
+  testWidgets('starts with the selfie tips, then the verification tabs', (tester) async {
+    await tester.pumpWidget(_app(bloc));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Ready to take a selfie?'), findsOneWidget);
+    expect(find.text('Take your selfie in a well-lit space.'), findsOneWidget);
 
-      expect(find.text('Front View'), findsAtLeast(1));
-    });
-
-    testWidgets('shows step progress header', (tester) async {
-      await tester.pumpWidget(createTestWidget(mockBloc));
-      await tester.pump();
-
-      expect(find.textContaining('Step 1 of 5'), findsOneWidget);
-    });
-
-    testWidgets('shows Previous button with zero opacity on first page',
-        (tester) async {
-      await tester.pumpWidget(createTestWidget(mockBloc));
-      await tester.pump();
-
-      expect(find.text('Previous'), findsOneWidget);
-      final textButton = find.ancestor(
-        of: find.text('Previous'),
-        matching: find.byType(TextButton),
-      );
-      expect(textButton, findsOneWidget);
-    });
-
-    testWidgets('shows success screen when enrollment completes',
-        (tester) async {
-      when(() => mockBloc.state).thenReturn(
-        const FaceEnrollmentState(status: EnrollmentStatus.success),
-      );
-
-      await tester.pumpWidget(createTestWidget(mockBloc));
-      await tester.pump();
-
-      expect(find.text('Enrollment Complete!'), findsOneWidget);
-    });
-
-    testWidgets('shows loading overlay during submission', (tester) async {
-      when(() => mockBloc.state).thenReturn(
-        const FaceEnrollmentState(status: EnrollmentStatus.submitting),
-      );
-
-      await tester.pumpWidget(createTestWidget(mockBloc));
-      await tester.pump();
-
-      expect(find.text('Uploading your biometric data...'), findsOneWidget);
-      expect(find.text('Please wait while we process your enrollment.'),
-          findsOneWidget);
-    });
+    await tester.ensureVisible(find.text('I’m ready'));
+    await tester.tap(find.text('I’m ready'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Photo verification'), findsOneWidget);
+    expect(find.text('Front profile'), findsOneWidget);
+    expect(find.text('Open camera'), findsOneWidget);
   });
 
-  group('PageView navigation', () {
-    testWidgets('auto-advances after adding a required photo', (tester) async {
-      whenListen(
-        mockBloc,
-        Stream.fromIterable([
-          const FaceEnrollmentState(
-            photos: {FacePhotoType.frontal: '/tmp/frontal.jpg'},
-          ),
-        ]),
-        initialState: const FaceEnrollmentState(),
-      );
+  testWidgets('a photo that passes the check is kept', (tester) async {
+    await tester.pumpWidget(_app(bloc, ready: true));
+    await tester.tap(find.text('Open camera'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
 
-      await tester.pumpWidget(createTestWidget(mockBloc));
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.pumpAndSettle();
+    verify(() => bloc.add(PhotoSelected(type: FacePhotoType.frontal, filePath: '/tmp/new.jpg'))).called(1);
+    verifyNever(() => bloc.add(any(that: isA<PhotoRemoved>())));
+  });
 
-      expect(find.text('Step 2 of 5'), findsOneWidget);
-    });
+  testWidgets('a photo the server rejects is removed and explained', (tester) async {
+    await tester.pumpWidget(_app(bloc, ready: true, checkResult: 'More than one face is in the photo. Take it alone.'));
+    await tester.tap(find.text('Open camera'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
-    testWidgets(
-        'skip optional photos dispatches EnrollmentSubmitted when all required done',
-        (tester) async {
-      final photos = {
-        FacePhotoType.frontal: '/tmp/f.jpg',
-        FacePhotoType.leftProfile: '/tmp/l.jpg',
-        FacePhotoType.rightProfile: '/tmp/r.jpg',
-      };
-      when(() => mockBloc.state).thenReturn(FaceEnrollmentState(
-        photos: photos,
-      ));
+    verify(() => bloc.add(PhotoRemoved(type: FacePhotoType.frontal))).called(1);
+    expect(find.text('Picture not verified'), findsOneWidget);
+    expect(find.text('More than one face is in the photo. Take it alone.'), findsOneWidget);
+  });
 
-      await tester.pumpWidget(createTestWidget(mockBloc));
-      await tester.pump();
+  testWidgets('Get started stays off until all three angles are in', (tester) async {
+    when(() => bloc.state).thenReturn(const FaceEnrollmentState(photos: {FacePhotoType.frontal: '/tmp/f.jpg'}));
+    await tester.pumpWidget(_app(bloc, ready: true));
+    await tester.pump();
+    await tester.tap(find.text('Get started'));
+    verifyNever(() => bloc.add(any(that: isA<EnrollmentSubmitted>())));
+  });
 
-      for (int i = 0; i < 3; i++) {
-        await tester.tapNext();
-        await tester.pumpAndSettle();
-      }
+  testWidgets('Get started sends the photos (as a retake from Profile)', (tester) async {
+    when(() => bloc.state).thenReturn(const FaceEnrollmentState(photos: _all));
+    await tester.pumpWidget(_app(bloc, ready: true, retake: true));
+    await tester.pump();
+    expect(find.text('✓ Left profile'), findsOneWidget);
+    await tester.ensureVisible(find.text('Get started'));
+    await tester.tap(find.text('Get started'));
+    verify(() => bloc.add(EnrollmentSubmitted(retake: true))).called(1);
+  });
 
-      expect(find.text('Tilt Up'), findsAtLeast(1));
+  testWidgets('shows the uploading veil while sending', (tester) async {
+    when(() => bloc.state).thenReturn(const FaceEnrollmentState(photos: _all, status: EnrollmentStatus.submitting));
+    await tester.pumpWidget(_app(bloc, ready: true));
+    await tester.pump();
+    expect(find.text('Setting up your face…'), findsOneWidget);
+  });
 
-      await tester.tapSkipOptional();
-
-      verify(() => mockBloc.add(any(that: isA<EnrollmentSubmitted>()))).called(1);
-    });
-
-    testWidgets('completes enrollment from last page after all photos',
-        (tester) async {
-      final photos = {
-        FacePhotoType.frontal: '/tmp/f.jpg',
-        FacePhotoType.leftProfile: '/tmp/l.jpg',
-        FacePhotoType.rightProfile: '/tmp/r.jpg',
-        FacePhotoType.extra1: '/tmp/e1.jpg',
-        FacePhotoType.extra2: '/tmp/e2.jpg',
-      };
-      when(() => mockBloc.state).thenReturn(FaceEnrollmentState(
-        photos: photos,
-      ));
-
-      await tester.pumpWidget(createTestWidget(mockBloc));
-      await tester.pump();
-
-      for (int i = 0; i < 4; i++) {
-        await tester.tapNext();
-        await tester.pumpAndSettle();
-      }
-
-      expect(find.text('Tilt Down'), findsAtLeast(1));
-
-      await tester.tapSubmit();
-
-      verify(() => mockBloc.add(any(that: isA<EnrollmentSubmitted>()))).called(1);
-    });
-
-    testWidgets('Previous button navigates to previous page', (tester) async {
-      final photos = {
-        FacePhotoType.frontal: '/tmp/f.jpg',
-        FacePhotoType.leftProfile: '/tmp/l.jpg',
-      };
-      when(() => mockBloc.state).thenReturn(FaceEnrollmentState(
-        photos: photos,
-      ));
-
-      await tester.pumpWidget(createTestWidget(mockBloc));
-      await tester.pump();
-
-      await tester.tapNext();
-      await tester.pumpAndSettle();
-
-      expect(find.text('Step 2 of 5'), findsOneWidget);
-
-      await tester.tapPrevious();
-      await tester.pumpAndSettle();
-
-      expect(find.text('Step 1 of 5'), findsOneWidget);
-    });
-
-    testWidgets('auto-advance does not fire on last page', (tester) async {
-      final photos = {
-        FacePhotoType.frontal: '/tmp/f.jpg',
-        FacePhotoType.leftProfile: '/tmp/l.jpg',
-        FacePhotoType.rightProfile: '/tmp/r.jpg',
-        FacePhotoType.extra1: '/tmp/e1.jpg',
-      };
-      when(() => mockBloc.state).thenReturn(FaceEnrollmentState(
-        photos: photos,
-      ));
-
-      await tester.pumpWidget(createTestWidget(mockBloc));
-      await tester.pump();
-
-      for (int i = 0; i < 4; i++) {
-        await tester.tapNext();
-        await tester.pumpAndSettle();
-      }
-
-      expect(find.text('Step 5 of 5'), findsOneWidget);
-
-      whenListen(
-        mockBloc,
-        Stream.fromIterable([
-          FaceEnrollmentState(
-            photos: {
-              FacePhotoType.frontal: '/tmp/f.jpg',
-              FacePhotoType.leftProfile: '/tmp/l.jpg',
-              FacePhotoType.rightProfile: '/tmp/r.jpg',
-              FacePhotoType.extra1: '/tmp/e1.jpg',
-              FacePhotoType.extra2: '/tmp/e2.jpg',
-            },
-          ),
-        ]),
-        initialState: FaceEnrollmentState(photos: photos),
-      );
-
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Step 5 of 5'), findsOneWidget);
-    });
-
-    testWidgets(
-        'Submit button visible on last page with required photos',
-        (tester) async {
-      final photos = {
-        FacePhotoType.frontal: '/tmp/f.jpg',
-        FacePhotoType.leftProfile: '/tmp/l.jpg',
-        FacePhotoType.rightProfile: '/tmp/r.jpg',
-      };
-      when(() => mockBloc.state).thenReturn(FaceEnrollmentState(
-        photos: photos,
-      ));
-
-      await tester.pumpWidget(createTestWidget(mockBloc));
-      await tester.pump();
-
-      for (int i = 0; i < 4; i++) {
-        await tester.tapNext();
-        await tester.pumpAndSettle();
-      }
-
-      await tester.ensureVisible(find.text('Complete'));
-      await tester.pump();
-      expect(find.text('Complete'), findsOneWidget);
-    });
+  testWidgets('shows the success screen once enrolled', (tester) async {
+    when(() => bloc.state).thenReturn(const FaceEnrollmentState(status: EnrollmentStatus.success));
+    await tester.pumpWidget(_app(bloc, ready: true));
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(find.text('You’re all set!'), findsOneWidget);
   });
 }

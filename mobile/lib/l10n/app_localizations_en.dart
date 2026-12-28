@@ -109,6 +109,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get account => 'ACCOUNT';
 
   @override
+  String get navHome => 'Home';
+
+  @override
+  String get navEvents => 'Events';
+
+  @override
+  String get navGallery => 'Gallery';
+
+  @override
+  String get navProfile => 'Profile';
+
+  @override
   String get eventsTitle => 'MultiAi Events';
 
   @override
@@ -278,4 +290,206 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get photoUpdateFailed =>
       'Couldn\'t update your photo. Please try again.';
+
+  @override
+  String get welcomeBack => 'Welcome Back';
+
+  @override
+  String get authSubtitle => 'Your memories are just a click away';
+
+  @override
+  String get emailLabel => 'Email';
+
+  @override
+  String get emailHint => 'name@example.com';
+
+  @override
+  String get passwordLabel => 'Password';
+
+  @override
+  String get passwordHint => 'enter your password';
+
+  @override
+  String get logIn => 'Log in';
+
+  @override
+  String get dontHaveAccount => 'Don\'t have an account? ';
+
+  @override
+  String get signUp => 'Sign Up';
+
+  @override
+  String get joinTheAlbum => 'Join the album';
+
+  @override
+  String get fullNameLabel => 'Full Name';
+
+  @override
+  String get fullNameHint => 'Enter your full name';
+
+  @override
+  String get fullNameRequired => 'Full name is required';
+
+  @override
+  String get confirmPasswordLabel => 'Confirm password';
+
+  @override
+  String get confirmPasswordHint => 're-enter the same password';
+
+  @override
+  String get signUpAction => 'Sign up';
+
+  @override
+  String get alreadyHaveAccount => 'Already have an account? ';
+
+  @override
+  String get checkYourEmail => 'Check your email';
+
+  @override
+  String get otpSentSubtitle => 'We sent a 6-digit code to ';
+
+  @override
+  String get verify => 'Verify';
+
+  @override
+  String get resendCode => 'Resend code';
+
+  @override
+  String resendCodeCountdown(int seconds) {
+    return 'Resend code (${seconds}s)';
+  }
+
+  @override
+  String get wrongEmail => 'Wrong email? ';
+
+  @override
+  String get goBack => 'Go back';
+
+  @override
+  String get verifyYourEmail => 'Verify your email';
+
+  @override
+  String get otpEnterCodeSubtitle =>
+      'Please enter the 6 digit code we sent to your email';
+
+  @override
+  String get otpIncorrectCode => 'Incorrect code. Please try again.';
+
+  @override
+  String get didntReceiveAnything => 'Didn\'t receive anything?';
+
+  @override
+  String get tryAgain => 'Try again';
+
+  @override
+  String get changeEmail => 'Change email';
+
+  @override
+  String get resendCodeQuestion => 'Resend code?';
+
+  @override
+  String get resendCodeModalPrefix =>
+      'We\'ll send a new 6-digit verification code to ';
+
+  @override
+  String get resendCodeModalSuffix =>
+      '.\nYour previous code may no longer work.';
+
+  @override
+  String get resendAction => 'Resend';
+
+  @override
+  String get codeSentTitle => 'Code sent';
+
+  @override
+  String get codeSentBody =>
+      'A new verification code has been sent to your email address.';
+
+  @override
+  String get continueAction => 'Continue';
+
+  @override
+  String get couldntSendCodeTitle => 'Couldn\'t send code';
+
+  @override
+  String get couldntSendCodeBody =>
+      'We couldn\'t send a new verification code to your email address. Please try again.';
+
+  @override
+  String get forgotPasswordTitle => 'Forgot password';
+
+  @override
+  String get forgotPasswordSubtitle =>
+      'Enter your email address to receive a password reset code.';
+
+  @override
+  String get forgotPasswordEmailHelper =>
+      'We\'ll send a 6-digit verification code to this email.';
+
+  @override
+  String get invalidEmailError => 'Please enter a valid email address';
+
+  @override
+  String get sendCode => 'Send code';
+
+  @override
+  String get backToLogin => 'Back to login';
+
+  @override
+  String get createNewPasswordTitle => 'Create new password';
+
+  @override
+  String get createNewPasswordSubtitle =>
+      'Your new password must be different from previously used passwords';
+
+  @override
+  String get newPasswordLabel => 'New Password';
+
+  @override
+  String get passwordLengthHint => 'Password must have 8 to 16 characters.';
+
+  @override
+  String get confirmShortHint => 'confirm';
+
+  @override
+  String get passwordsDontMatch => 'Passwords don\'t match';
+
+  @override
+  String get resetPassword => 'Reset password';
+
+  @override
+  String get forgotPasswordLink => 'Forgot password?';
+
+  @override
+  String get rememberedIt => 'Remembered it?';
+
+  @override
+  String get passwordChangedTitle => 'Password changed';
+
+  @override
+  String get passwordChangedSubtitle =>
+      'You were signed out everywhere. Log in with your new password.';
+
+  @override
+  String get changePasswordAction => 'Change password';
+
+  @override
+  String get enterNewPasswordHint => 'enter a new password';
+
+  @override
+  String resendCodeInSeconds(int seconds) {
+    return 'Resend code in ${seconds}s';
+  }
+
+  @override
+  String get strengthWeak => 'Weak';
+
+  @override
+  String get strengthFair => 'Fair';
+
+  @override
+  String get strengthGood => 'Good';
+
+  @override
+  String get strengthStrong => 'Strong';
 }

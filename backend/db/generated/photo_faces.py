@@ -25,6 +25,12 @@ RETURNING photo_face_id
 """
 
 
+DELETE_PHOTO_FACES_BY_PHOTO_ID = """-- name: delete_photo_faces_by_photo_id \\:exec
+DELETE FROM photo_faces
+WHERE photo_id = :p1
+"""
+
+
 FIND_PAST_FACES_FOR_USER = """-- name: find_past_faces_for_user \\:many
 WITH me AS MATERIALIZED (
     SELECT u.id AS member_id, u.face_embedding
@@ -70,6 +76,13 @@ WHERE n.distance <= :p1\\:\\:float8
       SELECT 1 FROM photo_approvals pa
       WHERE pa.photo_id = n.photo_id AND pa.user_id = me.member_id
   )
+  -- The member said this photo is not them.
+  AND NOT EXISTS (
+      SELECT 1 FROM photo_not_me_reports r
+      WHERE r.photo_id = n.photo_id AND r.user_id = me.member_id
+  )
+  -- Someone who said the photo is not them does not count as looking more
+  -- like the face.
   AND NOT EXISTS (
       SELECT 1 FROM users other
       JOIN event_participants oep
@@ -78,6 +91,10 @@ WHERE n.distance <= :p1\\:\\:float8
         AND other.face_embedding IS NOT NULL
         AND other.deleted_at IS NULL
         AND other.face_embedding <=> n.embedding < n.distance
+        AND NOT EXISTS (
+            SELECT 1 FROM photo_not_me_reports r
+            WHERE r.photo_id = n.photo_id AND r.user_id = other.id
+        )
   )
 ORDER BY n.photo_id, n.distance
 """
@@ -109,6 +126,11 @@ matched_user AS (
     WHERE u.face_embedding IS NOT NULL
       AND u.deleted_at IS NULL
       AND u.face_embedding <=> :p3\\:\\:vector <= :p4
+      -- Never a member who said the photo is not them.
+      AND NOT EXISTS (
+          SELECT 1 FROM photo_not_me_reports r
+          WHERE r.photo_id = f.photo_id AND r.user_id = u.id
+      )
     ORDER BY u.face_embedding <=> :p3\\:\\:vector ASC
     LIMIT 1
 ),
@@ -120,6 +142,8 @@ matched AS (
 INSERT INTO photo_approvals (photo_id, user_id, decision)
 SELECT photo_id, user_id, :p6
 FROM matched
+WHERE true
+ON CONFLICT (photo_id, user_id) DO NOTHING
 RETURNING id, photo_id, user_id, decision, decided_at
 """
 
@@ -352,6 +376,9 @@ class AsyncQuerier:
         result = await self._conn.stream(sqlalchemy.text(DELETE_FACE_MATCHES_FOR_USER), {"p1": user_id})
         async for row in result:
             yield row[0]
+
+    async def delete_photo_faces_by_photo_id(self, *, photo_id: uuid.UUID) -> None:
+        await self._conn.execute(sqlalchemy.text(DELETE_PHOTO_FACES_BY_PHOTO_ID), {"p1": photo_id})
 
     async def find_past_faces_for_user(self, *, max_distance: float, user_id: uuid.UUID, event_id: Optional[uuid.UUID], max_faces: int) -> AsyncIterator[FindPastFacesForUserRow]:
         result = await self._conn.stream(sqlalchemy.text(FIND_PAST_FACES_FOR_USER), {

@@ -2,7 +2,7 @@ import { queryOptions } from '@tanstack/react-query'
 
 import type { MeUser } from '../auth/api'
 
-import { apiBlob, apiJson } from '../../lib/api'
+import { apiBlob, apiJson, CSRF_HEADER, setAccessToken } from '../../lib/api'
 import { resizeToJpeg } from '../../lib/image'
 
 export const avatarKey = ['me', 'avatar'] as const
@@ -39,6 +39,29 @@ export function revokeDevice(deviceId: string): Promise<unknown> {
   return apiJson(`/user/auth/revoke-device?device_id=${encodeURIComponent(deviceId)}`, {
     method: 'POST',
   })
+}
+
+/** Removes the member's face; the account stays and asks for a face again. */
+export function removeFace(): Promise<unknown> {
+  return apiJson('/user/enroll', { method: 'DELETE' })
+}
+
+/** Deletes the account for good. `password` only for an account that has one. */
+export async function deleteAccount(password: null | string): Promise<void> {
+  await apiJson('/user/auth/web/delete-account', {
+    body: { password },
+    headers: CSRF_HEADER,
+    method: 'POST',
+  })
+  setAccessToken(null)
+}
+
+/** The word a member without a password types to confirm. */
+export const DELETE_WORD = 'DELETE'
+
+export function validateDeletion(value: string, hasPassword: boolean): null | string {
+  if (hasPassword) return value ? null : 'Please enter your password'
+  return value.trim().toUpperCase() === DELETE_WORD ? null : `Type ${DELETE_WORD} to confirm`
 }
 
 export function validateName(name: string): null | string {

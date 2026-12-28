@@ -7,6 +7,8 @@ export type Photo = {
   event_id: string
   face_count: null | number
   id: string
+  /** The matching gave it to the member: they can say it is not them. */
+  linked_to_me?: boolean
   status: string
   taken_at: null | string
   visibility: string
@@ -41,6 +43,16 @@ export function listEventPhotos(
 }
 
 /**
+ * Says the member is not on this photo. It leaves their photos (the others on
+ * it keep it) and is never given to them again.
+ */
+export function reportNotMe(photoId: string): Promise<void> {
+  return apiJson<unknown>(`/user/photos/${encodeURIComponent(photoId)}/not-me`, {
+    method: 'POST',
+  }).then(() => undefined)
+}
+
+/**
  * Sizes the API serves: `thumb` (480 px) for grids, `medium` (1600 px) for
  * viewing one photo, `original` for download and share. A photo with no
  * smaller copy (one analysed before they existed) comes back as its original.
@@ -67,13 +79,14 @@ export function canDisplay(mimeType: string): boolean {
   return DISPLAYABLE.has(mimeType.split(';')[0].trim().toLowerCase())
 }
 
-/** Gallery tabs of the mobile app: solo is one face, group is more than one. */
-export type PhotoKind = 'all' | 'group' | 'solo'
+/** Figma photo filters: solo is one face, group is more than one, public is visible to everyone. */
+export type PhotoKind = 'all' | 'group' | 'public' | 'solo'
 
 export function isKind(photo: Photo, kind: PhotoKind): boolean {
   const faces = photo.face_count ?? 0
   if (kind === 'solo') return faces === 1
   if (kind === 'group') return faces > 1
+  if (kind === 'public') return photo.visibility === 'public'
   return true
 }
 
@@ -81,6 +94,7 @@ export function countKinds(photos: Photo[]): Record<PhotoKind, number> {
   return {
     all: photos.length,
     group: photos.filter((p) => isKind(p, 'group')).length,
+    public: photos.filter((p) => isKind(p, 'public')).length,
     solo: photos.filter((p) => isKind(p, 'solo')).length,
   }
 }

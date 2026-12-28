@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:multai_mobile/features/gallery/data/cache/photo_cache_service.dart';
+import 'package:multai_mobile/features/gallery/domain/entities/photo_image_size.dart';
 
 Directory createTempDir() {
   return Directory.systemTemp.createTempSync('photo_cache_test_');
@@ -63,6 +64,29 @@ void main() {
       expect(first, isNotNull);
       final second = await service2.getCachedPath('mem');
       expect(second, equals(first));
+    });
+
+    test('thumb and medium of one photo are cached separately', () async {
+      final service = PhotoCacheService(overrideDir: tempDir);
+      final thumb = await service.saveToCache(
+        'photo1',
+        testBytes,
+        size: PhotoImageSize.thumb,
+      );
+      final medium = await service.saveToCache(
+        'photo1',
+        testBytes2,
+        size: PhotoImageSize.medium,
+      );
+      expect(thumb, isNot(equals(medium)));
+      expect(
+        await service.getCachedPath('photo1', size: PhotoImageSize.thumb),
+        equals(thumb),
+      );
+      expect(
+        await service.getCachedPath('photo1', size: PhotoImageSize.medium),
+        equals(medium),
+      );
     });
 
     test('concurrent saves are serialized', () async {

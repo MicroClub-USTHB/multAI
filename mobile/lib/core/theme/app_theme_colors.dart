@@ -1,51 +1,59 @@
 import 'package:flutter/material.dart';
 
-/// Centralized color palette for the app.
-///
-/// multAI is a photo product: people open it to find themselves in event
-/// galleries. So the chrome is deliberately quiet. A neutral ink canvas lets
-/// the photos be the only real color on screen, and a single electric indigo
-/// carries every primary action. One canvas, one accent, no competing hues.
+/// Centralized dark-mode color palette mapped from the Figma MultiAI design
+/// system (`Primary` collection — Dark Mode).
 abstract class AppThemeColors {
   AppThemeColors._();
 
-  // Accent: electric indigo. The only saturated color the UI itself uses.
-  static const Color primaryAccent = Color(0xFF6E56F8);
-  static const Color secondaryAccent = Color(0xFF5B44E0);
-  static const Color accent = Color(0xFF8B78FF);
+  // Brand & accent tokens (Figma Dark Mode: Primary = Blue Primary/300).
+  static const Color brandBlue = Color(0xFF0006B1);
+  static const Color primaryAccent = Color(0xFFD9DDFF);
+  static const Color onPrimary = Color(0xFF000350);
+  static const Color secondary = Color(0xFF262626);
+  static const Color secondaryForeground = Color(0xFFFAFAFA);
+  static const Color secondaryAccent = Color(0xFF000585);
+  static const Color accent = Color(0xFF0092B8);
+  static const Color accentSurface = Color(0xFF0A0A0A);
+  static const Color accentForeground = Color(0xFFFAFAFA);
+  static const Color ring = Color(0xFFD9DDFF);
 
-  // Neutral ink ramp. A cool near-neutral with a faint violet undertone so it
-  // sits naturally next to the indigo accent. Lower numbers are deeper.
-  static const Color neutral950 = Color(0xFF08080B);
-  static const Color neutral900 = Color(0xFF0B0B0F);
-  static const Color neutral850 = Color(0xFF111116);
-  static const Color neutral800 = Color(0xFF16161C);
-  static const Color neutral700 = Color(0xFF1E1E26);
-  static const Color neutral600 = Color(0xFF262630);
-  static const Color neutral500 = Color(0xFF33333F);
-  static const Color neutral400 = Color(0xFF4A4A57);
-  static const Color neutral300 = Color(0xFF6B6B78);
-  static const Color neutral200 = Color(0xFF9A9AA6);
-  static const Color neutral100 = Color(0xFFC4C4CE);
-  static const Color neutral0 = Color(0xFFF4F4F6);
+  // Neutral ink ramp (Figma Dark Mode primitives). Lower numbers are deeper.
+  static const Color neutral950 = Color(0xFF050507);
+  static const Color neutral900 = Color(0xFF0A0A0A);
+  static const Color neutral850 = Color(0xFF121214);
+  static const Color neutral800 = Color(0xFF171717);
+  static const Color neutral700 = Color(0xFF262626);
+  static const Color neutral600 = Color(0xFF343434);
+  static const Color neutral500 = Color(0xFF454749);
+  static const Color neutral400 = Color(0xFF676767);
+  static const Color neutral300 = Color(0xFFA1A1A1);
+  static const Color neutral200 = Color(0xFFC4C6D4);
+  static const Color neutral100 = Color(0xFFE6E9FF);
+  static const Color neutral0 = Color(0xFFFAFAFA);
 
   // Surfaces and backgrounds.
   static const Color background = neutral900;
   static const Color surface = neutral800;
   static const Color surfaceHigh = neutral700;
   static const Color card = neutral800;
-  static const Color onboardingBackground = Color(0xFF0E0E14);
-  static const Color splashBackground = neutral950;
+  static const Color cardForeground = neutral0;
+  static const Color sidebarBackground = neutral800;
+  static const Color muted = neutral700;
+  static const Color mutedForeground = neutral300;
+  static const Color onboardingBackground = neutral900;
+  static const Color splashBackground = neutral900;
   static const Color readingBackground = neutral900;
+  static const Color homeGradientStart = Color(0xFF171724);
+  static const Color homeGradientEnd = neutral900;
 
-  // Event cards. Flat surface with a hairline border, no tint.
+  // Event cards.
   static const Color activeCardBackground = neutral800;
-  static const Color activeCardBorder = neutral600;
+  static const Color activeCardBorder = neutral700;
   static const Color archivedCardBackground = neutral850;
   static const Color archivedCardBorder = neutral700;
-  static const Color cardDateText = neutral200;
-  static const Color archivedTitle = neutral200;
-  static const Color archivedDate = neutral300;
+  static const Color cardDateText = neutral300;
+  static const Color archivedTitle = neutral300;
+  static const Color archivedDate = neutral400;
 
   static const double activeCardBackgroundOpacity = 0.4;
   static const double archivedCardBackgroundOpacity = 0.1;
@@ -53,36 +61,45 @@ abstract class AppThemeColors {
 
   // Text colors.
   static const Color primaryText = neutral0;
-  static const Color secondaryText = neutral100;
-  static const Color hintText = neutral300;
-  static const Color subtitleText = neutral200;
+  static const Color secondaryText = neutral300;
+  static const Color hintText = neutral400;
+  static const Color subtitleText = neutral300;
 
-  // Brand accent moments (splash, onboarding). Kept on the indigo accent.
+  // Brand accent moments & Figma paint styles (`gr`, `gr2`).
   static const Color dividerText = neutral300;
   static const Color divider = neutral700;
-  static const Color gradientOverlay = Color(0x336E56F8);
+  static const Color gradientOverlay = Color(0x330006B1);
 
-  // Gradient stops for premium buttons and headers.
-  static const Color gradientAccentStart = Color(0xFF8B78FF);
-  static const Color gradientAccentEnd = Color(0xFF5B44E0);
+  // Gradient stops from Figma paint styles `gr` and `gr2`.
+  static const Color gradientAccentStart = Color(0xFF00C2FF);
+  static const Color gradientAccentMid = Color(0xFF373FFF);
+  static const Color gradientAccentEnd = Color(0xFF8F00FF);
+  static const Color warmGradientStart = Color(0xFFFE5C1C);
+  static const Color warmGradientEnd = Color(0xFFF5B85B);
 
-  // Neutral scrim for image-behind-text treatments (fades photos into the base).
-  static const Color scrim = Color(0xCC08080B);
+  // Scrim for image-behind-text & modal backdrops.
+  static const Color scrim = Color(0xCC0A0A0A);
+  static const Color modalScrim = Color(0x990A0A0A);
 
   // Interactive elements.
   static const Color button = primaryAccent;
-  static const Color selected = Color(0xFF1E1A33);
-  static const Color border = neutral600;
-  static const Color inputFill = neutral850;
-  static const Color inputBorder = neutral500;
-  static const Color formCard = Color(0x1A6E56F8);
+  static const Color selected = Color(0x26D9DDFF);
+  static const Color border = neutral700;
+  static const Color inputFill = neutral600;
+  static const Color inputBorder = neutral700;
+  static const Color formCard = Color(0x1AD9DDFF);
 
-  // Status colors, tuned for a dark UI.
-  static const Color success = Color(0xFF34D399);
-  static const Color error = Color(0xFFF87171);
-  static const Color warning = Color(0xFFFBBF24);
-  static const Color info = primaryAccent;
-  static const Color activeEventDot = Color(0xFF34D399);
+  // Status colors (Figma: Green/300, Red/200, Green/50, Red/50).
+  static const Color success = Color(0xFF22C55E);
+  static const Color successTint = Color(0xFF143523);
+  static const Color successForeground = Color(0xFFE6F9EE);
+  static const Color error = Color(0xFFE7000B);
+  static const Color destructiveSolid = Color(0xFFDC2626);
+  static const Color errorTint = Color(0xFF3A1215);
+  static const Color errorForeground = Color(0xFFFFEDEE);
+  static const Color warning = Color(0xFFF5B85B);
+  static const Color info = accent;
+  static const Color activeEventDot = success;
 
   // Utility colors.
   static const Color highlight = accent;
@@ -93,13 +110,13 @@ abstract class AppThemeColors {
   static const Color shimmer = neutral700;
   static const Color photoSlot = neutral600;
   static const Color tipsBackground = Color(0x14FFFFFF);
-  static const Color enrollDisabled = Color(0x33262630);
+  static const Color enrollDisabled = Color(0x33262626);
 
-  // Elevation shadows, tuned soft for a dark UI.
+  // Elevation shadows.
   static const Color shadowSoft = Color(0x40000000);
   static const Color shadowMedium = Color(0x59000000);
 
   // Tabs.
-  static const Color tabUnselectedText = neutral200;
+  static const Color tabUnselectedText = neutral300;
   static const Color tabDivider = Color.fromRGBO(255, 255, 255, 0.08);
 }

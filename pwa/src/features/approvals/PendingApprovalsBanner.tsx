@@ -11,11 +11,11 @@ export function PendingApprovalsBanner() {
   if (!count) return null
   return (
     <Link
-      className="border-lavender/30 bg-lavender/10 hover:bg-lavender/15 active:bg-lavender/15 flex items-center gap-3 rounded-xl border p-3.5 transition-colors"
+      className="border-border bg-card hover:bg-muted active:bg-muted flex items-center gap-3 rounded-xl border p-3.5 shadow-xs transition-colors"
       search={{}}
       to="/approvals"
     >
-      <span className="bg-lavender/15 text-lavender flex size-10 shrink-0 items-center justify-center rounded-full">
+      <span className="bg-secondary text-primary flex size-10 shrink-0 items-center justify-center rounded-full">
         <ShieldCheck className="size-5" />
       </span>
       <span className="min-w-0 flex-1">
@@ -26,7 +26,7 @@ export function PendingApprovalsBanner() {
           You appear in them. Choose if they go public.
         </span>
       </span>
-      <ChevronRight className="text-lavender size-4 shrink-0" />
+      <ChevronRight className="text-primary size-4 shrink-0" />
     </Link>
   )
 }

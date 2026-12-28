@@ -1,0 +1,17 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="165.6" height="107.6" viewBox="0 0 165.6 107.6" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Rectangle 67" filter="url(#filter0_f_0_469)">
+<path d="M10.3 30.3C10.3 19.2543 18.4148 10.3 28.425 10.3H55.1426H70.4887H137.175C147.185 10.3 155.3 19.2543 155.3 30.3V77.3C155.3 88.3457 147.185 97.3 137.175 97.3H28.425C18.4148 97.3 10.3 88.3457 10.3 77.3V30.3Z" fill="url(#paint0_linear_0_469)" fill-opacity="0.66"/>
+</g>
+<defs>
+<filter id="filter0_f_0_469" x="0" y="0" width="165.6" height="107.6" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feGaussianBlur stdDeviation="5.15" result="effect1_foregroundBlur_0_469"/>
+</filter>
+<linearGradient id="paint0_linear_0_469" x1="83.3" y1="-10.2" x2="96.8764" y2="110.27" gradientUnits="userSpaceOnUse">
+<stop stop-color="#E4E6E9"/>
+<stop offset="0.334944" stop-color="#8FD2FF"/>
+<stop offset="1" stop-color="#FB752D"/>
+</linearGradient>
+</defs>
+</svg>

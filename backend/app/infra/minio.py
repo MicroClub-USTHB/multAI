@@ -109,11 +109,13 @@ class Bucket:
         )
         return object_name
 
-    async def get(self, object_name: str) -> tuple[bytes, str, str]:
+    async def get(self, object_name: str, *, length: int = 0) -> tuple[bytes, str, str]:
+        """Read an object, or only its first ``length`` bytes when given."""
         try:
             res = await self.client.get_object(
                 bucket_name=self.bucket_name,
                 object_name=self._object_path(object_name),
+                length=length,
             )
         except S3Error as e:
             if e.code == "NoSuchKey":

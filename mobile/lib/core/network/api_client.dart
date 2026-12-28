@@ -185,6 +185,80 @@ class ApiClient {
     });
   }
 
+  /// Any JSON request (PUT, DELETE with a body, …) with the usual token
+  /// refresh. Returns the decoded body, or null for an empty one.
+  Future<dynamic> send(
+    String method,
+    String endpoint, {
+    Object? body,
+    bool requiresAuth = true,
+  }) async {
+    if (requiresAuth && !await _hasValidCredentials()) {
+      throw const UnauthorizedFailure('No access token');
+    }
+    final requestBody = body != null ? jsonEncode(body) : null;
+    return _executeWithAuth(() async {
+      final headers = await _getHeaders(requiresAuth: requiresAuth);
+      final request = http.Request(method, Uri.parse('$baseUrl$endpoint'))
+        ..headers.addAll(headers);
+      if (requestBody != null) request.body = requestBody;
+      return http.Response.fromStream(await _client.send(request));
+    });
+  }
+
+  /// Streams a GET into [file] (a zip can be gigabytes, so it never sits in
+  /// memory). [onProgress] gets the bytes so far and the total when the
+  /// server sends one; [isCancelled] is checked between chunks.
+  Future<File> downloadToFile(
+    String endpoint,
+    File file, {
+    void Function(int received, int? total)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
+    if (!await _hasValidCredentials()) {
+      throw const UnauthorizedFailure('No access token');
+    }
+    await checkConnection();
+    Future<http.StreamedResponse> open() async {
+      final headers = await _getHeaders(requiresAuth: true);
+      final request = http.Request('GET', Uri.parse('$baseUrl$endpoint'))
+        ..headers.addAll(headers);
+      // Building a large zip takes a while before the first byte arrives.
+      return _client.send(request).timeout(const Duration(minutes: 3));
+    }
+
+    var response = await open();
+    if (response.statusCode == 401) {
+      await response.stream.drain<void>();
+      if (!await _tryRefreshToken()) {
+        onUnauthorized?.call();
+        throw const UnauthorizedFailure('Session expired. Please log in again.');
+      }
+      response = await open();
+    }
+    if (response.statusCode != 200) {
+      _throwForStatus(await http.Response.fromStream(response));
+    }
+    final total = response.contentLength;
+    final sink = file.openWrite();
+    var received = 0;
+    try {
+      await for (final chunk in response.stream) {
+        if (isCancelled?.call() ?? false) throw const DownloadCancelled();
+        sink.add(chunk);
+        received += chunk.length;
+        onProgress?.call(received, total);
+      }
+      await sink.flush();
+    } catch (_) {
+      await sink.close();
+      if (await file.exists()) await file.delete();
+      rethrow;
+    }
+    await sink.close();
+    return file;
+  }
+
   void _handleVoidResponse(http.Response response) {
     if (response.statusCode == 200 || response.statusCode == 204) return;
     _throwForStatus(response);
@@ -195,6 +269,7 @@ class ApiClient {
     required List<File> files,
     required List<String> fieldNames,
     bool requiresAuth = false,
+    Map<String, String> fields = const {},
   }) async {
     // Match the other authenticated request helpers: hydrate a persisted
     // access token before constructing the multipart request. Without this,
@@ -211,6 +286,7 @@ class ApiClient {
         files: files,
         fieldNames: fieldNames,
         requiresAuth: requiresAuth,
+        fields: fields,
       ),
     );
     return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
@@ -224,9 +300,10 @@ class ApiClient {
     required List<File> files,
     required List<String> fieldNames,
     required bool requiresAuth,
+    Map<String, String> fields = const {},
   }) async {
     final uri = Uri.parse('$baseUrl$endpoint');
-    final request = http.MultipartRequest('POST', uri);
+    final request = http.MultipartRequest('POST', uri)..fields.addAll(fields);
 
     if (_accessToken != null && requiresAuth) {
       request.headers['Authorization'] = 'Bearer $_accessToken';
@@ -416,6 +493,7 @@ class ApiClient {
 
   dynamic _handleResponse(http.Response response) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (response.body.isEmpty) return null;
       return jsonDecode(response.body);
     }
     _throwForStatus(response);
@@ -465,4 +543,9 @@ class ApiClient {
       return 'Server error ${response.statusCode}';
     }
   }
+}
+
+/// Thrown by [ApiClient.downloadToFile] when the member cancels.
+class DownloadCancelled implements Exception {
+  const DownloadCancelled();
 }

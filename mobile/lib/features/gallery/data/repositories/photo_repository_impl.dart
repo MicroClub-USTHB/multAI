@@ -2,6 +2,7 @@ import 'package:dartz/dartz.dart';
 
 import '../../../../core/errors/failure.dart';
 import '../../domain/entities/photo_entity.dart';
+import '../../domain/entities/photo_image_size.dart';
 import '../../domain/repositories/photo_repository.dart';
 import '../cache/photo_cache_service.dart';
 import '../datasources/photo_local_datasource.dart';
@@ -80,14 +81,17 @@ class PhotoRepositoryImpl implements PhotoRepository {
   }
 
   @override
-  Future<Either<Failure, String>> getPhotoImage(String photoId) async {
+  Future<Either<Failure, String>> getPhotoImage(
+    String photoId, {
+    PhotoImageSize size = PhotoImageSize.thumb,
+  }) async {
     try {
-      final cached = await cacheService.getCachedPath(photoId);
+      final cached = await cacheService.getCachedPath(photoId, size: size);
       if (cached != null) return Right(cached);
 
-      final bytes = await remoteDataSource.getPhotoImageBytes(photoId);
+      final bytes = await remoteDataSource.getPhotoImageBytes(photoId, size: size);
 
-      final localPath = await cacheService.saveToCache(photoId, bytes);
+      final localPath = await cacheService.saveToCache(photoId, bytes, size: size);
 
       return Right(localPath);
     } on Failure catch (f) {

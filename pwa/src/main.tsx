@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client'
 
 import { SessionProvider } from './features/auth/session'
 import { ApiError } from './lib/api'
+import { applyTheme, readTheme } from './lib/prefs'
 import { router } from './router'
 
 const queryClient = new QueryClient({
@@ -23,6 +24,8 @@ const queryClient = new QueryClient({
 
 const root = document.getElementById('root')
 if (!root) throw new Error('#root missing in index.html')
+
+applyTheme(readTheme(), false)
 
 createRoot(root).render(
   <StrictMode>

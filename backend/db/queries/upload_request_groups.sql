@@ -24,6 +24,14 @@ SELECT *
 FROM upload_request_groups
 WHERE id = $1;
 
+-- name: LockUploadRequestGroup :one
+-- Held to the commit, so that confirmations of one group decide one at a time.
+-- NO KEY: adding a batch to the group does not wait on its foreign key.
+SELECT *
+FROM upload_request_groups
+WHERE id = $1
+FOR NO KEY UPDATE;
+
 -- name: ListUploadRequestGroups :many
 SELECT *
 FROM upload_request_groups

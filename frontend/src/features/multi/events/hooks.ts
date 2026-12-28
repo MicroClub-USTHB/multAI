@@ -12,6 +12,7 @@ import {
 	draftMultiEvent,
 	listMultiEvents,
 	scheduleMultiEvent,
+	uploadEventLogo,
 } from './api'
 
 export const MULTI_EVENTS_QUERY_KEY = ['multi', 'events'] as const
@@ -112,4 +113,14 @@ export function useMultiEvents(params: ListMultiEventsParams = defaultListParams
 			archiveMutation.isPending ||
 			draftMutation.isPending,
 	}
+}
+
+/** Saves an event's logo and main colour, then refreshes the events list. */
+export function useUploadEventLogoMutation() {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: ({ color, eventId, file }: { color: string; eventId: string; file: File }) =>
+			uploadEventLogo(eventId, file, color),
+		onSuccess: () => queryClient.invalidateQueries({ queryKey: MULTI_EVENTS_QUERY_KEY }),
+	})
 }

@@ -63,12 +63,17 @@ export function computeStats(items: UploadItem[]): UploadStats {
 }
 
 export function useBulkUpload(eventId: string | null) {
-	const [items, setItems] = useState<UploadItem[]>([])
+	const [items, setItemsState] = useState<UploadItem[]>([])
 	const runningCount = useRef(0)
 	const queue = useRef<string[]>([])
 	const abortControllers = useRef(new Map<string, AbortController>())
 	const itemsRef = useRef<UploadItem[]>([])
-	itemsRef.current = items
+	// The ref changes at once, the state at the next render. An upload starts
+	// right after its URL is saved, so it has to read the ref.
+	const setItems = useCallback((change: (previous: UploadItem[]) => UploadItem[]) => {
+		itemsRef.current = change(itemsRef.current)
+		setItemsState(itemsRef.current)
+	}, [])
 
 	const isPaused = useRef(false)
 	const groupIdRef = useRef<string | null>(null)
@@ -99,11 +104,14 @@ export function useBulkUpload(eventId: string | null) {
 		return () => void releaseUploadWakeLock()
 	}, [])
 
-	const updateItem = useCallback((id: string, patch: Partial<UploadItem>) => {
-		setItems((previous) =>
-			previous.map((item) => (item.id === id ? { ...item, ...patch } : item)),
-		)
-	}, [])
+	const updateItem = useCallback(
+		(id: string, patch: Partial<UploadItem>) => {
+			setItems((previous) =>
+				previous.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+			)
+		},
+		[setItems],
+	)
 
 	const ensureGroup = useCallback(async (): Promise<string> => {
 		if (!eventId) throw new Error('No event selected')
@@ -127,7 +135,8 @@ export function useBulkUpload(eventId: string | null) {
 	const runOne = useCallback(
 		(id: string) => {
 			const item = itemsRef.current.find((candidate) => candidate.id === id)
-			if (!item || !item.photoId || !item.uploadUrl) return
+			// Not 'pending': already sending, if it was queued twice around a pause.
+			if (item?.status !== 'pending' || !item.photoId || !item.uploadUrl) return
 
 			const controller = new AbortController()
 			abortControllers.current.set(id, controller)
@@ -220,7 +229,7 @@ export function useBulkUpload(eventId: string | null) {
 			setItems((previous) => [...previous, ...newItems])
 			void registerAndEnqueue(newItems)
 		},
-		[registerAndEnqueue],
+		[registerAndEnqueue, setItems],
 	)
 
 	const pauseAll = useCallback(() => {
@@ -234,7 +243,7 @@ export function useBulkUpload(eventId: string | null) {
 				item.status === 'pending' ? { ...item, status: 'paused' as UploadItemStatus } : item,
 			),
 		)
-	}, [])
+	}, [setItems])
 
 	const continueAll = useCallback(() => {
 		isPaused.current = false
@@ -247,7 +256,7 @@ export function useBulkUpload(eventId: string | null) {
 			),
 		)
 		enqueue(resumeIds)
-	}, [enqueue])
+	}, [enqueue, setItems])
 
 	const retryFailed = useCallback(async () => {
 		const failedWithPhoto = itemsRef.current.filter((item) => item.status === 'failed' && item.photoId)
@@ -302,11 +311,11 @@ export function useBulkUpload(eventId: string | null) {
 		abortControllers.current.delete(id)
 		queue.current = queue.current.filter((queuedId) => queuedId !== id)
 		setItems((previous) => previous.filter((item) => item.id !== id))
-	}, [])
+	}, [setItems])
 
 	const clearCompleted = useCallback(() => {
 		setItems((previous) => previous.filter((item) => item.status !== 'success'))
-	}, [])
+	}, [setItems])
 
 	return {
 		items,

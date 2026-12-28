@@ -8,6 +8,10 @@ export type MemberEvent = {
   event_date: string
   id: string
   joined_at: string
+  /** Main colour of the event logo, e.g. "#E4572E" (issue #143). */
+  logo_color?: null | string
+  /** Public URL of the event logo (issue #143). */
+  logo_url?: null | string
   name: string
   /** event_status enum: draft | scheduled | archived. */
   status: string

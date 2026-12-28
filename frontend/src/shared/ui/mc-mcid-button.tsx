@@ -21,7 +21,7 @@ const mcidButtonVariants = cva('[&_[data-slot=leading-icon]]:size-[1.125em]', {
     },
   },
   defaultVariants: {
-    appearance: 'filled',
+    appearance: 'primary',
   },
 });
 

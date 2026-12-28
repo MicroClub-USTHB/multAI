@@ -10,6 +10,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 
 import '../core/network/network_info.dart';
 import '../core/network/api_client.dart';
+import '../features/member/data/member_api.dart';
 import '../core/network/connectivity_service.dart';
 import '../core/storage/app_local_storage.dart';
 import '../core/errors/failure_handler.dart';
@@ -79,18 +80,8 @@ import '../features/photo_approval/domain/usecases/decide_photo_approval_usecase
 import '../features/photo_approval/domain/usecases/get_approvals_usecase.dart';
 
 // Backup
-import '../features/backup/data/repositories/backup_repository_impl.dart';
-import '../features/backup/domain/repositories/backup_repository.dart';
-import '../features/backup/domain/usecases/create_backup_usecase.dart';
-import '../features/backup/presentation/bloc/backup_bloc.dart';
 
 // Albums
-import '../features/albums/data/repositories/album_repository_impl.dart';
-import '../features/albums/domain/repositories/album_repository.dart';
-import '../features/albums/domain/usecases/get_albums_usecase.dart';
-import '../features/albums/domain/usecases/create_album_usecase.dart';
-import '../features/albums/domain/usecases/add_photos_to_album_usecase.dart';
-import '../features/albums/presentation/bloc/albums_bloc.dart';
 
 // Events
 import '../features/events/data/datasources/events_local_datasource.dart';
@@ -135,6 +126,9 @@ Future<void> init() async {
       connectionChecker: sl<InternetConnection>(),
     ),
   );
+
+  // Member endpoints of the redesign (favourites, albums, settings, …).
+  sl.registerLazySingleton<MemberApi>(() => MemberApi(sl<ApiClient>()));
 
   sl.registerLazySingleton<ApiClient>(() {
     final client = ApiClient(
@@ -452,33 +446,6 @@ Future<void> init() async {
     ),
   );
 
-  // ── Backup ──────────────────────────────────────────────────────────────
-  sl.registerLazySingleton<BackupRepository>(() => BackupRepositoryImpl());
-  sl.registerLazySingleton(() => CreateBackupUseCase(sl<BackupRepository>()));
-  sl.registerFactory<BackupBloc>(
-    () => BackupBloc(
-      createBackup: sl<CreateBackupUseCase>(),
-      repository: sl<BackupRepository>(),
-    ),
-  );
-
-  // ── Albums ──────────────────────────────────────────────────────────────
-  sl.registerLazySingleton<AlbumRepository>(
-    () => AlbumRepositoryImpl(localStorage: sl<AppLocalStorage>()),
-  );
-  sl.registerLazySingleton(() => GetAlbumsUseCase(sl<AlbumRepository>()));
-  sl.registerLazySingleton(() => CreateAlbumUseCase(sl<AlbumRepository>()));
-  sl.registerLazySingleton(
-    () => AddPhotosToAlbumUseCase(sl<AlbumRepository>()),
-  );
-  sl.registerFactory<AlbumsBloc>(
-    () => AlbumsBloc(
-      getAlbums: sl<GetAlbumsUseCase>(),
-      createAlbum: sl<CreateAlbumUseCase>(),
-      addPhotos: sl<AddPhotosToAlbumUseCase>(),
-      repository: sl<AlbumRepository>(),
-    ),
-  );
 
   // ── Initialize ConnectivityService ─────────────────────────────────────────
   await sl<ConnectivityService>().init();

@@ -40,7 +40,7 @@ function RouteComponent() {
   }
 
   return (
-    <div className="grid min-h-screen bg-[#00012C] text-[#F9FAFF] lg:grid-cols-[1.25fr_1fr]">
+    <div className="grid min-h-screen bg-[#0006B1] text-[#F9FAFF] lg:grid-cols-[1.25fr_1fr]">
       {/* brand side */}
       <section className="relative hidden overflow-hidden lg:block">
         <BrandLogoMark className="absolute -bottom-32 -left-24 h-[760px] w-auto opacity-[0.14]" />
@@ -61,30 +61,30 @@ function RouteComponent() {
 
       {/* form side */}
       <section
-        className="relative flex flex-col bg-[#F9FAFF] px-6 text-[#00012C] sm:px-12"
+        className="relative flex flex-col bg-[#F9FAFF] px-6 text-[#000350] sm:px-12"
         style={{
           backgroundImage:
-            'radial-gradient(rgba(0,1,44,0.09) 1px, transparent 1px)',
+            'radial-gradient(rgba(0,3,80,0.09) 1px, transparent 1px)',
           backgroundSize: '22px 22px',
         }}
       >
         <header className="flex items-center justify-between py-8">
-          <BrandLogoMark className="h-8 w-auto [&_circle]:fill-[#F9FAFF] [&_path]:fill-[#00012C] lg:invisible" />
-          <span className="rounded-full border border-[#00012C]/15 bg-[#F9FAFF] px-3 py-1 text-xs font-medium text-[#00012C]/60">
+          <BrandLogoMark className="h-8 w-auto [&_circle]:fill-[#F9FAFF] [&_path]:fill-[#000350] lg:invisible" />
+          <span className="rounded-full border border-[#000350]/15 bg-[#F9FAFF] px-3 py-1 text-xs font-medium text-[#000350]/60">
             Staff dashboard
           </span>
         </header>
 
         <div className="flex flex-1 items-center justify-center pb-16 pt-16">
-          <div className="relative w-full max-w-[400px] rounded-2xl border border-[#00012C]/10 bg-white p-8 shadow-[0_1px_0_rgba(0,1,44,0.04),0_24px_48px_-24px_rgba(0,1,44,0.25)] sm:p-10">
-            <Mascot className="absolute bottom-full left-1/2 -mb-[3px] h-24 w-auto -translate-x-1/2 drop-shadow-[0_6px_10px_rgba(0,1,44,0.18)]" />
-            <ClientOnly fallback={<div className="text-sm text-[#00012C]/60">Loading...</div>}>
+          <div className="relative w-full max-w-[400px] rounded-2xl border border-[#000350]/10 bg-white p-8 shadow-[0_1px_0_rgba(0,3,80,0.04),0_24px_48px_-24px_rgba(0,3,80,0.25)] sm:p-10">
+            <Mascot className="absolute bottom-full left-1/2 -mb-[3px] h-24 w-auto -translate-x-1/2 drop-shadow-[0_6px_10px_rgba(0,3,80,0.18)]" />
+            <ClientOnly fallback={<div className="text-sm text-[#000350]/60">Loading...</div>}>
               <LoginForm />
             </ClientOnly>
           </div>
         </div>
 
-        <footer className="pb-8 text-center text-xs text-[#00012C]/45">
+        <footer className="pb-8 text-center text-xs text-[#000350]/45">
           Having trouble? Contact your team lead.
         </footer>
       </section>

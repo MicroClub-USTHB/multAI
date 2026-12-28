@@ -110,6 +110,18 @@ class AppLocalizationsAr extends AppLocalizations {
   String get account => 'الحساب';
 
   @override
+  String get navHome => 'الرئيسية';
+
+  @override
+  String get navEvents => 'الفعاليات';
+
+  @override
+  String get navGallery => 'المعرض';
+
+  @override
+  String get navProfile => 'الملف';
+
+  @override
   String get eventsTitle => 'فعاليات MultiAi';
 
   @override
@@ -278,4 +290,206 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get photoUpdateFailed => 'تعذر تحديث صورتك. حاول مرة أخرى.';
+
+  @override
+  String get welcomeBack => 'مرحبًا بعودتك';
+
+  @override
+  String get authSubtitle => 'ذكرياتك على بُعد نقرة واحدة';
+
+  @override
+  String get emailLabel => 'البريد الإلكتروني';
+
+  @override
+  String get emailHint => 'name@example.com';
+
+  @override
+  String get passwordLabel => 'كلمة المرور';
+
+  @override
+  String get passwordHint => 'أدخل كلمة المرور';
+
+  @override
+  String get logIn => 'تسجيل الدخول';
+
+  @override
+  String get dontHaveAccount => 'ليس لديك حساب؟ ';
+
+  @override
+  String get signUp => 'إنشاء حساب';
+
+  @override
+  String get joinTheAlbum => 'انضم إلى الألبوم';
+
+  @override
+  String get fullNameLabel => 'الاسم الكامل';
+
+  @override
+  String get fullNameHint => 'أدخل اسمك الكامل';
+
+  @override
+  String get fullNameRequired => 'الاسم الكامل مطلوب';
+
+  @override
+  String get confirmPasswordLabel => 'تأكيد كلمة المرور';
+
+  @override
+  String get confirmPasswordHint => 'أعد إدخال نفس كلمة المرور';
+
+  @override
+  String get signUpAction => 'إنشاء حساب';
+
+  @override
+  String get alreadyHaveAccount => 'لديك حساب بالفعل؟ ';
+
+  @override
+  String get checkYourEmail => 'تحقق من بريدك الإلكتروني';
+
+  @override
+  String get otpSentSubtitle => 'أرسلنا رمزًا مكونًا من 6 أرقام إلى ';
+
+  @override
+  String get verify => 'تحقق';
+
+  @override
+  String get resendCode => 'إعادة إرسال الرمز';
+
+  @override
+  String resendCodeCountdown(int seconds) {
+    return 'إعادة إرسال الرمز ($secondsث)';
+  }
+
+  @override
+  String get wrongEmail => 'بريد إلكتروني خاطئ؟ ';
+
+  @override
+  String get goBack => 'رجوع';
+
+  @override
+  String get verifyYourEmail => 'تحقق من بريدك الإلكتروني';
+
+  @override
+  String get otpEnterCodeSubtitle =>
+      'يُرجى إدخال الرمز المكوّن من 6 أرقام الذي أرسلناه إلى بريدك الإلكتروني';
+
+  @override
+  String get otpIncorrectCode => 'رمز غير صحيح. يُرجى المحاولة مرة أخرى.';
+
+  @override
+  String get didntReceiveAnything => 'لم تتلقَ أي شيء؟';
+
+  @override
+  String get tryAgain => 'حاول مرة أخرى';
+
+  @override
+  String get changeEmail => 'تغيير البريد الإلكتروني';
+
+  @override
+  String get resendCodeQuestion => 'إعادة إرسال الرمز؟';
+
+  @override
+  String get resendCodeModalPrefix =>
+      'سنرسل رمز تحقق جديدًا مكوّنًا من 6 أرقام إلى ';
+
+  @override
+  String get resendCodeModalSuffix => '.\nقد لا يعمل رمزك السابق بعد الآن.';
+
+  @override
+  String get resendAction => 'إعادة إرسال';
+
+  @override
+  String get codeSentTitle => 'تم إرسال الرمز';
+
+  @override
+  String get codeSentBody =>
+      'تم إرسال رمز تحقق جديد إلى عنوان بريدك الإلكتروني.';
+
+  @override
+  String get continueAction => 'متابعة';
+
+  @override
+  String get couldntSendCodeTitle => 'تعذّر إرسال الرمز';
+
+  @override
+  String get couldntSendCodeBody =>
+      'لم نتمكن من إرسال رمز تحقق جديد إلى عنوان بريدك الإلكتروني. يُرجى المحاولة مرة أخرى.';
+
+  @override
+  String get forgotPasswordTitle => 'نسيت كلمة المرور';
+
+  @override
+  String get forgotPasswordSubtitle =>
+      'أدخل عنوان بريدك الإلكتروني لتلقي رمز إعادة تعيين كلمة المرور.';
+
+  @override
+  String get forgotPasswordEmailHelper =>
+      'سنرسل رمز تحقق مكوّنًا من 6 أرقام إلى هذا البريد الإلكتروني.';
+
+  @override
+  String get invalidEmailError => 'يُرجى إدخال عنوان بريد إلكتروني صالح';
+
+  @override
+  String get sendCode => 'إرسال الرمز';
+
+  @override
+  String get backToLogin => 'العودة إلى تسجيل الدخول';
+
+  @override
+  String get createNewPasswordTitle => 'إنشاء كلمة مرور جديدة';
+
+  @override
+  String get createNewPasswordSubtitle =>
+      'يجب أن تكون كلمة المرور الجديدة مختلفة عن كلمات المرور السابقة';
+
+  @override
+  String get newPasswordLabel => 'كلمة المرور الجديدة';
+
+  @override
+  String get passwordLengthHint =>
+      'يجب أن تتكون كلمة المرور من 8 إلى 16 حرفًا.';
+
+  @override
+  String get confirmShortHint => 'تأكيد';
+
+  @override
+  String get passwordsDontMatch => 'كلمات المرور غير متطابقة';
+
+  @override
+  String get resetPassword => 'إعادة تعيين كلمة المرور';
+
+  @override
+  String get forgotPasswordLink => 'نسيت كلمة المرور؟';
+
+  @override
+  String get rememberedIt => 'تذكرتها؟';
+
+  @override
+  String get passwordChangedTitle => 'تم تغيير كلمة المرور';
+
+  @override
+  String get passwordChangedSubtitle =>
+      'تم تسجيل خروجك من جميع الأجهزة. سجّل الدخول بكلمة المرور الجديدة.';
+
+  @override
+  String get changePasswordAction => 'تغيير كلمة المرور';
+
+  @override
+  String get enterNewPasswordHint => 'أدخل كلمة مرور جديدة';
+
+  @override
+  String resendCodeInSeconds(int seconds) {
+    return 'إعادة الإرسال خلال $secondsث';
+  }
+
+  @override
+  String get strengthWeak => 'ضعيفة';
+
+  @override
+  String get strengthFair => 'متوسطة';
+
+  @override
+  String get strengthGood => 'جيدة';
+
+  @override
+  String get strengthStrong => 'قوية';
 }

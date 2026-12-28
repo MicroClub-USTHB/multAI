@@ -78,10 +78,11 @@ def enroll(strategy: str, images: list[ImageFaces]) -> Template | None:
     """Return the template, or None when enrollment is refused.
 
     Production refuses enrollment (HTTP 400) when any image has no face or
-    cannot be decoded; every strategy applies the same rule.
+    cannot be decoded; every strategy applies the same rule. It takes no second
+    look, so a face only that finds counts as no face here.
     """
     pick, combine, _ = STRATEGIES[strategy]
-    if not images or any(f.error or f.n_faces == 0 for f in images):
+    if not images or any(f.error or f.n_faces == 0 or f.second_look for f in images):
         return None
     return combine([pick(f) for f in images])
 

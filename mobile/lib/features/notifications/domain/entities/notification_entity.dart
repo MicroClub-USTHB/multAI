@@ -45,13 +45,25 @@ class NotificationEntity {
   final DateTime? readAt;
   final DateTime createdAt;
 
+  /// The type as the server sent it (face_match, personal_upload_added, …).
+  final String rawType;
+
   const NotificationEntity({
     required this.id,
     required this.type,
     required this.payload,
     this.readAt,
     required this.createdAt,
+    this.rawType = '',
   });
+
+  /// Figma tabs: group-photo approvals and member uploads.
+  bool get isApproval => rawType == 'photo_approval' || type == NotificationType.photoApproval;
+  bool get isUpload => rawType.startsWith('personal_upload');
+  String? get photoId => payload['photo_id'] as String?;
+  String? get eventName => payload['event_name'] as String?;
+  String? get eventLogoUrl => payload['event_logo_url'] as String?;
+  String? get eventLogoColor => payload['event_logo_color'] as String?;
 
   bool get isRead => readAt != null;
 
@@ -75,6 +87,7 @@ class NotificationEntity {
       payload: payload ?? this.payload,
       readAt: readAt,
       createdAt: createdAt ?? this.createdAt,
+      rawType: rawType,
     );
   }
 }

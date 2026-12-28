@@ -30,6 +30,7 @@ def _service(found: list[FindPastFacesForUserRow]) -> PastPhotoMatchService:
         photo_face_querier=faces,
         photo_approval_querier=AsyncMock(),
         photo_querier=AsyncMock(),
+        photo_review_querier=AsyncMock(),
         notification_service=AsyncMock(),
     )
 

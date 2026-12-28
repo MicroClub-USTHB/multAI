@@ -47,6 +47,10 @@ class PhotoEntity {
   final int? dayNumber;
   final DateTime createdAt;
   final int faceCount;
+  final bool isFavorite;
+
+  /// The matching gave it to the member: they can say it is not them.
+  final bool linkedToMe;
 
   // local cache path — set after download
   final String? localPath;
@@ -60,6 +64,8 @@ class PhotoEntity {
     this.dayNumber,
     required this.createdAt,
     this.faceCount = 0,
+    this.isFavorite = false,
+    this.linkedToMe = false,
     this.localPath,
   });
 

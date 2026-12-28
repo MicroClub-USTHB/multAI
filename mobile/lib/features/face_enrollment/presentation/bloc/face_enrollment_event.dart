@@ -24,6 +24,13 @@ class PhotoRemoved extends FaceEnrollmentEvent {
   List<Object?> get props => [type];
 }
 
-class EnrollmentSubmitted extends FaceEnrollmentEvent {}
+class EnrollmentSubmitted extends FaceEnrollmentEvent {
+  final bool retake;
+
+  EnrollmentSubmitted({this.retake = false});
+
+  @override
+  List<Object?> get props => [retake];
+}
 
 class ResetEnrollment extends FaceEnrollmentEvent {}

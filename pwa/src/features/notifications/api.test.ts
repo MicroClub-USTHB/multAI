@@ -1,6 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { describeNotification, type MemberNotification, timeAgo, unreadCount } from './api'
+import { setAccessToken } from '../../lib/api'
+import {
+  describeNotification,
+  markAllNotificationsRead,
+  type MemberNotification,
+  pendingApprovals,
+  timeAgo,
+  unreadCount,
+} from './api'
 
 const note = (over: Partial<MemberNotification>): MemberNotification => ({
   created_at: '2026-12-05T10:00:00Z',
@@ -35,6 +43,45 @@ describe('unreadCount', () => {
   it('counts notifications without read_at', () => {
     expect(unreadCount([note({}), note({ read_at: '2026-12-05T11:00:00Z' })])).toBe(1)
     expect(unreadCount(undefined)).toBe(0)
+  })
+})
+
+describe('pendingApprovals', () => {
+  it('keeps only the approvals still unread: a read one has its photo decided', () => {
+    const waiting = note({ id: 'w', payload: { photo_id: 'p1' }, type: 'photo_approval' })
+    const decided = note({
+      id: 'd',
+      payload: { photo_id: 'p2' },
+      read_at: '2026-12-05T11:00:00Z',
+      type: 'photo_approval',
+    })
+    const other = note({ id: 'o', type: 'face_match' })
+    expect(pendingApprovals([waiting, decided, other])).toEqual([waiting])
+    expect(pendingApprovals(undefined)).toEqual([])
+  })
+})
+
+describe('markAllNotificationsRead', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    setAccessToken(null)
+  })
+
+  it('sends no ids, so more than 100 unread are all marked', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ marked: 150 }), {
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    setAccessToken('tok')
+
+    await markAllNotificationsRead()
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/user/notifications/read-all')
+    expect(init?.method).toBe('POST')
+    expect(init?.body).toBeUndefined()
   })
 })
 

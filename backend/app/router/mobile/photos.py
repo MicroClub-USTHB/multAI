@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -11,13 +11,12 @@ from app.deps.token_auth import MobileUserSchema, require_onboarded_mobile_user
 from app.deps.rate_limit import RateLimiter
 from app.router.photo_image import photo_image_response
 from app.service.photo_variants import PhotoSize
-from db.generated.photos import ListEventPhotosForUserRow, ListUserPhotosRow
 
 router = APIRouter(prefix="/photos")
 
 
 async def _photo_items(
-    photos: Sequence[ListUserPhotosRow | ListEventPhotosForUserRow],
+    photos: Sequence[Any],
     *,
     user_id: UUID,
     container: Container,
@@ -25,6 +24,12 @@ async def _photo_items(
     """The photos as sent to the member who is listing them: each says where
     its faces are and which one is theirs."""
     faces = await container.face_box_service.for_member(
+        user_id=user_id, photo_ids=[p.id for p in photos]
+    )
+    favorites = await container.user_collections_service.favorite_ids(
+        user_id, [p.id for p in photos]
+    )
+    linked = await container.not_me_service.linked_photo_ids(
         user_id=user_id, photo_ids=[p.id for p in photos]
     )
     return [
@@ -38,6 +43,9 @@ async def _photo_items(
             "created_at": p.created_at.isoformat(),
             "face_count": p.face_count,
             "faces": [box.model_dump() for box in faces.get(p.id, [])],
+            "is_favorite": p.id in favorites,
+            # The matching gave it to them: they can say it is not them.
+            "linked_to_me": p.id in linked,
         }
         for p in photos
     ]
@@ -117,3 +125,20 @@ async def get_photo_image(
         read_variant=lambda s: container.photo_variant_service.read(photo.id, s),
         read_original=lambda: photos.read_photo(photo),
     )
+
+
+@router.post(
+    "/{photo_id}/not-me",
+    dependencies=[Depends(RateLimiter(requests=30, window=60))],
+)
+async def report_not_me(
+    photo_id: UUID,
+    current_user: MobileUserSchema = Depends(require_onboarded_mobile_user),
+    container: Container = Depends(get_container),
+) -> dict[str, str]:
+    """The member says they are not on this photo. It leaves their photos (the
+    others on it keep it) and is never given to them again."""
+    result = await container.not_me_service.report(
+        user_id=current_user.user_id, photo_id=photo_id
+    )
+    return {"message": "Removed from your photos", "kind": result.kind}

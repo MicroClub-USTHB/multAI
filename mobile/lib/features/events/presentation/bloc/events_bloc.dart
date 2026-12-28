@@ -130,6 +130,7 @@ class EventsBloc extends Bloc<EventsEvent, EventsState> {
         emit(
           JoinEventFailure(
             errorPresentation: _failureHandler.getErrorPresentation(failure),
+            notFound: failure is NotFoundFailure,
             activeEvents: current?.activeEvents ?? const [],
             archivedEvents: current?.archivedEvents ?? const [],
             isOffline: current?.isOffline ?? false,

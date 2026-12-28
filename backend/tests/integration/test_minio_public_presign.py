@@ -17,7 +17,9 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 import pytest
 
+from app.core.constant import DEFAULT_CONTENT_TYPE
 from app.infra.minio import Bucket, init_minio_client
+from app.service.staged_upload_storage import StagedUploadStorageService
 
 MINIO_IMAGE = os.getenv("MINIO_TEST_IMAGE", "cgr.dev/chainguard/minio:latest")
 CADDY_IMAGE = os.getenv("CADDY_TEST_IMAGE", "caddy:2-alpine")
@@ -257,3 +259,62 @@ async def test_cors_preflight_and_response_headers_come_from_minio_only(
             },
         )
     assert other.headers.get("access-control-allow-origin") != "https://evil.test"
+
+
+@pytest.mark.asyncio
+async def test_a_direct_upload_replaced_through_its_url_is_not_kept_as_a_photo(
+    minio_port,
+):
+    """The presigned PUT signs neither the type nor the bytes and outlives the
+    confirm, so the same URL can put anything there later. The bytes decide."""
+    await _init(minio_port, f"127.0.0.1:{minio_port}")
+    storage = StagedUploadStorageService()
+    request_id, photo_id = uuid.uuid4(), uuid.uuid4()
+    with open("tests/fixtures/images/noface.jpg", "rb") as f:
+        photo = f.read()
+    html = b"<!doctype html><script>alert(1)</script>"
+
+    key, url = await storage.create_presigned_staging_upload(
+        upload_request_id=request_id,
+        photo_id=photo_id,
+        file_name="a.jpg",
+        expires_seconds=120,
+    )
+    assert "X-Amz-SignedHeaders=host" in url  # only the host is signed
+    async with httpx.AsyncClient() as http:
+        put = await http.put(url, content=photo, headers={"Content-Type": "image/jpeg"})
+        assert put.status_code == 200, put.text
+        # What a confirm sees.
+        assert await storage.photo_type(key) == "image/jpeg"
+        assert (await storage.get_preview(key)).content_type == "image/jpeg"
+
+        # After the confirm: other bytes, still declared as a photo.
+        put = await http.put(url, content=html, headers={"Content-Type": "image/jpeg"})
+        assert put.status_code == 200, put.text
+        assert await storage.photo_type(key) is None
+        assert (await storage.get_preview(key)).content_type == DEFAULT_CONTENT_TYPE
+        # Approval copies it, then checks the copy, which no URL can write to.
+        final_key = await storage.promote_to_final(
+            event_id=uuid.uuid4(),
+            photo_id=photo_id,
+            file_name="a.jpg",
+            staging_storage_key=key,
+        )
+        assert await storage.photo_type(final_key) is None
+
+        # A photo again, under a type that is not one.
+        put = await http.put(url, content=photo, headers={"Content-Type": "text/html"})
+        assert put.status_code == 200, put.text
+        assert await storage.photo_type(key) is None
+
+        # And a real photo passes every step.
+        put = await http.put(url, content=photo, headers={"Content-Type": "image/jpeg"})
+        assert put.status_code == 200, put.text
+    final_key = await storage.promote_to_final(
+        event_id=uuid.uuid4(),
+        photo_id=photo_id,
+        file_name="a.jpg",
+        staging_storage_key=key,
+    )
+    assert await storage.photo_type(final_key) == "image/jpeg"
+    assert (await storage.get_preview(final_key)).data == photo

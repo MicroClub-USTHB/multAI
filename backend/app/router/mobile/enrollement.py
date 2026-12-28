@@ -143,6 +143,51 @@ async def retake_face(
     return await _enroll(files, container, user, retake=True)
 
 
+@router.delete("/enroll")
+async def remove_face(
+    container: Container = Depends(get_container),
+    user: MobileUserSchema = Depends(get_current_mobile_user),
+) -> dict[str, str]:
+    """The member removes their face and keeps their account: nothing finds
+    them in photos any more until they enroll again."""
+    try:
+        enrolling = await container.redis.exists(_enrollment_lock_key(user.user_id))
+    except Exception:
+        enrolling = False  # Redis down: as for the enrolment itself.
+    if enrolling:
+        # It would put a face back just after this removed it.
+        raise AppException.conflict(
+            "Your face is being saved. Please wait for it to finish."
+        )
+    await container.account_deletion_service.delete_face(user.user_id)
+    return {"detail": "Face removed"}
+
+
+class PhotoCheckResponse(BaseModel):
+    ok: bool
+    reason: str | None = None
+
+
+@router.post("/enroll/check", response_model=PhotoCheckResponse)
+async def check_enroll_photo(
+    file: UploadFile,
+    container: Container = Depends(get_container),
+    user: MobileUserSchema = Depends(get_current_mobile_user),
+) -> PhotoCheckResponse:
+    """Issue #148: checks one face photo before enrolment (Front / Left / Right
+    in the PWA). Nothing is stored. `reason` is one of no_face, multiple_faces,
+    face_too_small, too_dark, blurry."""
+    await container.auth_service.check_rate_limit(
+        redis=container.redis,
+        key=f"rate:enroll-check:{user.user_id}",
+        max_requests=30,
+        window_seconds=60,
+    )
+    payload = await _build_face_image_payload(file)
+    result = await container.face_embedding_service.check_enrollment_photo(payload)
+    return PhotoCheckResponse(ok=result.ok, reason=result.reason)
+
+
 async def _enroll(
     files: List[UploadFile],
     container: Container,

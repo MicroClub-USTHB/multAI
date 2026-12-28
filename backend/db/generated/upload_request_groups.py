@@ -150,6 +150,14 @@ ORDER BY created_at DESC
 """
 
 
+LOCK_UPLOAD_REQUEST_GROUP = """-- name: lock_upload_request_group \\:one
+SELECT id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+FROM upload_request_groups
+WHERE id = :p1
+FOR NO KEY UPDATE
+"""
+
+
 REJECT_UPLOAD_REQUEST_GROUP = """-- name: reject_upload_request_group \\:one
 UPDATE upload_request_groups
 SET status = 'rejected',
@@ -445,6 +453,29 @@ class AsyncQuerier:
                 error_message=row[14],
                 source=row[15],
             )
+
+    async def lock_upload_request_group(self, *, id: uuid.UUID) -> Optional[models.UploadRequestGroup]:
+        row = (await self._conn.execute(sqlalchemy.text(LOCK_UPLOAD_REQUEST_GROUP), {"p1": id})).first()
+        if row is None:
+            return None
+        return models.UploadRequestGroup(
+            id=row[0],
+            event_id=row[1],
+            folder_id=row[2],
+            requested_by=row[3],
+            approved_by=row[4],
+            status=row[5],
+            total_photo_count=row[6],
+            batch_count=row[7],
+            created_at=row[8],
+            approved_at=row[9],
+            rejection_reason=row[10],
+            processing_status=row[11],
+            processed_photo_count=row[12],
+            failed_photo_count=row[13],
+            error_message=row[14],
+            source=row[15],
+        )
 
     async def reject_upload_request_group(self, *, id: uuid.UUID, approved_by: Optional[uuid.UUID], rejection_reason: Optional[str]) -> Optional[models.UploadRequestGroup]:
         row = (await self._conn.execute(sqlalchemy.text(REJECT_UPLOAD_REQUEST_GROUP), {"p1": id, "p2": approved_by, "p3": rejection_reason})).first()

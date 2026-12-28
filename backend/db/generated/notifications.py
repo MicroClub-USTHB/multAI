@@ -31,6 +31,30 @@ ORDER BY created_at DESC
 """
 
 
+MARK_ALL_NOTIFICATIONS_READ = """-- name: mark_all_notifications_read \\:execrows
+UPDATE notifications
+SET read_at = NOW()
+WHERE user_id = :p1
+  AND read_at IS NULL
+"""
+
+
+MARK_APPROVAL_SUMMARY_NOTIFICATIONS_READ = """-- name: mark_approval_summary_notifications_read \\:execrows
+UPDATE notifications n
+SET read_at = NOW()
+WHERE n.user_id = :p1
+  AND n.type = 'photo_approval'
+  AND NOT (n.payload ? 'photo_id')
+  AND n.read_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1
+    FROM photo_approvals a
+    WHERE a.user_id = n.user_id
+      AND a.decision = 'pending'
+  )
+"""
+
+
 MARK_NOTIFICATION_AS_READ = """-- name: mark_notification_as_read \\:one
 UPDATE notifications
 SET read_at = NOW()
@@ -38,6 +62,16 @@ WHERE id = :p1
   AND user_id = :p2
   AND read_at IS NULL
 RETURNING id, user_id, type, payload, read_at, created_at
+"""
+
+
+MARK_PHOTO_APPROVAL_NOTIFICATIONS_READ = """-- name: mark_photo_approval_notifications_read \\:execrows
+UPDATE notifications
+SET read_at = NOW()
+WHERE user_id = :p1
+  AND type = 'photo_approval'
+  AND payload->>'photo_id' = :p2\\:\\:text
+  AND read_at IS NULL
 """
 
 
@@ -70,6 +104,14 @@ class AsyncQuerier:
                 created_at=row[5],
             )
 
+    async def mark_all_notifications_read(self, *, user_id: uuid.UUID) -> int:
+        result = await self._conn.execute(sqlalchemy.text(MARK_ALL_NOTIFICATIONS_READ), {"p1": user_id})
+        return result.rowcount
+
+    async def mark_approval_summary_notifications_read(self, *, user_id: uuid.UUID) -> int:
+        result = await self._conn.execute(sqlalchemy.text(MARK_APPROVAL_SUMMARY_NOTIFICATIONS_READ), {"p1": user_id})
+        return result.rowcount
+
     async def mark_notification_as_read(self, *, id: uuid.UUID, user_id: uuid.UUID) -> Optional[models.Notification]:
         row = (await self._conn.execute(sqlalchemy.text(MARK_NOTIFICATION_AS_READ), {"p1": id, "p2": user_id})).first()
         if row is None:
@@ -82,3 +124,7 @@ class AsyncQuerier:
             read_at=row[4],
             created_at=row[5],
         )
+
+    async def mark_photo_approval_notifications_read(self, *, user_id: uuid.UUID, photo_id: str) -> int:
+        result = await self._conn.execute(sqlalchemy.text(MARK_PHOTO_APPROVAL_NOTIFICATIONS_READ), {"p1": user_id, "p2": photo_id})
+        return result.rowcount

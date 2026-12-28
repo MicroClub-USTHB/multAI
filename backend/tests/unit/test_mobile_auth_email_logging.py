@@ -114,6 +114,9 @@ class FakeRedis:
     async def set(self, key: str, value: str, expire: int) -> None:
         return None
 
+    async def delete(self, key: str) -> int:
+        return int(self._store.pop(key, None) is not None)
+
 
 class FakeFaceEmbeddingService:
     pass

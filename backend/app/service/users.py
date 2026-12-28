@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import asyncio
 import uuid
 from collections.abc import AsyncIterable
 from typing import Optional, Any
@@ -18,6 +19,7 @@ from app.core.securite import (
     decrypt_refresh_cache_payload,
 )
 from app.core.config import settings
+from app.core.vector import vector_literal
 from app.infra.redis import RedisClient
 from app.infra.nats import NatsClient
 from app.infra.minio import Bucket, IMAGES_BUCKET_NAME
@@ -45,6 +47,15 @@ def mcid_placeholder_email(discord_id: str) -> str:
     """The address an MCID account without an email is stored under. The
     .invalid domain is reserved (RFC 2606): it can never receive mail."""
     return f"mcid-{discord_id}@{NO_EMAIL_DOMAIN}"
+
+
+# Registration codes: valid 10 minutes, burned after this many wrong tries.
+REGISTER_OTP_TTL = 600
+REGISTER_OTP_MAX_ATTEMPTS = 5
+
+
+def _register_otp_attempts_key(email: str) -> str:
+    return f"otp_attempts:{email}"
 
 
 class AuthService:
@@ -138,7 +149,14 @@ class AuthService:
         if existing_user.blocked:
             logger.warning("login attempt: user_blocked user_id=%s", existing_user.id)
             raise AppException.forbidden("User is blocked")
-        if not verify_password(req.password, existing_user.hashed_password or ""):
+        if not existing_user.hashed_password:
+            # Signed up with MCID: no password to check. Before this, passlib
+            # raised on the empty hash and the member got a 500.
+            logger.warning("login attempt: no_password user_id=%s", existing_user.id)
+            raise AppException.unauthorized(
+                "This account has no password: sign in with MCID instead."
+            )
+        if not verify_password(req.password, existing_user.hashed_password):
             logger.warning(
                 "login attempt: invalid_credentials user_id=%s", existing_user.id
             )
@@ -295,7 +313,7 @@ class AuthService:
         if not settings.OTP_ACTIVATED:
             logger.info("OTP deactivated, creating user directly")
             user = await self.user_querier.create_user(
-                email=req.email, hashed_password=hashed
+                email=req.email, hashed_password=hashed, discord_id=None
             )
             if not user:
                 raise AppException.internal_error("Failed to create user")
@@ -333,14 +351,16 @@ class AuthService:
 
     async def _issue_register_otp(self, redis: RedisClient, email: str) -> None:
         """Store a registration OTP for 10 minutes and email it, unless a fixed
-        code is configured (then nothing is sent)."""
+        code is configured (then nothing is sent). A new code gets a fresh
+        count of wrong attempts."""
         fixed = self._fixed_register_otp()
+        await redis.delete(_register_otp_attempts_key(email))
         if fixed is not None:
-            await redis.set(f"otp:{email}", fixed, expire=600)
+            await redis.set(f"otp:{email}", fixed, expire=REGISTER_OTP_TTL)
             logger.warning("fixed registration OTP in use, no email sent to %s", email)
             return
         otp = "".join(secrets.choice("0123456789") for _ in range(6))
-        await redis.set(f"otp:{email}", otp, expire=600)
+        await redis.set(f"otp:{email}", otp, expire=REGISTER_OTP_TTL)
         await NatsClient.js_publish(
             "email.send_otp",
             json.dumps({"email": email, "otp": otp}).encode("utf-8"),
@@ -390,9 +410,26 @@ class AuthService:
         client_ip: Optional[str] = None,
     ) -> MobileAuthResponse:
         otp_key = f"otp:{req.email}"
+        attempts_key = _register_otp_attempts_key(req.email)
         stored_otp = await redis.get(otp_key)
 
-        if not stored_otp or stored_otp != req.otp:
+        if not stored_otp:
+            raise AppException.unauthorized("Invalid or expired OTP")
+        if not secrets.compare_digest(stored_otp, req.otp):
+            # Counted per address, so guessing from many IPs does not help:
+            # the fifth wrong code burns the code, and a new one must be asked.
+            attempts = await redis.incr(attempts_key)
+            if attempts == 1:
+                await redis.expire(attempts_key, REGISTER_OTP_TTL)
+            if attempts >= REGISTER_OTP_MAX_ATTEMPTS:
+                await redis.delete(otp_key)
+                await redis.delete(attempts_key)
+                logger.warning(
+                    "registration code burned after %d wrong attempts", attempts
+                )
+                raise AppException.unauthorized(
+                    "Too many wrong codes. Ask for a new code."
+                )
             raise AppException.unauthorized("Invalid or expired OTP")
 
         pending_key = f"pending_user:{req.email}"
@@ -404,7 +441,9 @@ class AuthService:
 
         try:
             user = await self.user_querier.create_user(
-                email=req.email, hashed_password=data["hashed_password"]
+                email=req.email,
+                hashed_password=data["hashed_password"],
+                discord_id=None,
             )
             if not user:
                 raise AppException.internal_error("Failed to create user")
@@ -414,6 +453,7 @@ class AuthService:
 
         # Clean up redis
         await redis.delete(otp_key)
+        await redis.delete(attempts_key)
         await redis.delete(pending_key)
 
         logger.info("register verify success user_id=%s", user.id)
@@ -646,7 +686,7 @@ class AuthService:
         averaging = await self.face_embedding_service.compute_average_embedding_stream(
             image_payloads
         )
-        vector_literal = "[" + ", ".join(str(x) for x in averaging) + "]"
+        embedding_literal = vector_literal(averaging)
 
         locked_existing = await self.user_querier.get_user_by_id_for_update(id=user_id)
         if not locked_existing:
@@ -658,7 +698,7 @@ class AuthService:
             )
 
         user = await self.user_querier.set_user_embedding(
-            dollar_1=vector_literal,
+            dollar_1=embedding_literal,
             id=user_id,
         )
         if not user:
@@ -780,15 +820,49 @@ class AuthService:
         self, *, avatar_key: str, data: bytes, content_type: str, filename: str
     ) -> None:
         try:
+            stored, stored_type, stored_name = await asyncio.to_thread(
+                self._shrink_avatar, data, content_type, filename
+            )
             bucket = Bucket(IMAGES_BUCKET_NAME, "avatars")
             await bucket.put_bytes(
-                data=data,
+                data=stored,
                 object_name=avatar_key,
-                content_type=content_type,
-                filename=filename,
+                content_type=stored_type,
+                filename=stored_name,
             )
         except Exception as exc:
             raise AppException.storage_error("Failed to upload avatar image") from exc
+
+    @staticmethod
+    def _shrink_avatar(
+        data: bytes, content_type: str, filename: str
+    ) -> tuple[bytes, str, str]:
+        """Downscale to at most 512 px; the avatar is displayed tiny.
+
+        Keeps the original bytes when PIL cannot read the format, so every
+        accepted upload type still works.
+        """
+        import io
+
+        from PIL import Image, ImageOps
+
+        try:
+            with Image.open(io.BytesIO(data)) as opened:
+                img = ImageOps.exif_transpose(opened)
+                if img.mode in ("RGBA", "LA", "P"):
+                    rgba = img.convert("RGBA")
+                    background = Image.new("RGB", rgba.size, (255, 255, 255))
+                    background.paste(rgba, mask=rgba.split()[-1])
+                    img = background
+                else:
+                    img = img.convert("RGB")
+                img.thumbnail((512, 512))
+                out = io.BytesIO()
+                img.save(out, format="JPEG", quality=85)
+            stem = filename.rsplit(".", 1)[0]
+            return out.getvalue(), "image/jpeg", f"{stem}.jpg"
+        except Exception:
+            return data, content_type, filename
 
     async def get_avatar_bytes(self, *, user_id: uuid.UUID) -> tuple[bytes, str, str]:
         user = await self.get_user(user_id=user_id)
@@ -840,29 +914,6 @@ class AuthService:
             return user
         except Exception as exc:
             logger.error("Failed to unblock user: %s", exc)
-            raise DBException.handle(exc)
-
-    async def delete_user(self, *, redis: RedisClient, user_id: uuid.UUID) -> User:
-        try:
-            existing = await self.user_querier.get_user_by_id_for_update(id=user_id)
-            if not existing:
-                raise AppException.not_found("User not found")
-
-            session_ids = [
-                s.id
-                async for s in self.session_querier.list_sessions_by_user(
-                    user_id=user_id
-                )
-            ]
-            await self.session_querier.delete_all_user_sessions(user_id=user_id)
-            await self.user_querier.delete_user(id=user_id)
-
-            for sid in session_ids:
-                await SessionService.delete_session_cache(redis=redis, session_id=sid)
-
-            return existing
-        except Exception as exc:
-            logger.error("Failed to delete user: %s", exc)
             raise DBException.handle(exc)
 
     async def find_closest_user(

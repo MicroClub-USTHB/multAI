@@ -4,8 +4,10 @@ One compose project (`multai`) on the shared VPS, fronted by the host Caddy.
 CD builds the amd64 images on every push to `main`/`develop`; the host-wide Watchtower on the
 VPS (`/opt/watchtower`) pulls them and recreates the containers. Nothing deploys over SSH.
 
-The server follows **`develop`** (`IMAGE_TAG=develop`, `MULTAI_FRONT_TAG=develop` in its `.env`):
-merging into `develop` is a production deploy. `main` builds `latest`, which the server does not use.
+**`main` is production.** The server runs the `latest` images, which only `main` builds
+(`IMAGE_TAG`, `MULTAI_FRONT_TAG` and `MULTAI_PWA_TAG` are `latest` in its `.env`). Work is merged into
+`develop` first, and a release (a pull request from `develop` into `main`) puts it on the server; see
+[Release](#release). `develop` still builds `develop` images, which nothing runs.
 
 | File | Goes to | Purpose |
 |---|---|---|
@@ -57,8 +59,8 @@ echo <token> | docker login ghcr.io -u <github-user> --password-stdin
 cd /opt/multai && docker compose --project-name multai -f compose.yml --env-file .env up -d --wait
 ```
 
-Set `IMAGE_TAG` and `MULTAI_FRONT_TAG` in `.env` to the tag the server should follow (`latest` is
-`main`, `develop` is `develop`); Watchtower keeps that tag current. The first start downloads the
+`IMAGE_TAG`, `MULTAI_FRONT_TAG` and `MULTAI_PWA_TAG` in `.env` are the tags the server follows:
+`latest`, built from `main`. Watchtower keeps them current. The first start downloads the
 face model: run `docker compose ... --profile tools run --rm models-init` once beforehand.
 
 The host-wide Watchtower must be running (`/opt/watchtower`); it only touches containers that carry
@@ -88,6 +90,7 @@ No secrets and no SSH key: CD only builds and pushes images, using the run's `GI
 
 1. A push to `main` or `develop` runs the CD workflow: it builds `backend/`, `frontend/` and `pwa/`
    and pushes `multai-back`, `multai-front` and `multai-pwa` as `sha-<commit>` plus `latest` (main) or `develop`.
+   Only `latest` reaches the server, so only a push to `main` deploys.
 2. Watchtower checks the registry every minute. For each labelled container whose tag has a new
    image it pulls, stops and recreates the container with the settings in `compose.yml`. The
    workers are labelled `depends-on: api`, so they are recreated after the API.
@@ -97,6 +100,23 @@ No secrets and no SSH key: CD only builds and pushes images, using the run's `GI
 
 A migration that fails keeps the new API container from becoming healthy; check
 `docker logs multai-api-1` and, if needed, pin the previous tag (below).
+
+## Release
+
+`develop` collects the merged pull requests; `main` is what runs. To ship:
+
+1. Check `develop` is green (CI on its last commit) and, for anything risky, try it locally.
+2. Open a pull request from `develop` into `main`, titled `release: <date>`, listing what changes
+   for members and any migration. The "Release guard" check refuses any other source branch.
+3. Merge it with a merge commit, at a quiet time: the API and the workers restart, so the app is briefly unavailable.
+4. CD builds `latest` (about 5 minutes), then Watchtower recreates the containers within a minute.
+   Check `https://<MULTAI_HOST>/api/health`, the PWA and `docker logs multai-api-1`.
+
+An urgent fix that cannot wait for `develop`: branch `hotfix/<name>` from `main`, open the pull
+request into `main`, and right after the merge open one from `main` into `develop` so the fix is
+not lost at the next release.
+
+A bad release: pin the previous images with `deploy.sh` (below), then revert on `main`.
 
 ## Face boxes of older photos (one-off)
 
@@ -124,7 +144,7 @@ IMAGE_TAG=sha-<older-fullsha> MULTAI_FRONT_TAG=sha-<older-fullsha> \
   docker compose --project-name multai -f compose.yml --env-file .env up -d api web
 ```
 
-Put the tags back to `latest` (or `develop`) in `.env` to follow the branch again. The manual
+Put the tags back to `latest` in `.env` to follow `main` again. The manual
 `deploy.sh <tag>` and `deploy.sh web <tag>` still work, and also run the migrations and the
 health checks, if you prefer a guarded rollout. Database: restore from backup; there is no
 automatic schema rollback.
@@ -209,11 +229,11 @@ record, no CORS, and the member session cookie stays first-party. Its service wo
 scoped to `/app/` and never handles the staff app or `/api`. Port 14000 is taken by
 hr-events on this server, hence 13300.
 
-Turn it on, once, after `develop` has the PWA and the CD has pushed `multai-pwa:develop`:
+Turn it on, once, after `main` has the PWA and the CD has pushed `multai-pwa:latest`:
 
 1. On the server, back up `/opt/multai/compose.yml`, check that `diff` against
    `compose.prod.yml` shows only the `pwa` service, then copy it over.
-2. Add `MULTAI_PWA_TAG=develop` to `/opt/multai/.env` (the default, `latest`, is `main`).
+2. Leave `MULTAI_PWA_TAG` unset in `/opt/multai/.env`, or set it to `latest` (built from `main`).
 3. Start only the PWA:
 
    ```bash

@@ -16,5 +16,6 @@ class ApprovePhoto extends PhotoApprovalEvent {
 
 class RejectPhoto extends PhotoApprovalEvent {
   final String photoId;
-  RejectPhoto({required this.photoId});
+  final RemovalRequest removal;
+  RejectPhoto({required this.photoId, required this.removal});
 }

@@ -44,7 +44,9 @@ export type PhotoType = (typeof PHOTO_TYPES)[number]['key']
 
 export const REQUIRED_COUNT = PHOTO_TYPES.filter((t) => t.required).length
 
-const MAX_DIM = 1600
+// 800 px on the long edge: the backend detector runs at 640x640 and the
+// recogniser crops 112 px faces, so 1600 only added upload bytes.
+const MAX_DIM = 800
 /** MAX_IMAGE_SIZE in backend/app/core/constant.py (and PhotoProcessor's 5 MB cap). */
 const MAX_BYTES = 5 * 1024 * 1024
 const ALLOWED = ['image/jpeg', 'image/png', 'image/heic', 'image/heif', 'image/webp']
@@ -56,7 +58,7 @@ export async function preparePhoto(blob: Blob): Promise<Blob> {
   }
   let out: Blob
   try {
-    out = await resizeToJpeg(blob, MAX_DIM, 0.9)
+    out = await resizeToJpeg(blob, MAX_DIM, 0.85)
   } catch {
     throw new Error('Failed to process photo')
   }

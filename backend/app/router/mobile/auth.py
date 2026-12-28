@@ -1,9 +1,13 @@
 from typing import Optional
+import hashlib
+
+from pydantic import BaseModel
 
 from fastapi import APIRouter, Depends, Request, UploadFile
 from fastapi.responses import Response
 from app.core.image_validation import build_image_payload
 from app.core.exceptions import AppException
+from app.core.http_cache import etag_matches
 from uuid import UUID
 
 from app.container import get_container, Container
@@ -13,6 +17,10 @@ from app.deps.token_auth import MobileUserSchema, get_current_mobile_user
 from app.deps.rate_limit import RateLimiter
 
 from app.schema.request.mobile.auth import (
+    DeleteAccountRequest,
+    ForgotPasswordRequest,
+    ForgotPasswordVerifyRequest,
+    ResetPasswordRequest,
     MobileLoginRequest,
     MobileRegisterRequest,
     RegisterVerifyRequest,
@@ -30,6 +38,7 @@ from app.schema.response.mobile.auth import (
     UserSchema,
     RegisterPendingResponse,
 )
+from db.generated.models import User
 
 router = APIRouter(prefix="/auth")
 
@@ -212,6 +221,17 @@ async def inactivate_device(
     return {"message": "Device marked as inactive"}
 
 
+def _user_schema(user: User) -> UserSchema:
+    return UserSchema(
+        id=user.id,
+        email=user.email,
+        name=user.display_name,
+        avatar_url="/user/auth/me/avatar/image" if user.avatar_key else None,
+        is_onboarded=user.face_embedding is not None,
+        has_password=user.hashed_password is not None,
+    )
+
+
 @router.get("/me", response_model=MeResponse)
 async def get_me(
     current_user: MobileUserSchema = Depends(get_current_mobile_user),
@@ -249,13 +269,7 @@ async def get_me(
         )
 
     return MeResponse(
-        user=UserSchema(
-            id=user.id,
-            email=user.email,
-            name=user.display_name,
-            avatar_url="/user/auth/me/avatar/image" if user.avatar_key else None,
-            is_onboarded=user.face_embedding is not None,
-        ),
+        user=_user_schema(user),
         devices=device_list,
         sessions=session_schema,
     )
@@ -271,13 +285,7 @@ async def update_profile(
         user_id=current_user.user_id,
         display_name=req.name.strip(),
     )
-    return UserSchema(
-        id=user.id,
-        email=user.email,
-        name=user.display_name,
-        avatar_url="/user/auth/me/avatar/image" if user.avatar_key else None,
-        is_onboarded=user.face_embedding is not None,
-    )
+    return _user_schema(user)
 
 
 @router.post("/me/avatar", response_model=UserSchema)
@@ -304,25 +312,138 @@ async def upload_avatar(
         await container.auth_service.delete_avatar_bytes(avatar_key=object_name)
         raise
 
-    return UserSchema(
-        id=user.id,
-        email=user.email,
-        name=user.display_name,
-        avatar_url="/user/auth/me/avatar/image",
-        is_onboarded=user.face_embedding is not None,
-    )
+    return _user_schema(user)
 
 
 @router.get("/me/avatar/image")
 async def get_avatar_image(
+    request: Request,
     current_user: MobileUserSchema = Depends(get_current_mobile_user),
     container: Container = Depends(get_container),
 ) -> Response:
     data, filename, content_type = await container.auth_service.get_avatar_bytes(
         user_id=current_user.user_id,
     )
-    return Response(
-        content=data,
-        media_type=content_type,
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    etag = f'"{hashlib.sha256(data).hexdigest()[:32]}"'
+    headers = {
+        "Content-Disposition": f'inline; filename="{filename}"',
+        "Cache-Control": "private, no-cache",
+        "ETag": etag,
+    }
+    if etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
+    return Response(content=data, media_type=content_type, headers=headers)
+
+
+@router.post("/me/delete")
+async def delete_my_account(
+    req: DeleteAccountRequest,
+    current_user: MobileUserSchema = Depends(get_current_mobile_user),
+    container: Container = Depends(get_container),
+) -> dict[str, str]:
+    """The member deletes their account, for good. An account with a password
+    has to give it: a phone left unlocked is not enough."""
+    await container.auth_service.check_rate_limit(
+        redis=container.redis,
+        key=f"rate:delete-account:{current_user.user_id}",
+        max_requests=5,
+        window_seconds=900,
     )
+    await container.account_deletion_service.check_password(
+        current_user.user_id, req.password
+    )
+    await container.account_deletion_service.delete_account(current_user.user_id)
+    return {"detail": "Account deleted"}
+
+
+# --- Forgotten password (issue #142) ---
+
+
+class ResetTokenResponse(BaseModel):
+    reset_token: str
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+@router.post(
+    "/forgot-password",
+    response_model=MessageResponse,
+    dependencies=[Depends(RateLimiter(requests=3, window=60))],
+)
+async def forgot_password(
+    req: ForgotPasswordRequest,
+    container: Container = Depends(get_container),
+) -> MessageResponse:
+    """Sends a 6-digit code if the address has a password account. Always the
+    same answer, so it can't tell which addresses exist."""
+    await container.password_reset_service.request_code(req.email)
+    return MessageResponse(message="If this address has an account, a code is on its way.")
+
+
+@router.post(
+    "/forgot-password/verify",
+    response_model=ResetTokenResponse,
+    dependencies=[Depends(RateLimiter(requests=10, window=60))],
+)
+async def forgot_password_verify(
+    req: ForgotPasswordVerifyRequest,
+    container: Container = Depends(get_container),
+) -> ResetTokenResponse:
+    token = await container.password_reset_service.verify_code(req.email, req.otp)
+    return ResetTokenResponse(reset_token=token)
+
+
+@router.post(
+    "/reset-password",
+    response_model=MessageResponse,
+    dependencies=[Depends(RateLimiter(requests=5, window=60))],
+)
+async def reset_password(
+    req: ResetPasswordRequest,
+    container: Container = Depends(get_container),
+) -> MessageResponse:
+    """Sets the new password and signs the member out everywhere."""
+    await container.password_reset_service.reset(req.reset_token, req.new_password)
+    return MessageResponse(message="Password changed. Sign in with your new password.")
+
+
+# --- Member preferences (issue #145) ---
+
+
+class PreferencesSchema(BaseModel):
+    auto_approve_group_photos: bool
+    notify_all: bool
+    notify_new_pictures: bool
+    notify_fully_approved: bool
+    notify_needs_approval: bool
+
+
+class PreferencesPatch(BaseModel):
+    auto_approve_group_photos: Optional[bool] = None
+    notify_all: Optional[bool] = None
+    notify_new_pictures: Optional[bool] = None
+    notify_fully_approved: Optional[bool] = None
+    notify_needs_approval: Optional[bool] = None
+
+
+@router.get("/me/preferences", response_model=PreferencesSchema)
+async def get_preferences(
+    current_user: MobileUserSchema = Depends(get_current_mobile_user),
+    container: Container = Depends(get_container),
+) -> PreferencesSchema:
+    prefs = await container.user_preferences_service.get(current_user.user_id)
+    return PreferencesSchema(**prefs.as_dict())
+
+
+@router.patch("/me/preferences", response_model=PreferencesSchema)
+async def update_preferences(
+    req: PreferencesPatch,
+    current_user: MobileUserSchema = Depends(get_current_mobile_user),
+    container: Container = Depends(get_container),
+) -> PreferencesSchema:
+    """Only the fields sent change."""
+    changes = req.model_dump(exclude_none=True)
+    prefs = await container.user_preferences_service.update(current_user.user_id, **changes)
+    return PreferencesSchema(**prefs.as_dict())

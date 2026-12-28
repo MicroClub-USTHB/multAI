@@ -15,7 +15,7 @@ import 'core/security/device_security.dart';
 import 'core/security/secure_logger.dart';
 import 'core/security/session_manager.dart';
 import 'core/storage/app_local_storage.dart';
-import 'core/theme/theme.dart';
+import 'core/design/theme.dart';
 import 'features/auth/presentation/blocs/auth_bloc.dart';
 import 'features/events/presentation/bloc/events_bloc.dart';
 import 'features/account/presentation/bloc/account_bloc.dart';
@@ -215,8 +215,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               return MaterialApp.router(
                 debugShowCheckedModeBanner: !DeviceSecurity.isDebugMode(),
                 title: 'MultAI',
-                theme: AppTheme.lightTheme,
-                darkTheme: AppTheme.darkTheme,
+                theme: MTheme.light,
+                darkTheme: MTheme.dark,
                 themeMode: themeMode,
                 locale: locale,
                 supportedLocales: AppLocalizations.supportedLocales,

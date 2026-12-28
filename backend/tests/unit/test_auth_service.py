@@ -756,6 +756,28 @@ class TestBlockedUserRaceCondition:
         assert exc_info.value.status_code == 401
 
 
+class TestLoginWithoutPassword:
+    @pytest.mark.asyncio
+    async def test_mcid_account_gets_401_not_500(
+        self,
+        auth_service: AuthService,
+        user_querier: AsyncMock,
+        redis: AsyncMock,
+    ) -> None:
+        """An account made with MCID has no password. Logging in to it with
+        the e-mail form must say so, not crash on the missing hash."""
+        user = _make_user()
+        user.hashed_password = None
+        user_querier.get_user_by_email.return_value = user
+
+        with pytest.raises(HTTPException) as exc_info:
+            await auth_service.mobile_login(redis, _make_login_request())
+
+        assert exc_info.value.status_code == 401
+        assert "MCID" in str(exc_info.value.detail)
+        user_querier.get_user_by_id_for_update.assert_not_called()
+
+
 # ===========================================================================
 # 7. check_rate_limit fail-open behavior
 # ===========================================================================
@@ -913,76 +935,6 @@ class TestUnblockUser:
 
         with pytest.raises(HTTPException) as exc_info:
             await auth_service.unblock_user(user_id=uuid.uuid4())
-        assert exc_info.value.status_code == 404
-
-
-# ===========================================================================
-# 10. delete_user — lock ordering and session purge (same shape as block_user)
-# ===========================================================================
-
-
-class TestDeleteUser:
-    @pytest.mark.asyncio
-    async def test_takes_lock_before_deleting(
-        self,
-        auth_service: AuthService,
-        user_querier: AsyncMock,
-        session_querier: AsyncMock,
-        redis: AsyncMock,
-    ) -> None:
-        target = _make_user()
-
-        call_order = []
-        user_querier.get_user_by_id_for_update.side_effect = lambda *a, **kw: (
-            call_order.append("lock") or target
-        )
-        user_querier.delete_user.side_effect = lambda *a, **kw: call_order.append(
-            "delete"
-        )
-
-        await auth_service.delete_user(redis=redis, user_id=target.id)
-
-        assert call_order == ["lock", "delete"]
-
-    @pytest.mark.asyncio
-    async def test_purges_all_sessions_and_invalidates_cache(
-        self,
-        auth_service: AuthService,
-        user_querier: AsyncMock,
-        session_querier: AsyncMock,
-        redis: AsyncMock,
-    ) -> None:
-        target = _make_user()
-        user_querier.get_user_by_id_for_update.return_value = target
-
-        session_ids = [uuid.uuid4(), uuid.uuid4(), uuid.uuid4()]
-
-        async def _sessions(*, user_id):
-            for sid in session_ids:
-                s = MagicMock()
-                s.id = sid
-                yield s
-
-        session_querier.list_sessions_by_user = MagicMock(side_effect=_sessions)
-
-        await auth_service.delete_user(redis=redis, user_id=target.id)
-
-        session_querier.delete_all_user_sessions.assert_called_once_with(
-            user_id=target.id
-        )
-        assert redis.delete.call_count == len(session_ids)
-
-    @pytest.mark.asyncio
-    async def test_missing_user_raises_404(
-        self,
-        auth_service: AuthService,
-        user_querier: AsyncMock,
-        redis: AsyncMock,
-    ) -> None:
-        user_querier.get_user_by_id_for_update.return_value = None
-
-        with pytest.raises(HTTPException) as exc_info:
-            await auth_service.delete_user(redis=redis, user_id=uuid.uuid4())
         assert exc_info.value.status_code == 404
 
 

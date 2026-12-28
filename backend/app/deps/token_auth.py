@@ -139,8 +139,8 @@ async def require_onboarded_mobile_user(
 ) -> MobileUserSchema:
     """Gate for endpoints that require a completed face enrollment.
 
-    Enrollment is one-way (there is no un-enroll), so a positive answer is
-    cached in Redis. That keeps photo endpoints off Postgres on the hot path
+    A positive answer is cached in Redis; removing the face or the account
+    drops it (see AccountDeletionService). That keeps photo endpoints off Postgres on the hot path
     instead of re-reading the full user row (and its embedding) every call.
     """
     redis = RedisClient.get_instance()

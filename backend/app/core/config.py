@@ -168,15 +168,8 @@ class Settings(BaseSettings):
     PWA_URL: str = ""
     # MCDI (Discord) role names -> staff role. Matching is case-insensitive.
     # Highest wins: admin > multi_team_lead > multi. No match = no access.
-    MCDI_ADMIN_ROLES: list[str] = [
-        "Development",
-        "Web Development",
-        "Mobile Development",
-        "Dev Leads",
-        "Dev manager",
-        "DevProjectManager",
-        "MC Website Dev",
-    ]
+    # Admin is for the dev leads only: a plain dev role gives no access.
+    MCDI_ADMIN_ROLES: list[str] = ["Dev Leads", "Dev manager", "DevProjectManager"]
     MCDI_TEAM_LEAD_ROLES: list[str] = ["Multimedia Leads", "Multimedia Manager"]
     MCDI_MULTI_ROLES: list[str] = ["Multimedia", "MCC multimedia"]
 

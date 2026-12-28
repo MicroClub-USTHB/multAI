@@ -43,6 +43,6 @@ void main() {
     }
 
     expect(find.byType(OnboardingScreen), findsOneWidget);
-    expect(find.text('Your events,\ncaptured.'), findsOneWidget);
+    expect(find.text('Photos find\ntheir people.'), findsOneWidget);
   });
 }

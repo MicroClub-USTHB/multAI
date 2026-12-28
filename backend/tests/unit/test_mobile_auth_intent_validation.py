@@ -80,7 +80,7 @@ class FakeUserQuerier:
     async def get_user_by_id_for_update(self, id: uuid.UUID) -> FakeUser | None:
         return await self.get_user_by_id(id=id)
 
-    async def create_user(self, *, email: str, hashed_password: str) -> FakeUser:
+    async def create_user(self, *, email: str, hashed_password: str, discord_id: str | None = None) -> FakeUser:
         new_user = FakeUser(email=email, exists=True)
         new_user.hashed_password = hashed_password
         self._created_users[email] = new_user

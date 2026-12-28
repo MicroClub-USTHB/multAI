@@ -48,3 +48,7 @@ VALUES ($1, '!mcdi-sso-only', $2)
 ON CONFLICT (email) DO UPDATE
 SET role = EXCLUDED.role, updated_at = NOW()
 RETURNING *;
+
+-- name: ListReviewerIds :many
+-- The staff who decide on requests: team leads and admins.
+SELECT id FROM staff_users WHERE role IN ('multi_team_lead', 'admin');

@@ -73,7 +73,7 @@ function RouteComponent() {
         actions={
           <Button
             type='button'
-            className='bg-[#F9FAFF] text-[#00012C] hover:bg-white'
+            className='bg-[#F9FAFF] text-[#000350] hover:bg-white'
             onClick={() => window.open(hrEventsUrl, '_blank')}
           >
             <ExternalLink className='mr-2 size-4' />

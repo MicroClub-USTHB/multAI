@@ -1,6 +1,7 @@
 import 'package:dartz/dartz.dart';
 import '../../../../core/errors/failure.dart';
 import '../../domain/entities/photo_approval_entity.dart';
+import '../../domain/entities/removal_request.dart';
 import '../../domain/repositories/photo_approval_repository.dart';
 import '../datasources/photo_approval_local_datasource.dart';
 import '../datasources/photo_approval_remote_datasource.dart';
@@ -41,11 +42,13 @@ class PhotoApprovalRepositoryImpl implements PhotoApprovalRepository {
   Future<Either<Failure, String>> decide({
     required String photoId,
     required String decision,
+    RemovalRequest? removal,
   }) async {
     try {
       final result = await remoteDataSource.decide(
         photoId: photoId,
         decision: decision,
+        removal: removal,
       );
       return Right(result);
     } on Failure catch (f) {

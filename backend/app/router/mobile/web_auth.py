@@ -37,6 +37,7 @@ from app.deps.token_auth import MobileUserSchema, get_current_mobile_user
 from app.router.mobile import auth as mobile_auth
 from app.schema.internal.mcid_member import McidMember
 from app.schema.request.mobile.auth import (
+    DeleteAccountRequest,
     MobileLoginRequest,
     MobileRegisterRequest,
     RegisterVerifyRequest,
@@ -184,6 +185,18 @@ async def web_logout(
     current_user: MobileUserSchema = Depends(get_current_mobile_user),
 ) -> dict[str, str]:
     result = await mobile_auth.logout(container, current_user)
+    _clear_refresh_cookie(response)
+    return result
+
+
+@router.post("/delete-account", dependencies=[Depends(_require_csrf_header)])
+async def web_delete_account(
+    req: DeleteAccountRequest,
+    response: Response,
+    container: Container = Depends(get_container),
+    current_user: MobileUserSchema = Depends(get_current_mobile_user),
+) -> dict[str, str]:
+    result = await mobile_auth.delete_my_account(req, current_user, container)
     _clear_refresh_cookie(response)
     return result
 

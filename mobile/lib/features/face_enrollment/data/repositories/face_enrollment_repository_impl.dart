@@ -18,14 +18,19 @@ class FaceEnrollmentRepositoryImpl implements FaceEnrollmentRepository {
 
   @override
   Future<Either<Failure, void>> uploadFacePhotos(
-    List<FacePhotoEntity> photos,
-  ) async {
+    List<FacePhotoEntity> photos, {
+    bool retake = false,
+  }) async {
     try {
       final models = photos
           .map((p) => FacePhotoModel(type: p.type, filePath: p.filePath))
           .toList();
 
-      await remoteDataSource.uploadFacePhotos(models);
+      if (retake) {
+        await remoteDataSource.uploadFacePhotos(models, retake: true);
+      } else {
+        await remoteDataSource.uploadFacePhotos(models);
+      }
       return const Right(null);
     } on Failure catch (f) {
       return Left(f);

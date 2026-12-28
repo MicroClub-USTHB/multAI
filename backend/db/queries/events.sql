@@ -95,3 +95,20 @@ SET name = $2,
     end_date = $4
 WHERE external_id = $1
 RETURNING *;
+
+-- name: SetEventLogo :one
+-- Issue #143: the event logo (object key in the images bucket) and its main colour.
+UPDATE events
+SET logo_key = $2,
+    logo_color = $3
+WHERE id = $1
+RETURNING *;
+
+-- name: UpdateEventDetails :one
+-- Issue #143: description, internal/external type and the staff-chosen cover photo.
+UPDATE events
+SET description = sqlc.narg('description'),
+    event_type = sqlc.arg('event_type'),
+    cover_photo_id = sqlc.narg('cover_photo_id')
+WHERE id = sqlc.arg('id')
+RETURNING *;

@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/errors/failure_handler.dart';
 import '../../../../core/errors/error_presentation.dart';
 import '../../domain/entities/photo_approval_entity.dart';
+import '../../domain/entities/removal_request.dart';
 import '../../domain/usecases/get_approvals_usecase.dart';
 import '../../domain/usecases/decide_photo_approval_usecase.dart';
 
@@ -100,7 +101,11 @@ class PhotoApprovalBloc extends Bloc<PhotoApprovalEvent, PhotoApprovalState> {
     emit(PhotoApprovalDeciding(photoId: event.photoId));
 
     final result = await _decideApproval(
-      DecidePhotoParams(photoId: event.photoId, decision: 'rejected'),
+      DecidePhotoParams(
+        photoId: event.photoId,
+        decision: 'rejected',
+        removal: event.removal,
+      ),
     );
 
     result.fold(

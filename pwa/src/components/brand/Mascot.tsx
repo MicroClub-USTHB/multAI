@@ -1,102 +1,88 @@
-// Copied from frontend/src/components/Mascot.tsx so the PWA shares the web brand. Keep in sync.
-import { useEffect, useRef } from 'react'
+import { clsx } from 'clsx'
+import { useId } from 'react'
 
-const BLOB =
-  'M158.332 60.2648C150.642 52.6552 140.08 47.9586 128.424 47.9586C111.779 47.9586 97.365 57.5359 90.3594 71.4962C73.8354 77.3698 62 93.1844 62 111.772C62 119.604 64.1015 126.944 67.7698 133.255C67.4328 135.42 67.2578 137.639 67.2578 139.899C67.2578 163.491 86.3254 182.617 109.846 182.617C110.271 182.617 110.694 182.61 111.116 182.598C117.944 187.269 126.196 190 135.084 190C149.63 190 162.472 182.686 170.155 171.524C188.046 166.462 201.157 149.97 201.157 130.406C201.157 125.61 200.369 120.998 198.916 116.694C200.369 112.39 201.157 107.778 201.157 102.982C201.157 79.3896 182.09 60.2641 158.569 60.2641L158.478 60.2643L158.332 60.2648Z'
+import bodyGlow from '../../assets/figma/mascot/body-glow.svg'
+import bodyMask from '../../assets/figma/mascot/body-mask.svg'
+import body from '../../assets/figma/mascot/body.svg'
+import eyes from '../../assets/figma/mascot/eyes.svg'
+import pupils from '../../assets/figma/mascot/pupils.svg'
 
-/** MultiAI blob mascot. Eyes follow the cursor. */
-export function Mascot({ className }: { className?: string }) {
-  const face = useRef<SVGGElement>(null)
-  const pupilL = useRef<SVGPathElement>(null)
-  const pupilR = useRef<SVGPathElement>(null)
-  const svg = useRef<SVGSVGElement>(null)
+/**
+ * Where the mascot looks (Figma ui / Animations):
+ * - `idle`: default, eyes forward, blinks now and then
+ * - `down`: looks down at the form (typing the e-mail)
+ * - `up`: looks away (typing the password)
+ * - `sad`: drooping lids (an error)
+ */
+export type MascotMood = 'down' | 'idle' | 'sad' | 'up'
 
-  useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    let raf = 0
-    const onMove = (e: PointerEvent) => {
-      cancelAnimationFrame(raf)
-      raf = requestAnimationFrame(() => {
-        const el = svg.current
-        if (!el) return
-        const r = el.getBoundingClientRect()
-        const dx = e.clientX - (r.left + r.width / 2)
-        const dy = e.clientY - (r.top + r.height / 2)
-        const dist = Math.hypot(dx, dy) || 1
-        const k = Math.min(dist / 260, 1) // ease in near the mascot
-        const ux = (dx / dist) * k
-        const uy = (dy / dist) * k
-        // whole face leans a little, pupils travel further
-        face.current?.style.setProperty('transform', `translate(${ux * 5}px, ${uy * 4}px)`)
-        const p = `translate(${ux * 5}px, ${uy * 6 - 4}px)`
-        pupilL.current?.style.setProperty('transform', p)
-        pupilR.current?.style.setProperty('transform', p)
-      })
-    }
-    window.addEventListener('pointermove', onMove)
-    return () => {
-      window.removeEventListener('pointermove', onMove)
-      cancelAnimationFrame(raf)
-    }
-  }, [])
+const PUPIL_SHIFT: Record<MascotMood, string> = {
+  down: 'translate(0px, 5px)',
+  idle: 'translate(0px, 0px)',
+  sad: 'translate(0px, 3px)',
+  up: 'translate(0px, -15px)',
+}
 
+/**
+ * The MultiAI blob, built from the Figma layers (Login, node 36:6350) in their
+ * Figma positions. The animations are our own: float, blink, and eyes that move
+ * with `mood`.
+ */
+export function Mascot({
+  className,
+  float = true,
+  mood = 'idle',
+}: {
+  className?: string
+  float?: boolean
+  mood?: MascotMood
+}) {
+  const id = useId().replace(/:/g, '')
   return (
-    <svg ref={svg} viewBox="58 43 148 152" fill="none" aria-hidden className={className}>
+    <svg
+      aria-hidden
+      className={clsx('mascot overflow-visible', float && 'mascot-float', className)}
+      viewBox="0 0 135.198 138"
+    >
       <defs>
-        <radialGradient id="mascot-body" cx="0.32" cy="0.28" r="0.9">
-          <stop offset="0" stopColor="#F4F5FF" />
-          <stop offset="0.55" stopColor="#D9DDFF" />
-          <stop offset="1" stopColor="#8E94E8" />
-        </radialGradient>
+        <mask
+          height="138"
+          id={`m${id}`}
+          maskUnits="userSpaceOnUse"
+          style={{ maskType: 'alpha' }}
+          width="135.198"
+          x="0"
+          y="0"
+        >
+          <image height="138" href={bodyMask} width="135.198" />
+        </mask>
       </defs>
-      <path d={BLOB} fillRule="evenodd" fill="url(#mascot-body)" />
-      <g ref={face} style={{ transition: 'transform 120ms ease-out' }}>
-        <ellipse
-          cx="142.02"
-          cy="117.84"
-          rx="14.39"
-          ry="20.29"
-          transform="rotate(-11.26 142.02 117.84)"
-          fill="#00012C"
-        />
-        <ellipse
-          cx="166.31"
-          cy="118.58"
-          rx="9.57"
-          ry="18.75"
-          transform="rotate(3.32 166.31 118.58)"
-          fill="#00012C"
-        />
-        <g style={{ transform: 'translate(0,0)' }}>
-          <ellipse
-            cx="142.02"
-            cy="117.84"
-            rx="12"
-            ry="18"
-            transform="rotate(-11.26 142.02 117.84)"
-            fill="#F9FAFF"
-          />
-          <ellipse
-            cx="166.31"
-            cy="118.58"
-            rx="7.6"
-            ry="16.6"
-            transform="rotate(3.32 166.31 118.58)"
-            fill="#F9FAFF"
-          />
+      <image height="138" href={body} style={{ mixBlendMode: 'hard-light' }} width="135.198" />
+      <g mask={`url(#m${id})`} style={{ mixBlendMode: 'hard-light' }}>
+        {/* Figma: 170.924 px box at -17.51, image inset -39.79% */}
+        <image height="306.94" href={bodyGlow} width="306.94" x="-85.52" y="-85.52" />
+      </g>
+      <g className="mascot-eyes">
+        <image height="39.313" href={eyes} width="57.878" x="40.41" y="48.05" />
+        {/* Lids for `sad`: body-coloured caps that slide down over the eyes. */}
+        <clipPath id={`c${id}`}>
+          <rect height="39.313" width="57.878" x="40.41" y="48.05" />
+        </clipPath>
+        <g clipPath={`url(#c${id})`}>
+          <g
+            className="transition-transform duration-300 ease-out"
+            style={{ transform: mood === 'sad' ? 'translateY(0px)' : 'translateY(-24px)' }}
+          >
+            <path d="M38 40 L70 40 L68 60 Q55 55 40 62 Z" fill="#1d22c9" />
+            <path d="M68 40 L101 40 L99 62 Q85 55 70 60 Z" fill="#1d22c9" />
+          </g>
         </g>
-        <path
-          ref={pupilL}
-          style={{ transition: 'transform 90ms ease-out' }}
-          d="M149.098 130.526C151.323 130.526 153.128 127.902 153.128 124.665C153.128 123.898 153.026 123.165 152.842 122.493C152.194 122.938 151.409 123.199 150.563 123.199C148.635 123.199 147.022 121.844 146.626 120.035C145.678 121.107 145.068 122.782 145.068 124.665C145.068 127.902 146.872 130.526 149.098 130.526Z"
-          fill="#00012C"
-        />
-        <path
-          ref={pupilR}
-          style={{ transition: 'transform 90ms ease-out' }}
-          d="M163.752 130.76C165.977 130.76 167.782 128.135 167.782 124.898C167.782 124.131 167.68 123.398 167.496 122.727C166.848 123.172 166.063 123.433 165.217 123.433C163.289 123.433 161.676 122.078 161.28 120.268C160.332 121.341 159.722 123.016 159.722 124.898C159.722 128.135 161.526 130.76 163.752 130.76Z"
-          fill="#00012C"
-        />
+        <g
+          className="transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
+          style={{ transform: PUPIL_SHIFT[mood] }}
+        >
+          <image height="10.181" href={pupils} width="27.302" x="55.69" y="69.71" />
+        </g>
       </g>
     </svg>
   )

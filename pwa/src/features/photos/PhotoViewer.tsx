@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Portal } from '../../components/Portal'
 import { Spinner } from '../../components/ui'
+import { IS_IOS, saveBlob } from '../../lib/download'
 import { canDisplay, fetchPhotoBlob, isServerCopy, type Photo, photoFileName } from './api'
+import { NotMeButton } from './NotMeButton'
 import { peekThumbnail } from './thumbnails'
 
 const TAKEN = new Intl.DateTimeFormat('en-US', {
@@ -15,31 +17,6 @@ const TAKEN = new Intl.DateTimeFormat('en-US', {
 })
 
 type Loaded = { blob: Blob; id: string; url: string }
-
-/** iPhone/iPad, including iPadOS that reports itself as a Mac. */
-const IS_IOS =
-  typeof navigator !== 'undefined' &&
-  (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
-
-/** Saves a blob as a file. `<a download>` is ignored by iOS, so it opens there instead. */
-function saveBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob)
-  if (IS_IOS) {
-    window.open(url, '_blank') ?? (window.location.href = url)
-  } else {
-    const link = document.createElement('a')
-    link.href = url
-    link.download = fileName
-    link.rel = 'noopener'
-    link.style.display = 'none'
-    document.body.append(link)
-    link.click()
-    link.remove()
-  }
-  // Give the browser time to start reading the file before it is released.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
-}
 
 /**
  * The photo on screen, in two steps: the 1600 px copy first, so it shows
@@ -202,6 +179,17 @@ export function PhotoViewer({
     }
   }
 
+  // The reported photo leaves the list: stay in the viewer on the next one.
+  const showNeighbour = () => {
+    const next = index < photos.length - 1 ? index + 1 : index - 1
+    if (next < 0) {
+      onClose()
+      return
+    }
+    go(next)
+    setNotice('Removed from your photos.')
+  }
+
   const share = async () => {
     if (!file) return
     try {
@@ -230,10 +218,14 @@ export function PhotoViewer({
           >
             <X className="size-6" />
           </button>
-          <span className="text-sm font-medium text-white/80 tabular-nums">
+          <span className="absolute left-1/2 -translate-x-1/2 text-sm font-medium text-white/80 tabular-nums">
             {index + 1} / {photos.length}
           </span>
-          <span className="size-12" />
+          {photo.linked_to_me ? (
+            <NotMeButton onRemoved={showNeighbour} photoId={photo.id} />
+          ) : (
+            <span className="size-12" />
+          )}
         </header>
 
         <div

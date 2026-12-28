@@ -20,7 +20,9 @@ async def handle_message(raw_payload: bytes | str) -> None:
             logger.error("Invalid email.send_otp payload: %s", raw_payload)
             return
 
-        success = await EmailSender.send_otp_email(to_email=email, otp=otp)
+        success = await EmailSender.send_otp_email(
+            to_email=email, otp=otp, purpose=payload.get("purpose", "register")
+        )
         if success:
             logger.info("Successfully sent OTP email to %s", email)
         else:

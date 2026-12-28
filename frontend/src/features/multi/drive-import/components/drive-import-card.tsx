@@ -2,6 +2,8 @@ import { Link } from '@tanstack/react-router';
 import { CheckCircle2, Link2 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 
+import { EventLogoField, type EventLogoValue } from '@/features/multi/events/components/event-logo-field';
+import { useUploadEventLogoMutation } from '@/features/multi/events/hooks';
 import {
   Alert,
   AlertDescription,
@@ -46,6 +48,8 @@ export function DriveImportCard() {
     useState<DriveImportVisibility>('private');
   const [formError, setFormError] = useState<string | null>(null);
   const mutation = useImportDriveUrlsMutation();
+  const [logo, setLogo] = useState<EventLogoValue | null>(null);
+  const saveLogo = useUploadEventLogoMutation();
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -55,6 +59,10 @@ export function DriveImportCard() {
 
     if (!eventName.trim()) {
       setFormError('Give the new event a name.');
+      return;
+    }
+    if (!logo) {
+      setFormError('Add the event logo first.');
       return;
     }
     if (fileUrls.length === 0) {
@@ -71,7 +79,7 @@ export function DriveImportCard() {
     }
 
     try {
-      await mutation.mutateAsync({
+      const imported = await mutation.mutateAsync({
         event: {
           name: eventName.trim(),
           event_date: toIsoString(eventDate),
@@ -81,13 +89,18 @@ export function DriveImportCard() {
         visibility,
       });
       setUrls('');
+      // The event exists now: give it its logo (mandatory, once per event).
+      await saveLogo.mutateAsync({ color: logo.color, eventId: imported.eventId, file: logo.file });
+      setLogo(null);
     } catch {
       // Surfaced through mutation.error below.
     }
   };
 
   const errorMessage =
-    formError ?? (mutation.isError ? mutation.error.message : null);
+    formError ??
+    (mutation.isError ? mutation.error.message : null) ??
+    (saveLogo.isError ? `Photos imported, but the logo was not saved: ${saveLogo.error.message}` : null);
   const result = mutation.data;
 
   return (
@@ -152,6 +165,13 @@ export function DriveImportCard() {
                 disabled={mutation.isPending}
               />
             </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium">
+              Event logo <span className="text-destructive">*</span>
+            </p>
+            <EventLogoField onChange={setLogo} value={logo} />
           </div>
 
           <div className="space-y-1.5">

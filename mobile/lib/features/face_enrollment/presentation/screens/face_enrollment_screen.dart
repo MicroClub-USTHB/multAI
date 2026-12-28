@@ -1,722 +1,278 @@
-import 'dart:async';
 import 'dart:io';
-import 'package:camera/camera.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image/image.dart' as img;
-import 'package:multai_mobile/core/extensions/context_extensions.dart';
-import 'package:multai_mobile/core/extensions/responsive_extensions.dart';
-import 'package:multai_mobile/core/extensions/snackbar_extensions.dart';
-import 'package:multai_mobile/core/router/app_routes.dart';
-import 'package:multai_mobile/core/theme/app_theme_metrics.dart';
-import 'package:multai_mobile/features/face_enrollment/presentation/bloc/face_enrollment_bloc.dart';
-import 'package:multai_mobile/features/face_enrollment/domain/entities/face_photo_entity.dart';
-import 'package:multai_mobile/features/face_enrollment/presentation/screens/widgets/face_capture_area.dart';
-import 'package:multai_mobile/features/face_enrollment/presentation/screens/widgets/photo_slot.dart';
-import 'package:multai_mobile/features/face_enrollment/presentation/screens/widgets/enrollment_progress.dart';
-import 'package:multai_mobile/features/face_enrollment/presentation/screens/widgets/step_instructions.dart';
-import 'package:multai_mobile/features/face_enrollment/presentation/screens/widgets/step_navigation.dart';
-import 'package:multai_mobile/core/theme/app_palette.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../core/design/components.dart';
+import '../../../../core/design/mascot.dart';
+import '../../../../core/design/tokens.dart';
+import '../../../../core/router/app_routes.dart';
+import '../../../../di/injection_container.dart';
+import '../../../member/data/member_api.dart';
+import '../../domain/entities/face_photo_entity.dart';
+import '../bloc/face_enrollment_bloc.dart';
+
+/// Takes a selfie; swapped in tests.
+typedef SelfieTaker = Future<String?> Function();
+
+/// Figma ui / picture upload. "Ready to take a selfie?" with three tips, then
+/// "Photo verification": Front / Left / Right tabs, one "Your picture" card
+/// per angle (Open camera → Picture verified / not verified), and "Get
+/// started" once all three are in. Each photo is checked on the server right
+/// away (issue #148) so a bad one is retaken before sending.
+/// With [retake], an enrolled member replaces their face from Profile and can
+/// leave at any time; the current face stays until they finish.
 class FaceEnrollmentScreen extends StatefulWidget {
-  /// When non-null, the screen uses this controller directly (useful for tests).
-  final CameraController? cameraController;
+  const FaceEnrollmentScreen({super.key, this.retake = false, this.takeSelfie, this.checkPhoto, this.startReady = false});
 
-  /// When true, skips automatic camera init (useful for tests).
-  final bool skipCameraInit;
+  final bool retake;
+  final SelfieTaker? takeSelfie;
 
-  const FaceEnrollmentScreen({
-    super.key,
-    this.cameraController,
-    this.skipCameraInit = false,
-  });
+  /// Server check of one photo; null means "looks fine".
+  final Future<String?> Function(String path)? checkPhoto;
+
+  /// Skip the tips (golden tests of the second screen).
+  final bool startReady;
 
   @override
   State<FaceEnrollmentScreen> createState() => _FaceEnrollmentScreenState();
 }
 
+const _angles = [FacePhotoType.frontal, FacePhotoType.leftProfile, FacePhotoType.rightProfile];
+const _tabLabels = {
+  FacePhotoType.frontal: 'Front profile',
+  FacePhotoType.leftProfile: 'Left profile',
+  FacePhotoType.rightProfile: 'Right profile',
+};
+const _hints = {
+  FacePhotoType.frontal: 'Face the camera, good light, no sunglasses.',
+  FacePhotoType.leftProfile: 'Turn your head a little to the left.',
+  FacePhotoType.rightProfile: 'Turn your head a little to the right.',
+};
+
 class _FaceEnrollmentScreenState extends State<FaceEnrollmentScreen> {
-  static const _pageTypes = FacePhotoType.values;
+  late bool _ready = widget.startReady;
+  FacePhotoType _tab = FacePhotoType.frontal;
+  final _checking = <FacePhotoType>{};
+  final _serverErrors = <FacePhotoType, String>{};
 
-  late final PageController _pageController;
-  int _currentPage = 0;
-  FaceEnrollmentState? _prevState;
-
-  // Camera state
-  CameraController? _cameraController;
-  bool _cameraInitialized = false;
-  bool _cameraPermissionGranted = false;
-  bool _permissionPermanentlyDenied = false;
-  String? _cameraError;
-
-  @override
-  void initState() {
-    super.initState();
-    _pageController = PageController();
-
-    if (widget.cameraController != null) {
-      _cameraController = widget.cameraController;
-      _cameraInitialized = true;
-      _cameraPermissionGranted = true;
-    } else if (!widget.skipCameraInit) {
-      _initCamera();
-    }
-  }
-
-  @override
-  void dispose() {
-    _pageController.dispose();
-    _cameraController?.dispose();
-    super.dispose();
-  }
-
-  Future<void> _initCamera() async {
-    await _setupCamera();
-  }
-
-  Future<void> _setupCamera() async {
-    try {
-      final cameras = await availableCameras();
-      if (cameras.isEmpty) {
-        _cameraError = 'No camera found on this device';
-        if (mounted) setState(() {});
-        return;
-      }
-
-      // Prefer front camera
-      final camera = cameras.firstWhere(
-        (c) => c.lensDirection == CameraLensDirection.front,
-        orElse: () => cameras.first,
-      );
-
-      _cameraController = CameraController(
-        camera,
-        ResolutionPreset.medium,
-        enableAudio: false,
-      );
-
-      await _cameraController!.initialize();
-
-      if (mounted) {
-        setState(() {
-          _cameraInitialized = true;
-          _cameraPermissionGranted = true;
-        });
-      }
-    } on CameraException catch (e) {
-      final desc = e.description?.toLowerCase() ?? '';
-      if (desc.contains('access') || desc.contains('denied') || desc.contains('permission')) {
-        _permissionPermanentlyDenied = true;
-      } else {
-        _cameraError = 'Failed to initialize camera: ${e.description}';
-      }
-      if (mounted) setState(() {});
-    } catch (e) {
-      _cameraError = 'Failed to initialize camera';
-      if (mounted) setState(() {});
-    }
-  }
-
-  void _onPageChanged(int page) {
-    setState(() => _currentPage = page);
-  }
-
-  void _goToPage(int page) {
-    if (page < 0 || page >= _pageTypes.length) return;
-    _pageController.animateToPage(
-      page,
-      duration: AppThemeMetrics.durationMedium,
-      curve: AppThemeMetrics.curveStandard,
+  Future<String?> _defaultSelfie() async {
+    final shot = await ImagePicker().pickImage(
+      source: ImageSource.camera,
+      preferredCameraDevice: CameraDevice.front,
+      maxWidth: 2048,
+      maxHeight: 2048,
+      imageQuality: 95,
     );
+    return shot?.path;
   }
 
-  void _goNext() => _goToPage(_currentPage + 1);
-  void _goPrevious() => _goToPage(_currentPage - 1);
-
-  void _onStateChange(BuildContext context, FaceEnrollmentState state) {
-    final currentType = _pageTypes[_currentPage];
-    final prevPhoto = _prevState?.photos[currentType];
-    final currPhoto = state.photos[currentType];
-
-    final wasNull = prevPhoto == null;
-    final nowExists = currPhoto != null;
-
-    if (wasNull && nowExists && _currentPage < _pageTypes.length - 1) {
-      final scheduledPage = _currentPage;
-      Future.delayed(const Duration(milliseconds: 400), () {
-        if (mounted && _currentPage == scheduledPage) _goNext();
-      });
-    }
-
-    _prevState = state;
-
-    if (state.isSuccess) {
-      _navigateAfterSuccess(context);
-    }
-    if (state.submitError != null) {
-      context.showErrorSnackBar(state.submitError!);
+  Future<String?> _defaultCheck(String path) async {
+    try {
+      final result = await sl<MemberApi>().checkFacePhoto(File(path));
+      return result.ok ? null : result.message;
+    } catch (_) {
+      // The check is a convenience: if it can't run, the photos are still
+      // checked when they're sent.
+      return null;
     }
   }
 
-  void _navigateAfterSuccess(BuildContext context) {
-    Future.delayed(const Duration(seconds: 2), () {
-      if (!context.mounted) return;
-      final state = context.read<FaceEnrollmentBloc>().state;
-      if (state.isSuccess) context.go(AppRoutes.events);
+  Future<void> _capture(FacePhotoType type) async {
+    final path = await (widget.takeSelfie ?? _defaultSelfie)();
+    if (path == null || !mounted) return;
+    setState(() {
+      _serverErrors.remove(type);
+      _checking.add(type);
     });
-  }
-
-  Future<void> _capturePhoto() async {
-    if (_cameraController == null || !_cameraController!.value.isInitialized) {
+    context.read<FaceEnrollmentBloc>().add(PhotoSelected(type: type, filePath: path));
+    final problem = await (widget.checkPhoto ?? _defaultCheck)(path);
+    if (!mounted) return;
+    setState(() => _checking.remove(type));
+    if (problem != null) {
+      context.read<FaceEnrollmentBloc>().add(PhotoRemoved(type: type));
+      setState(() => _serverErrors[type] = problem);
       return;
     }
-
-    final bloc = context.read<FaceEnrollmentBloc>();
-
-    final type = _pageTypes[_currentPage];
-
-    try {
-      final XFile photo = await _cameraController!.takePicture();
-      if (!mounted) return;
-
-      final isFrontCamera = _cameraController!.description.lensDirection ==
-          CameraLensDirection.front;
-
-      String filePath = photo.path;
-
-      if (isFrontCamera) {
-        filePath = await _flipImageHorizontally(photo.path);
-      }
-
-      bloc.add(
-        PhotoSelected(type: type, filePath: filePath),
-      );
-    } on CameraException catch (e) {
-      if (!mounted) return;
-      context.showErrorSnackBar('Failed to capture photo: ${e.description}');
-    } catch (_) {
-      if (!mounted) return;
-      context.showErrorSnackBar('Failed to capture photo. Please try again.');
+    // Next angle after a short beat, like the web app.
+    final i = _angles.indexOf(type);
+    if (i < _angles.length - 1) {
+      Future.delayed(const Duration(milliseconds: 600), () {
+        if (mounted && _tab == type) setState(() => _tab = _angles[i + 1]);
+      });
     }
   }
 
-  Future<String> _flipImageHorizontally(String imagePath) async {
-    final bytes = await File(imagePath).readAsBytes();
-    final image = img.decodeImage(bytes);
-    if (image == null) return imagePath;
-
-    final flipped = img.flip(image, direction: img.FlipDirection.horizontal);
-    final flippedBytes = img.encodeJpg(flipped, quality: 95);
-
-    final lastDot = imagePath.lastIndexOf('.');
-    final basePath = lastDot > 0 ? imagePath.substring(0, lastDot) : imagePath;
-    final flippedPath = '${basePath}_flipped.jpg';
-    await File(flippedPath).writeAsBytes(flippedBytes);
-    return flippedPath;
+  void _clear(FacePhotoType type) {
+    setState(() => _serverErrors.remove(type));
+    context.read<FaceEnrollmentBloc>().add(PhotoRemoved(type: type));
   }
 
-  static const _settingsChannel = MethodChannel('com.multai/settings');
-
-  void _openSettings() async {
-    try {
-      await _settingsChannel.invokeMethod<void>('openAppSettings');
-    } catch (_) {
-      // Fallback: nothing we can do if settings can't be opened
-    }
-
-    // Reset state so the screen tries camera init again when returning
-    _permissionPermanentlyDenied = false;
-    _cameraPermissionGranted = false;
-    _cameraInitialized = false;
-    _cameraError = null;
-    _cameraController?.dispose();
-    _cameraController = null;
-
-    if (mounted) setState(() {});
-  }
-
-  void _showPrivacySheet(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: context.colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+  void _privacy() {
+    showMSheet<void>(
+      context,
+      title: 'Your face data',
+      builder: (ctx) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (icon, text) in const [
+            (LucideIcons.lock, 'Your photos are sent encrypted and turned into a face signature.'),
+            (LucideIcons.shieldCheck, 'The signature is only used to find event photos you’re in.'),
+            (LucideIcons.eyeOff, 'Other members never see your selfies.'),
+            (LucideIcons.rotateCcw, 'You can retake your face any time from Profile.'),
+          ])
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color:
-                          context.colors.primaryAccent.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      Icons.lock_outline,
-                      size: 22,
-                      color: context.colors.primaryAccent,
-                    ),
-                  ),
+                  Icon(icon, size: 18, color: ctx.m.primary),
                   const SizedBox(width: 12),
-                  Text(
-                    'Your data is protected',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: context.colors.primaryText,
-                    ),
-                  ),
+                  Expanded(child: Text(text, style: MText.sm)),
                 ],
               ),
-              const SizedBox(height: 16),
-              Text(
-                'Biometric data is encrypted end-to-end. '
-                'We never share your photos with third parties. '
-                'Your face data is stored securely and used only '
-                'for identity verification.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: context.colors.secondaryText,
-                  height: 1.5,
-                ),
-              ),
-            ],
-          ),
-        ),
+            ),
+        ],
       ),
     );
   }
+
+  void _close() => context.canPop() ? context.pop() : context.go(AppRoutes.account);
 
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<FaceEnrollmentBloc, FaceEnrollmentState>(
-      listener: _onStateChange,
-      builder: (context, state) {
+      listenWhen: (a, b) => a.status != b.status,
+      listener: (context, state) {
         if (state.isSuccess) {
-          return const _SuccessScreen();
+          Future.delayed(const Duration(milliseconds: 2000), () {
+            if (context.mounted) context.go(widget.retake ? AppRoutes.account : AppRoutes.home);
+          });
         }
-
-        final type = _pageTypes[_currentPage];
-        final currentPhoto = state.photos[type];
-        final isOptional = _currentPage >= FacePhotoType.required.length;
-        final allRequiredDone = state.canSubmit;
-        final isLastPage = _currentPage == _pageTypes.length - 1;
-        final canGoNext = currentPhoto != null || isOptional;
-
-        return Scaffold(
-          backgroundColor: context.colors.background,
-          appBar: _AppBar(),
-          body: Stack(
-            children: [
-              Column(
-                children: [
-                  // Progress header (thin)
-                  _ProgressHeader(
-                    state: state,
-                    currentStep: _currentPage,
-                  ),
-
-                  // Hero content area
-                  Expanded(
-                    child: AbsorbPointer(
-                      absorbing: state.isSubmitting,
-                      child: PageView.builder(
-                        controller: _pageController,
-                        onPageChanged: _onPageChanged,
-                        itemCount: _pageTypes.length,
-                        itemBuilder: (context, index) => RepaintBoundary(
-                          key: ValueKey('step_$index'),
-                          child: TweenAnimationBuilder<double>(
-                            key: ValueKey('enter_$index'),
-                            tween: Tween(begin: 0.0, end: 1.0),
-                            duration: AppThemeMetrics.durationMedium,
-                            curve: Curves.easeOut,
-                            builder: (context, value, child) {
-                              return Opacity(
-                                opacity: value,
-                                child: Transform.translate(
-                                  offset: Offset(0, 20 * (1 - value)),
-                                  child: child,
-                                ),
-                              );
-                            },
-                            child: _StepPage(
-                              type: _pageTypes[index],
-                              state: state,
-                              cameraController: _cameraController,
-                              cameraInitialized: _cameraInitialized,
-                              cameraPermissionGranted: _cameraPermissionGranted,
-                              permissionPermanentlyDenied:
-                                  _permissionPermanentlyDenied,
-                              cameraError: _cameraError,
-                              onCapture: _capturePhoto,
-                              onOpenSettings: _openSettings,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  // Privacy info bar
-                  _PrivacyBar(
-                    onTap: () => _showPrivacySheet(context),
-                  ),
-
-                  // Fixed bottom navigation
-                  StepNavigation(
-                    canGoPrevious: _currentPage > 0,
-                    canGoNext: canGoNext,
-                    isLastPage: isLastPage,
-                    isOptional: isOptional,
-                    allRequiredDone: allRequiredDone,
-                    isSubmitting: state.isSubmitting,
-                    onPrevious: _currentPage > 0 ? _goPrevious : null,
-                    onNext: canGoNext ? _goNext : null,
-                    onSkipOptional:
-                        isOptional && allRequiredDone
-                            ? () => context
-                                .read<FaceEnrollmentBloc>()
-                                .add(EnrollmentSubmitted())
-                            : null,
-                    onSubmit: () => context
-                        .read<FaceEnrollmentBloc>()
-                        .add(EnrollmentSubmitted()),
-                  ),
-                ],
-              ),
-              if (state.isSubmitting) const _LoadingOverlay(),
-            ],
-          ),
+      },
+      builder: (context, state) {
+        if (state.isSuccess) return _Success(retake: widget.retake);
+        if (!_ready) return _Tips(onReady: () => setState(() => _ready = true), onClose: widget.retake ? _close : null);
+        return _Verification(
+          state: state,
+          tab: _tab,
+          checking: _checking,
+          serverErrors: _serverErrors,
+          onTab: (t) => setState(() => _tab = t),
+          onCapture: _capture,
+          onClear: _clear,
+          onSubmit: () => context.read<FaceEnrollmentBloc>().add(EnrollmentSubmitted(retake: widget.retake)),
+          onPrivacy: _privacy,
+          onClose: widget.retake ? _close : null,
         );
       },
     );
   }
 }
 
-// ── Progress Header ───────────────────────────────────────────────────────────
+/// "Ready to take a selfie?": the mascot with a bobbing "?", three tips.
+class _Tips extends StatelessWidget {
+  const _Tips({required this.onReady, this.onClose});
 
-class _ProgressHeader extends StatelessWidget {
-  final FaceEnrollmentState state;
-  final int currentStep;
-
-  const _ProgressHeader({
-    required this.state,
-    required this.currentStep,
-  });
+  final VoidCallback onReady;
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: context.hPadding(),
-        right: context.hPadding(),
-        top: 12,
-        bottom: 8,
-      ),
-      child: EnrollmentProgress(
-        currentStep: currentStep,
-        totalSteps: FacePhotoType.values.length,
-        completedRequired: state.completedRequiredCount,
-        totalRequired: state.totalRequired,
-      ),
-    );
-  }
-}
-
-// ── Step Page ────────────────────────────────────────────────────────────────
-
-class _StepPage extends StatelessWidget {
-  final FacePhotoType type;
-  final FaceEnrollmentState state;
-  final CameraController? cameraController;
-  final bool cameraInitialized;
-  final bool cameraPermissionGranted;
-  final bool permissionPermanentlyDenied;
-  final String? cameraError;
-  final VoidCallback onCapture;
-  final VoidCallback onOpenSettings;
-
-  const _StepPage({
-    required this.type,
-    required this.state,
-    this.cameraController,
-    required this.cameraInitialized,
-    required this.cameraPermissionGranted,
-    required this.permissionPermanentlyDenied,
-    this.cameraError,
-    required this.onCapture,
-    required this.onOpenSettings,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final tt = context.textTheme;
-    final currentPhoto = state.photos[type];
-    final currentError = state.photoErrors[type];
-    final isLoading = state.loadingPhotoTypes.contains(type);
-    final hasPhoto = currentPhoto != null;
-
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: context.hPadding(),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 4),
-          // Step title
-          Semantics(
-            header: true,
-            child: Text(
-              type.label,
-              style: tt.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-                color: context.colors.primaryText,
-              ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          // Angle instruction
-          Text(
-            type.angleInstruction,
-            style: tt.bodySmall?.copyWith(
-              color: context.colors.primaryAccent,
-              fontWeight: FontWeight.w500,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 10),
-          // Camera / capture area
-          Expanded(
-            child: _buildCaptureArea(context, hasPhoto, isLoading, currentPhoto,
-                currentError),
-          ),
-          const SizedBox(height: 10),
-          // Instructions (compact)
-          StepInstructions(type: type),
-          const SizedBox(height: 4),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCaptureArea(
-    BuildContext context,
-    bool hasPhoto,
-    bool isLoading,
-    String? currentPhoto,
-    String? currentError,
-  ) {
-    // Show captured photo (completed state)
-    if (hasPhoto || isLoading || currentError != null) {
-      return PhotoSlot(
-        type: type,
-        filePath: currentPhoto,
-        isLoading: isLoading,
-        error: currentError,
-        onTap: () {},
-        onDelete: currentPhoto != null
-            ? () => context
-                .read<FaceEnrollmentBloc>()
-                .add(PhotoRemoved(type: type))
-            : null,
-      );
-    }
-
-    // Show camera
-    if (permissionPermanentlyDenied) {
-      return _PermissionDeniedView(onOpenSettings: onOpenSettings);
-    }
-
-    if (cameraError != null) {
-      return _CameraErrorView(error: cameraError!);
-    }
-
-    return FaceCaptureArea(
-      cameraController: cameraController,
-      type: type,
-      onCapture: onCapture,
-      isProcessing: isLoading,
-    );
-  }
-}
-
-// ── Permission Denied View ────────────────────────────────────────────────────
-
-class _PermissionDeniedView extends StatelessWidget {
-  final VoidCallback onOpenSettings;
-
-  const _PermissionDeniedView({required this.onOpenSettings});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppThemeMetrics.radiusLg),
-        border: Border.all(
-          color: context.colors.error.withValues(alpha: 0.3),
-          width: AppThemeMetrics.borderThin,
-        ),
-      ),
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: context.colors.error.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.camera_alt_outlined,
-                  size: 32,
-                  color: context.colors.error,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Camera Permission Required',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: context.colors.primaryText,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Camera access is needed to capture photos for face enrollment. Please enable it in your device settings.',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: context.colors.secondaryText,
-                  height: 1.5,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 20),
-              ElevatedButton(
-                onPressed: onOpenSettings,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: context.colors.primaryAccent,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius:
-                        BorderRadius.circular(AppThemeMetrics.radiusMd),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 12,
-                  ),
-                ),
-                child: const Text('Open Settings'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Camera Error View ─────────────────────────────────────────────────────────
-
-class _CameraErrorView extends StatelessWidget {
-  final String error;
-
-  const _CameraErrorView({required this.error});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppThemeMetrics.radiusLg),
-        border: Border.all(
-          color: context.colors.error.withValues(alpha: 0.3),
-          width: AppThemeMetrics.borderThin,
-        ),
-      ),
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: context.colors.error.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.error_outline,
-                  size: 32,
-                  color: context.colors.error,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Camera Error',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: context.colors.primaryText,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                error,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: context.colors.secondaryText,
-                  height: 1.5,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Privacy Bar ───────────────────────────────────────────────────────────────
-
-class _PrivacyBar extends StatelessWidget {
-  final VoidCallback onTap;
-
-  const _PrivacyBar({required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final tt = context.textTheme;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 6,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+    final m = context.m;
+    return Scaffold(
+      backgroundColor: m.background,
+      body: SafeArea(
+        child: Stack(
           children: [
-            Icon(
-              Icons.lock_outline,
-              size: 12,
-              color: context.colors.secondaryText.withValues(alpha: 0.5),
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 375),
+                child: CustomScrollView(
+                  slivers: [
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 56, 24, 32),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            MRiseIn(child: Text('Ready to take a selfie?', textAlign: TextAlign.center, style: MText.hXsSemibold.copyWith(color: m.primary))),
+                            const SizedBox(height: 56),
+                            const MRiseIn(delay: Duration(milliseconds: 80), child: _QuestionMascot()),
+                            const Spacer(),
+                            const SizedBox(height: 48),
+                            for (final (i, (asset, text)) in const [
+                              ('face-mask', 'Remove anything that covers your face.'),
+                              ('glasses', 'Take off your glasses to prevent glare or reflections.'),
+                              ('light', 'Take your selfie in a well-lit space.'),
+                            ].indexed) ...[
+                              if (i > 0) const SizedBox(height: 15),
+                              MRiseIn(delay: Duration(milliseconds: 160 + 80 * i), child: _Tip(asset: asset, text: text)),
+                            ],
+                            const SizedBox(height: 40),
+                            MButton(label: 'I’m ready', onPressed: onReady),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            const SizedBox(width: 4),
-            Text(
-              'Encrypted & protected',
-              style: tt.labelSmall?.copyWith(
-                color: context.colors.secondaryText.withValues(alpha: 0.5),
+            if (onClose != null) Positioned(right: 8, top: 8, child: _CloseButton(onTap: onClose!)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuestionMascot extends StatefulWidget {
+  const _QuestionMascot();
+
+  @override
+  State<_QuestionMascot> createState() => _QuestionMascotState();
+}
+
+class _QuestionMascotState extends State<_QuestionMascot> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SizedBox(
+        width: 170,
+        height: 173.5,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            const Mascot(height: 173.5, mood: MascotMood.up),
+            Positioned(
+              left: 85 + 76,
+              top: -2,
+              child: AnimatedBuilder(
+                animation: _c,
+                builder: (context, child) {
+                  final t = math.sin(_c.value * 2 * math.pi);
+                  return Transform.rotate(
+                    angle: (5.85 + 6 * t) * math.pi / 180,
+                    alignment: Alignment.bottomLeft,
+                    child: Transform.translate(offset: Offset(0, -3 * t), child: child),
+                  );
+                },
+                child: SvgPicture.asset('assets/figma/question.svg', width: 46.3, height: 52.5),
               ),
             ),
           ],
@@ -726,228 +282,407 @@ class _PrivacyBar extends StatelessWidget {
   }
 }
 
-// ── AppBar ──────────────────────────────────────────────────────────────────
+/// A Figma tip row: a framed mini mascot wearing the accessory, a red ✕, then
+/// the text.
+class _Tip extends StatelessWidget {
+  const _Tip({required this.asset, required this.text});
 
-class _AppBar extends StatelessWidget implements PreferredSizeWidget {
-  const _AppBar();
-
-  @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
-
-  @override
-  Widget build(BuildContext context) {
-    return AppBar(
-      backgroundColor: context.colors.background,
-      elevation: 0,
-      automaticallyImplyLeading: false,
-      title: Semantics(
-        header: true,
-        child: Text(
-          'Face Enrollment',
-          style: context.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-            color: context.colors.primaryText,
-          ),
-        ),
-      ),
-      centerTitle: true,
-    );
-  }
-}
-
-// ── Loading Overlay ─────────────────────────────────────────────────────────
-
-class _LoadingOverlay extends StatefulWidget {
-  const _LoadingOverlay();
-
-  @override
-  State<_LoadingOverlay> createState() => _LoadingOverlayState();
-}
-
-class _LoadingOverlayState extends State<_LoadingOverlay> {
-  static const _messages = [
-    'Uploading your biometric data...',
-    'Verifying photo quality...',
-    'Encrypting your data...',
-    'Almost finished...',
-  ];
-
-  Timer? _messageTimer;
-  int _messageIndex = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _scheduleNextMessage();
-  }
-
-  void _scheduleNextMessage() {
-    _messageTimer = Timer(const Duration(seconds: 2), () {
-      if (!mounted) return;
-      setState(() => _messageIndex = (_messageIndex + 1) % _messages.length);
-      _scheduleNextMessage();
-    });
-  }
-
-  @override
-  void dispose() {
-    _messageTimer?.cancel();
-    super.dispose();
-  }
+  final String asset;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
-    final tt = context.textTheme;
-
-    return Semantics(
-      label: 'Uploading photos. Please wait.',
-      child: AbsorbPointer(
-        child: Container(
-          color: Colors.black54,
-          child: Center(
-            child: Semantics(
-              liveRegion: true,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    height: context.heightCalculated(48),
-                    width: context.heightCalculated(48),
-                    child: CircularProgressIndicator(
-                      strokeWidth: 3,
-                      color: context.colors.primaryAccent,
+    final m = context.m;
+    final (left, top, w, h, angle, opacity) = switch (asset) {
+      'face-mask' => (0.8, 25.4, 51.1, 27.7, 0.0, 1.0),
+      'glasses' => (-0.8, 20.0, 53.8, 16.4, 0.0, 1.0),
+      _ => (-5.0, -3.0, 36.2, 51.3, 51.0, .8),
+    };
+    return Row(
+      children: [
+        SizedBox(
+          width: 70,
+          height: 77,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                width: 70,
+                height: 70,
+                decoration: BoxDecoration(border: Border.all(color: m.ring, width: .5), borderRadius: BorderRadius.circular(4)),
+                clipBehavior: Clip.antiAlias,
+                child: Center(
+                  child: SizedBox(
+                    width: 52,
+                    height: 53,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        const Mascot(height: 53, animate: false),
+                        Positioned(
+                          left: left,
+                          top: top,
+                          width: w,
+                          height: h,
+                          child: Opacity(
+                            opacity: opacity,
+                            child: Transform.rotate(angle: angle * math.pi / 180, child: SvgPicture.asset('assets/figma/$asset.svg', fit: BoxFit.fill)),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  SizedBox(height: context.heightCalculated(16)),
-                  AnimatedSwitcher(
-                    duration: AppThemeMetrics.durationMedium,
-                    transitionBuilder: (child, animation) => FadeTransition(
-                      opacity: animation,
-                      child: child,
-                    ),
-                    child: Text(
-                      _messages[_messageIndex],
-                      key: ValueKey(_messageIndex),
-                      style: tt.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: context.heightCalculated(4)),
-                  Text(
-                    'Please wait while we process your enrollment.',
-                    style: tt.bodySmall?.copyWith(
-                      color: Colors.white70,
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
+              Positioned(
+                left: 27,
+                top: 65,
+                child: Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(color: m.destructive, shape: BoxShape.circle),
+                  child: const Icon(LucideIcons.x, size: 12, color: Colors.white),
+                ),
+              ),
+            ],
           ),
         ),
-      ),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: MText.lg)),
+      ],
     );
   }
 }
 
-// ── Success Screen ──────────────────────────────────────────────────────────
+/// "Photo verification": the tabs, the picture card, Get started.
+class _Verification extends StatelessWidget {
+  const _Verification({
+    required this.state,
+    required this.tab,
+    required this.checking,
+    required this.serverErrors,
+    required this.onTab,
+    required this.onCapture,
+    required this.onClear,
+    required this.onSubmit,
+    required this.onPrivacy,
+    this.onClose,
+  });
 
-class _SuccessScreen extends StatefulWidget {
-  const _SuccessScreen();
-
-  @override
-  State<_SuccessScreen> createState() => _SuccessScreenState();
-}
-
-class _SuccessScreenState extends State<_SuccessScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _scaleAnim;
-  late final Animation<double> _fadeAnim;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 800),
-    );
-    _scaleAnim = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOut,
-    );
-    _fadeAnim = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: const Interval(0.3, 0.8, curve: Curves.easeOut),
-      ),
-    );
-    _controller.forward();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+  final FaceEnrollmentState state;
+  final FacePhotoType tab;
+  final Set<FacePhotoType> checking;
+  final Map<FacePhotoType, String> serverErrors;
+  final ValueChanged<FacePhotoType> onTab;
+  final ValueChanged<FacePhotoType> onCapture;
+  final ValueChanged<FacePhotoType> onClear;
+  final VoidCallback onSubmit;
+  final VoidCallback onPrivacy;
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
-    final tt = context.textTheme;
-
-    return FadeTransition(
-      opacity: _fadeAnim,
-      child: Scaffold(
-        backgroundColor: context.colors.background,
-        body: Semantics(
-          label: 'Enrollment complete',
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+    final m = context.m;
+    bool done(FacePhotoType t) => state.photos.containsKey(t) && !checking.contains(t);
+    final allDone = _angles.every(done);
+    final error = serverErrors[tab] ?? state.photoErrors[tab];
+    return Stack(
+      children: [
+        Scaffold(
+          backgroundColor: m.background,
+          body: SafeArea(
+            child: Stack(
               children: [
-                ScaleTransition(
-                  scale: _scaleAnim,
-                  child: Container(
-                    width: context.widthCalculated(80),
-                    height: context.widthCalculated(80),
-                    decoration: BoxDecoration(
-                      color: context.colors.success.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.check_circle,
-                      size: context.widthCalculated(48),
-                      color: context.colors.success,
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 440),
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 56, 24, 32),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text('Photo verification', style: MText.hSmSemibold.copyWith(color: m.primary)),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'We need your picture, so we can use it to find the event pictures you appear in.',
+                                  style: MText.sm.copyWith(color: m.mutedForeground),
+                                ),
+                                const SizedBox(height: 40),
+                                MTabs<FacePhotoType>(
+                                  value: tab,
+                                  onChanged: onTab,
+                                  options: [for (final t in _angles) (t, '${done(t) ? '✓ ' : ''}${_tabLabels[t]}')],
+                                ),
+                                const SizedBox(height: 32),
+                                AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 250),
+                                  transitionBuilder: (c, a) => FadeTransition(
+                                    opacity: a,
+                                    child: SlideTransition(position: Tween(begin: const Offset(.04, 0), end: Offset.zero).animate(a), child: c),
+                                  ),
+                                  child: Container(
+                                    key: ValueKey(tab),
+                                    padding: const EdgeInsets.all(16),
+                                    decoration: BoxDecoration(
+                                      color: m.card,
+                                      borderRadius: BorderRadius.circular(MRadius.lg),
+                                      border: Border.all(color: m.border),
+                                      boxShadow: MShadows.xs,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        Text('Your picture', style: MText.lgMedium),
+                                        const SizedBox(height: 4),
+                                        Text(_hints[tab]!, style: MText.xs.copyWith(color: m.mutedForeground)),
+                                        const SizedBox(height: 24),
+                                        _PictureSlot(
+                                          path: state.photos[tab],
+                                          checking: checking.contains(tab) || state.loadingPhotoTypes.contains(tab),
+                                          error: error,
+                                          onCapture: () => onCapture(tab),
+                                          onClear: () => onClear(tab),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                if (state.submitError != null) ...[const SizedBox(height: 16), MErrorAlert(message: state.submitError!)],
+                                const Spacer(),
+                                const SizedBox(height: 40),
+                                MButton(label: 'Get started', loading: state.isSubmitting, onPressed: allDone && state.canSubmit ? onSubmit : null),
+                                const SizedBox(height: 12),
+                                Center(
+                                  child: TextButton.icon(
+                                    onPressed: onPrivacy,
+                                    icon: Icon(LucideIcons.lock, size: 12, color: m.mutedForeground),
+                                    label: Text('Encrypted & protected', style: MText.xs.copyWith(fontWeight: FontWeight.w500, color: m.mutedForeground)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                SizedBox(height: context.heightCalculated(24)),
-                ScaleTransition(
-                  scale: _scaleAnim,
-                  child: Column(
-                    children: [
-                      Text(
-                        'Enrollment Complete!',
-                        style: tt.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: context.colors.primaryText,
-                        ),
-                      ),
-                      SizedBox(height: context.heightCalculated(8)),
-                      Text(
-                        'Your face profile has been saved.',
-                        style: tt.bodyMedium?.copyWith(
-                          color: context
-                              .theme.colorScheme.onSurface
-                              .withValues(alpha: 0.7),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                if (onClose != null) Positioned(right: 8, top: 8, child: _CloseButton(onTap: onClose!)),
               ],
             ),
+          ),
+        ),
+        if (state.isSubmitting) const _Uploading(),
+      ],
+    );
+  }
+}
+
+/// The dashed Figma zone: "Open camera", then "Picture verified" (Retake) or
+/// "Picture not verified" (Try again).
+class _PictureSlot extends StatelessWidget {
+  const _PictureSlot({required this.path, required this.checking, required this.error, required this.onCapture, required this.onClear});
+
+  final String? path;
+  final bool checking;
+  final String? error;
+  final VoidCallback onCapture;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = context.m;
+    Widget badge(IconData icon, Color c) => TweenAnimationBuilder<double>(
+      tween: Tween(begin: .6, end: 1),
+      duration: const Duration(milliseconds: 300),
+      curve: const Cubic(0.16, 1, 0.3, 1),
+      builder: (context, s, child) => Transform.scale(scale: s, child: child),
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: c.withValues(alpha: .1),
+          borderRadius: BorderRadius.circular(MRadius.md),
+          border: Border.all(color: c.withValues(alpha: .2)),
+        ),
+        child: Icon(icon, size: 20, color: c),
+      ),
+    );
+    final Widget content;
+    if (checking) {
+      content = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox.square(dimension: 28, child: CircularProgressIndicator(strokeWidth: 2.5, color: m.primary)),
+          const SizedBox(height: 12),
+          Text('Checking your picture…', style: MText.smMedium.copyWith(color: m.primary)),
+        ],
+      );
+    } else if (error != null) {
+      content = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          badge(LucideIcons.circleX, m.destructive),
+          const SizedBox(height: 12),
+          Text('Picture not verified', style: MText.smMedium.copyWith(color: m.destructive)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Text(error!, textAlign: TextAlign.center, style: MText.xs.copyWith(color: m.mutedForeground)),
+          ),
+          const SizedBox(height: 12),
+          MButton(label: 'Try again', size: MButtonSize.sm, variant: MButtonVariant.secondary, onPressed: () {
+            onClear();
+            onCapture();
+          }),
+        ],
+      );
+    } else if (path != null) {
+      content = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          badge(LucideIcons.circleCheck, m.success),
+          const SizedBox(height: 12),
+          Text('Picture verified', style: MText.smMedium.copyWith(color: m.success)),
+          Text(path!.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis, style: MText.xs.copyWith(color: m.mutedForeground)),
+          const SizedBox(height: 12),
+          MButton(label: 'Retake', icon: LucideIcons.rotateCcw, size: MButtonSize.sm, variant: MButtonVariant.secondary, onPressed: onCapture),
+        ],
+      );
+    } else {
+      content = MButton(label: 'Open camera', icon: LucideIcons.camera, size: MButtonSize.sm, onPressed: onCapture);
+    }
+    return AspectRatio(
+      aspectRatio: 219 / 178,
+      child: CustomPaint(
+        foregroundPainter: _DashedBorder(color: m.ring, radius: MRadius.md),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(MRadius.md),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: m.muted),
+              if (path != null && !checking && error == null) Opacity(opacity: .15, child: Image.file(File(path!), fit: BoxFit.cover)),
+              Center(child: AnimatedSwitcher(duration: const Duration(milliseconds: 200), child: KeyedSubtree(key: ValueKey('$checking$error$path'), child: content))),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedBorder extends CustomPainter {
+  _DashedBorder({required this.color, required this.radius});
+
+  final Color color;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()..addRRect(RRect.fromRectAndRadius((Offset.zero & size).deflate(.5), Radius.circular(radius)));
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    for (final metric in path.computeMetrics()) {
+      for (var d = 0.0; d < metric.length; d += 8) {
+        canvas.drawPath(metric.extractPath(d, math.min(d + 4, metric.length)), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedBorder old) => old.color != color;
+}
+
+class _CloseButton extends StatelessWidget {
+  const _CloseButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: 'Cancel and keep your current face',
+      onPressed: onTap,
+      icon: Icon(LucideIcons.x, size: 20, color: context.m.mutedForeground),
+    );
+  }
+}
+
+/// Sending the photos: a veil with the mascot looking down and a progress line.
+class _Uploading extends StatelessWidget {
+  const _Uploading();
+
+  @override
+  Widget build(BuildContext context) {
+    final m = context.m;
+    return Positioned.fill(
+      child: ColoredBox(
+        color: m.background.withValues(alpha: .92),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Mascot(height: 100, mood: MascotMood.down),
+              const SizedBox(height: 24),
+              Text('Setting up your face…', style: MText.lgSemibold.copyWith(color: m.primary)),
+              const SizedBox(height: 4),
+              Text('This takes a few seconds.', style: MText.sm.copyWith(color: m.mutedForeground)),
+              const SizedBox(height: 20),
+              SizedBox(width: 160, child: LinearProgressIndicator(minHeight: 4, borderRadius: BorderRadius.circular(2))),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Done: the mascot with the excited marks, then off to the app.
+class _Success extends StatelessWidget {
+  const _Success({required this.retake});
+
+  final bool retake;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = context.m;
+    return Scaffold(
+      backgroundColor: m.background,
+      body: Center(
+        child: MRiseIn(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 170,
+                height: 160,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const Center(child: Mascot(height: 150)),
+                    Positioned(right: -6, top: -6, child: SvgPicture.asset('assets/figma/mark-1.svg', width: 16.9, height: 25.4)),
+                    Positioned(right: -22, top: 10, child: Transform.rotate(angle: .62, child: SvgPicture.asset('assets/figma/mark-2.svg', width: 17.7, height: 25.4))),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 28),
+              Text(retake ? 'Face updated' : 'You’re all set!', style: MText.hXsSemibold.copyWith(color: m.primary)),
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 40),
+                child: Text(
+                  retake ? 'We’re looking for your photos again.' : 'We’ll find the event photos you appear in.',
+                  textAlign: TextAlign.center,
+                  style: MText.md.copyWith(color: m.mutedForeground),
+                ),
+              ),
+            ],
           ),
         ),
       ),

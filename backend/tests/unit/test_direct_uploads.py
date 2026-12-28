@@ -1,8 +1,10 @@
+import dataclasses
 import uuid
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
 
 from app.schema.internal.uploads import DirectFileInput
 from app.service.staged_upload_storage import StoredObject
@@ -22,7 +24,10 @@ def mock_upload_request_group_querier():
 
 @pytest.fixture
 def mock_upload_request_querier():
-    return AsyncMock()
+    querier = AsyncMock()
+    # Auto approval runs in a savepoint on the querier's connection.
+    querier._conn.begin_nested = MagicMock()
+    return querier
 
 
 @pytest.fixture
@@ -45,6 +50,8 @@ def mock_staged_upload_storage():
         "staging/upload-requests/req1/photo1.jpg",
         "https://minio.local/signed-url",
     )
+    # What the stored file is, read from its first bytes.
+    mock.photo_type.return_value = "image/jpeg"
     return mock
 
 
@@ -285,20 +292,28 @@ async def test_register_direct_batch_rejects_oversized_batch(
 @pytest.mark.asyncio
 async def test_confirm_direct_upload_success_updates_transfer_status(
     upload_requests_service,
+    mock_upload_request_querier,
     mock_upload_request_photo_querier,
     mock_staged_upload_storage,
     mock_staff_user,
+    monkeypatch,
 ):
     from app.infra.minio import ObjectStat
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AUTO_APPROVE", False)
 
     photo_id = uuid.uuid4()
     request_id = uuid.uuid4()
     existing_photo = _make_photo(photo_id, request_id, transfer_status="pending_upload")
+    mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
+        request_id, uuid.uuid4(), mock_staff_user.id, uuid.uuid4()
+    )
     mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
         existing_photo
     )
     mock_staged_upload_storage.stat_staging_object.return_value = ObjectStat(
-        size=1000, content_type="image/jpeg"
+        size=1000, content_type="image/png"
     )
     mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.return_value = _make_photo(
         photo_id,
@@ -312,6 +327,7 @@ async def test_confirm_direct_upload_success_updates_transfer_status(
     )
 
     assert result.id == photo_id
+    # The type saved is the one the bytes have, not the one declared on the PUT.
     mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.assert_awaited_once_with(
         id=photo_id,
         size_bytes=1000,
@@ -322,6 +338,7 @@ async def test_confirm_direct_upload_success_updates_transfer_status(
 @pytest.mark.asyncio
 async def test_confirm_direct_upload_marks_failed_when_object_missing(
     upload_requests_service,
+    mock_upload_request_querier,
     mock_upload_request_photo_querier,
     mock_staged_upload_storage,
     mock_staff_user,
@@ -329,6 +346,9 @@ async def test_confirm_direct_upload_marks_failed_when_object_missing(
     photo_id = uuid.uuid4()
     request_id = uuid.uuid4()
     existing_photo = _make_photo(photo_id, request_id, transfer_status="pending_upload")
+    mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
+        request_id, uuid.uuid4(), mock_staff_user.id, uuid.uuid4()
+    )
     mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
         existing_photo
     )
@@ -348,6 +368,127 @@ async def test_confirm_direct_upload_marks_failed_when_object_missing(
     mock_upload_request_photo_querier.fail_upload_request_photo_transfer.assert_awaited_once_with(
         id=photo_id
     )
+
+
+@pytest.mark.asyncio
+async def test_confirm_direct_upload_rejects_a_file_that_is_not_a_photo(
+    upload_requests_service,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+):
+    from app.infra.minio import ObjectStat
+
+    photo_id = uuid.uuid4()
+    request_id = uuid.uuid4()
+    mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
+        request_id, uuid.uuid4(), mock_staff_user.id, uuid.uuid4()
+    )
+    mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
+        _make_photo(photo_id, request_id, transfer_status="pending_upload")
+    )
+    # Declared as a photo, but the bytes are not one.
+    mock_staged_upload_storage.stat_staging_object.return_value = ObjectStat(
+        size=1000, content_type="image/jpeg"
+    )
+    mock_staged_upload_storage.photo_type.return_value = None
+    mock_upload_request_photo_querier.fail_upload_request_photo_transfer.return_value = _make_photo(
+        photo_id,
+        request_id,
+        transfer_status="failed",
+    )
+
+    with pytest.raises(HTTPException) as raised:
+        await upload_requests_service.confirm_direct_upload(
+            photo_id=photo_id,
+            requested_by=mock_staff_user,
+        )
+
+    assert raised.value.status_code == 400
+    mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.assert_not_awaited()
+    mock_upload_request_photo_querier.fail_upload_request_photo_transfer.assert_awaited_once_with(
+        id=photo_id
+    )
+
+
+def _approvable_request(
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_staff_user,
+    **photo_overrides,
+):
+    request_id = uuid.uuid4()
+    mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
+        request_id, uuid.uuid4(), mock_staff_user.id, None
+    )
+
+    async def _photos_iter(upload_request_id):
+        yield _make_photo(
+            uuid.uuid4(), request_id, transfer_status="uploaded", **photo_overrides
+        )
+
+    mock_upload_request_photo_querier.list_upload_request_photos_by_upload_request_id = _photos_iter
+    return request_id
+
+
+@pytest.mark.asyncio
+async def test_approve_refuses_a_direct_upload_changed_into_something_else(
+    upload_requests_service,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+):
+    """The upload URL still works after a confirm, so the file can be replaced."""
+    request_id = _approvable_request(
+        mock_upload_request_querier,
+        mock_upload_request_photo_querier,
+        mock_staff_user,
+        source="direct",
+    )
+    mock_staged_upload_storage.promote_to_final.return_value = "events/e1/p1.jpg"
+    mock_staged_upload_storage.photo_type.return_value = None
+
+    with pytest.raises(HTTPException) as raised:
+        await upload_requests_service.approve_request(
+            request_id=request_id, approved_by=mock_staff_user
+        )
+
+    assert raised.value.status_code == 400
+    # The copy is what was checked, and it does not stay in storage.
+    mock_staged_upload_storage.photo_type.assert_awaited_once_with("events/e1/p1.jpg")
+    mock_staged_upload_storage.delete_storage_key.assert_awaited_once_with(
+        "events/e1/p1.jpg"
+    )
+    mock_photo_querier.create_photo.assert_not_awaited()
+    mock_upload_request_querier.approve_upload_request.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_approve_does_not_read_back_drive_imports(
+    upload_requests_service,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+):
+    """Only a direct upload's staged file can be written by its uploader."""
+    request_id = _approvable_request(
+        mock_upload_request_querier,
+        mock_upload_request_photo_querier,
+        mock_staff_user,
+        source="drive",
+    )
+    mock_staged_upload_storage.promote_to_final.return_value = "events/e1/p1.jpg"
+
+    with patch("app.service.upload_requests.NatsClient.js_publish"):
+        await upload_requests_service.approve_request(
+            request_id=request_id, approved_by=mock_staff_user
+        )
+
+    mock_staged_upload_storage.photo_type.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -501,6 +642,8 @@ async def test_approve_request_publishes_drive_sync_event_for_direct_photo_only(
         drive_synced_at=None,
         source="direct",
         storage_cleaned_at=None,
+        low_confidence_faces=False,
+        low_confidence_reviewed_at=None,
     )
     mock_upload_request_photo_querier.update_upload_request_photo_approval.return_value = _make_photo(
         photo_id,
@@ -530,12 +673,16 @@ async def test_approve_request_publishes_drive_sync_event_for_direct_photo_only(
 @pytest.mark.asyncio
 async def test_fail_direct_upload_marks_transfer_failed(
     upload_requests_service,
+    mock_upload_request_querier,
     mock_upload_request_photo_querier,
     mock_staff_user,
 ):
     photo_id = uuid.uuid4()
     request_id = uuid.uuid4()
     existing_photo = _make_photo(photo_id, request_id, transfer_status="pending_upload")
+    mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
+        request_id, uuid.uuid4(), mock_staff_user.id, uuid.uuid4()
+    )
     mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
         existing_photo
     )
@@ -551,6 +698,156 @@ async def test_fail_direct_upload_marks_transfer_failed(
     )
 
     assert result.id == photo_id
+    mock_upload_request_photo_querier.fail_upload_request_photo_transfer.assert_awaited_once_with(
+        id=photo_id
+    )
+
+
+async def _confirm_in_approved_group(
+    service,
+    group_querier,
+    request_querier,
+    photo_querier,
+    storage,
+    staff,
+    *,
+    other_file: str,
+):
+    """Confirm one file of a batch added after its group was approved, with
+    the batch's other file in the ``other_file`` transfer state."""
+    from app.infra.minio import ObjectStat
+
+    group_id, request_id, photo_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    group = _make_group(group_id, uuid.uuid4(), staff.id, status="approved")
+    group_querier.lock_upload_request_group.return_value = group
+    batch = _make_request(request_id, group.event_id, staff.id, group_id)
+    request_querier.get_upload_request_by_id.return_value = batch
+
+    async def batches(**_):
+        yield batch
+
+    request_querier.list_upload_requests_by_group_id = batches
+    confirmed = _make_photo(photo_id, request_id, transfer_status="uploaded")
+    photo_querier.get_upload_request_photo_by_id.return_value = confirmed
+    photo_querier.confirm_upload_request_photo_transfer.return_value = confirmed
+    storage.stat_staging_object.return_value = ObjectStat(
+        size=1000, content_type="image/jpeg"
+    )
+
+    async def photos(**_):
+        yield confirmed
+        yield _make_photo(uuid.uuid4(), request_id, transfer_status=other_file)
+
+    photo_querier.list_upload_request_photos_by_upload_request_ids = photos
+    service.approve_request = AsyncMock()
+    service.approve_group = AsyncMock()
+    await service.confirm_direct_upload(photo_id=photo_id, requested_by=staff)
+    return request_id
+
+
+@pytest.mark.asyncio
+async def test_a_batch_added_to_an_approved_group_is_approved_once_uploaded(
+    upload_requests_service,
+    mock_upload_request_group_querier,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+):
+    request_id = await _confirm_in_approved_group(
+        upload_requests_service,
+        mock_upload_request_group_querier,
+        mock_upload_request_querier,
+        mock_upload_request_photo_querier,
+        mock_staged_upload_storage,
+        mock_staff_user,
+        other_file="uploaded",
+    )
+
+    upload_requests_service.approve_request.assert_awaited_once_with(
+        request_id=request_id, approved_by=mock_staff_user
+    )
+    upload_requests_service.approve_group.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_batch_added_to_an_approved_group_waits_for_all_its_files(
+    upload_requests_service,
+    mock_upload_request_group_querier,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+):
+    await _confirm_in_approved_group(
+        upload_requests_service,
+        mock_upload_request_group_querier,
+        mock_upload_request_querier,
+        mock_upload_request_photo_querier,
+        mock_staged_upload_storage,
+        mock_staff_user,
+        other_file="pending_upload",
+    )
+
+    upload_requests_service.approve_request.assert_not_awaited()
+    upload_requests_service.approve_group.assert_not_awaited()
+
+
+@pytest.mark.parametrize("action", ["confirm_direct_upload", "fail_direct_upload"])
+@pytest.mark.asyncio
+async def test_other_staff_cannot_confirm_or_fail_an_upload(
+    upload_requests_service,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+    action,
+):
+    photo_id = uuid.uuid4()
+    request_id = uuid.uuid4()
+    mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
+        _make_photo(photo_id, request_id, transfer_status="pending_upload")
+    )
+    mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
+        request_id, uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    )
+
+    with pytest.raises(HTTPException) as raised:
+        await getattr(upload_requests_service, action)(
+            photo_id=photo_id,
+            requested_by=mock_staff_user,
+        )
+
+    assert raised.value.status_code == 403
+    mock_staged_upload_storage.stat_staging_object.assert_not_awaited()
+    mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.assert_not_awaited()
+    mock_upload_request_photo_querier.fail_upload_request_photo_transfer.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_team_lead_can_fail_another_staff_members_upload(
+    upload_requests_service,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_staff_user,
+):
+    photo_id = uuid.uuid4()
+    request_id = uuid.uuid4()
+    mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
+        _make_photo(photo_id, request_id, transfer_status="pending_upload")
+    )
+    mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
+        request_id, uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    )
+    mock_upload_request_photo_querier.fail_upload_request_photo_transfer.return_value = _make_photo(
+        photo_id, request_id, transfer_status="failed"
+    )
+    lead = dataclasses.replace(mock_staff_user, role="multi_team_lead")
+
+    await upload_requests_service.fail_direct_upload(
+        photo_id=photo_id, requested_by=lead
+    )
+
     mock_upload_request_photo_querier.fail_upload_request_photo_transfer.assert_awaited_once_with(
         id=photo_id
     )
