@@ -12,16 +12,21 @@ MultiAi: Micro Club's event photo management. A member sees their photos only in
 
 Each app keeps its own tooling, lockfile and README; run its commands from inside its folder.
 
+## Branches
+
+`main` is production: the server runs the images built from it. Open pull requests against
+`develop`; a release merges `develop` into `main`. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
 ## CI and CD (`.github/workflows/`)
 
 - `backend-ci.yml`: lint, type check, tests and a Docker build, when `backend/` changes.
 - `frontend-ci.yml`: build, lint, type check and tests, when `frontend/` changes.
 - `pwa-ci.yml`: lint, tests and build (with type check), when `pwa/` changes.
-- `cd.yml`: on every push to `main` or `develop` it builds both images, tagged `sha-<commit>` plus `latest` (main) or the branch name:
-  `ghcr.io/microclub-usthb/multai-back` and `ghcr.io/microclub-usthb/multai-front`. It does not deploy: the Watchtower on the VPS pulls the new images and
-  recreates the containers (see [`deploy/README.md`](deploy/README.md)). The image names are fixed, so renaming this repository does not move them.
-
-The mobile app has no CI yet.
+- `mobile-ci.yml`: analysis and tests, when `mobile/` changes.
+- `release-guard.yml`: a pull request into `main` must come from `develop` or `hotfix/*`.
+- `cd.yml`: on every push to `main` or `develop` it builds the three images, tagged `sha-<commit>` plus `latest` (main) or the branch name:
+  `ghcr.io/microclub-usthb/multai-back`, `multai-front` and `multai-pwa`. It does not deploy: the Watchtower on the VPS pulls the new `latest`
+  images and recreates the containers (see [`deploy/README.md`](deploy/README.md)). The image names are fixed, so renaming this repository does not move them.
 
 ## History
 
