@@ -19,9 +19,18 @@ interface UploadGroupsTableProps {
   groups: UploadRequestGroupSummary[]
   onReview: (group: UploadRequestGroupSummary) => void
   canModerate: boolean
+  /** Admins only: start a stopped Drive import again. */
+  onResume?: (group: UploadRequestGroupSummary) => void
+  resumingGroupId?: string | null
 }
 
-export function UploadGroupsTable({ groups, onReview, canModerate }: UploadGroupsTableProps) {
+export function UploadGroupsTable({
+  groups,
+  onReview,
+  canModerate,
+  onResume,
+  resumingGroupId = null,
+}: UploadGroupsTableProps) {
   return (
     <Table>
       <TableHeader className="bg-transparent">
@@ -76,7 +85,16 @@ export function UploadGroupsTable({ groups, onReview, canModerate }: UploadGroup
                     <div>{time}</div>
                   </div>
                 </TableCell>
-                <TableCell className="px-2 py-2.5 text-right">
+                <TableCell className="space-x-2 px-2 py-2.5 text-right whitespace-nowrap">
+                  {onResume && group.can_resume ? (
+                    <Button
+                      size="sm"
+                      disabled={resumingGroupId !== null}
+                      onClick={() => onResume(group)}
+                    >
+                      {resumingGroupId === group.id ? 'Resuming…' : 'Resume import'}
+                    </Button>
+                  ) : null}
                   <Button
                     size="sm"
                     variant="outline"

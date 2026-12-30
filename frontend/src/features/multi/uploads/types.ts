@@ -46,6 +46,8 @@ export interface UploadRequestGroupSummary {
   approved_at: string | null
   rejection_reason: string | null
   error_message: string | null
+  /** A stopped Drive import an admin can start again. */
+  can_resume: boolean
 }
 
 export interface UploadRequestGroup extends UploadRequestGroupSummary {
