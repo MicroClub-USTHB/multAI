@@ -6,6 +6,7 @@ import { DriveDropForm } from '@/features/multi/drive-drop/components/drive-drop
 import { DriveDropProgress } from '@/features/multi/drive-drop/components/drive-drop-progress'
 import { useDropDriveFolder, useDropProgress } from '@/features/multi/drive-drop/hooks'
 import { useUploadEventLogoMutation } from '@/features/multi/events/hooks'
+import { useResumeUploadGroupImportMutation } from '@/features/multi/uploads/hooks'
 
 export const Route = createFileRoute('/multi/drop')({
   component: RouteComponent,
@@ -16,6 +17,7 @@ function RouteComponent() {
   const drop = useDropDriveFolder()
   const progress = useDropProgress(groupId)
   const saveLogo = useUploadEventLogoMutation()
+  const resume = useResumeUploadGroupImportMutation()
 
   return (
     <div className="space-y-6 p-4 md:p-6">
@@ -31,7 +33,11 @@ function RouteComponent() {
           onReset={() => {
             setGroupId(null)
             drop.reset()
+            resume.reset()
           }}
+          onResume={() => resume.mutate(groupId)}
+          isResuming={resume.isPending}
+          resumeError={resume.error ? resume.error.message : null}
         />
       ) : (
         <DriveDropForm

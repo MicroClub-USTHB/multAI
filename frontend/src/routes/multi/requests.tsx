@@ -12,7 +12,10 @@ import { PhotoReviewsSection } from '@/features/multi/photo-reviews/components/p
 import { usePhotoReviews } from '@/features/multi/photo-reviews/hooks';
 import { UploadGroupReviewDialog } from '@/features/multi/uploads/components/upload-group-review-dialog';
 import { UploadGroupsTable } from '@/features/multi/uploads/components/upload-groups-table';
-import { useUploadGroups } from '@/features/multi/uploads/hooks';
+import {
+  useResumeUploadGroupImportMutation,
+  useUploadGroups,
+} from '@/features/multi/uploads/hooks';
 import { useAuth } from '@/hooks/useAuth';
 import { Card, CardContent, Tabs, TabsList, TabsTrigger } from '@/shared/ui';
 
@@ -97,10 +100,14 @@ function RouteComponent() {
 }
 
 function UploadRequests({ canModerate }: { canModerate: boolean }) {
+  const { user } = useAuth();
+  // The resume endpoint is admin only, like Drop a Drive.
+  const isAdmin = user?.role === 'admin';
   const { groups, isLoading, isError } = useUploadGroups(
     canModerate ? 'all' : 'my',
   );
   const [reviewingGroupId, setReviewingGroupId] = useState<string | null>(null);
+  const resume = useResumeUploadGroupImportMutation();
   const [filter, setFilter] = useState<Filter>(canModerate ? 'pending' : 'all');
 
   const counts = useMemo(() => {
@@ -144,11 +151,18 @@ function UploadRequests({ canModerate }: { canModerate: boolean }) {
               Failed to load upload groups.
             </div>
           ) : (
-            <UploadGroupsTable
-              groups={visible}
-              onReview={handleReview}
-              canModerate={canModerate}
-            />
+            <>
+              {resume.error ? (
+                <p className="text-destructive pb-3 text-sm">{resume.error.message}</p>
+              ) : null}
+              <UploadGroupsTable
+                groups={visible}
+                onReview={handleReview}
+                canModerate={canModerate}
+                onResume={isAdmin ? (group) => resume.mutate(group.id) : undefined}
+                resumingGroupId={resume.isPending ? (resume.variables ?? null) : null}
+              />
+            </>
           )}
         </CardContent>
       </Card>

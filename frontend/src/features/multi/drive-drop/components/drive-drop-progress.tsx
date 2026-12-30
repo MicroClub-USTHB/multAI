@@ -5,9 +5,18 @@ import { Alert, AlertDescription, Button } from '@/shared/ui'
 interface DriveDropProgressProps {
   group: UploadRequestGroup | undefined
   onReset: () => void
+  onResume: () => void
+  isResuming: boolean
+  resumeError: string | null
 }
 
-export function DriveDropProgress({ group, onReset }: DriveDropProgressProps) {
+export function DriveDropProgress({
+  group,
+  onReset,
+  onResume,
+  isResuming,
+  resumeError,
+}: DriveDropProgressProps) {
   const total = group?.total_photo_count ?? 0
   const done = group?.processed_photo_count ?? 0
   const failed = group?.processing_status === 'failed'
@@ -24,11 +33,26 @@ export function DriveDropProgress({ group, onReset }: DriveDropProgressProps) {
   return (
     <div className="space-y-6 rounded-xl border bg-card p-6">
       {failed ? (
-        <Alert variant="destructive">
-          <AlertDescription>
-            {group?.error_message ?? 'The import failed. Check the folder link and sharing.'}
-          </AlertDescription>
-        </Alert>
+        <div className="space-y-4">
+          <Alert variant="destructive">
+            <AlertDescription>
+              {group?.error_message ?? 'The import failed. Check the folder link and sharing.'}
+            </AlertDescription>
+          </Alert>
+          {group?.can_resume ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button onClick={onResume} disabled={isResuming}>
+                {isResuming ? 'Resuming…' : 'Resume import'}
+              </Button>
+              <p className="text-sm text-muted-foreground">
+                {done > 0
+                  ? `The ${done} photos already copied are kept. It goes on with the rest.`
+                  : 'It starts again from the first photo.'}
+              </p>
+            </div>
+          ) : null}
+          {resumeError ? <p className="text-sm text-destructive">{resumeError}</p> : null}
+        </div>
       ) : (
         <>
           <ol className="space-y-3">

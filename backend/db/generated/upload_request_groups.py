@@ -20,7 +20,7 @@ SET status = 'approved',
     rejection_reason = NULL
 WHERE id = :p1
   AND status = 'pending'
-RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 """
 
 
@@ -33,7 +33,7 @@ SET processing_status = 'completed',
     failed_photo_count = :p5,
     error_message = :p6
 WHERE id = :p1
-RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 """
 
 
@@ -55,11 +55,12 @@ INSERT INTO upload_request_groups (
     total_photo_count,
     batch_count,
     source,
-    processing_status
+    processing_status,
+    import_options
 ) VALUES (
-    :p1, :p2, :p3, :p4, :p5, :p6, :p7
+    :p1, :p2, :p3, :p4, :p5, :p6, :p7, :p8
 )
-RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 """
 
 
@@ -72,6 +73,7 @@ class CreateUploadRequestGroupParams:
     batch_count: int
     source: str
     processing_status: str
+    import_options: Optional[Any]
 
 
 DELETE_UPLOAD_REQUEST_GROUP = """-- name: delete_upload_request_group \\:exec
@@ -89,7 +91,7 @@ SET processing_status = 'failed',
     failed_photo_count = :p5,
     error_message = :p6
 WHERE id = :p1
-RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 """
 
 
@@ -104,7 +106,7 @@ class FailUploadRequestGroupProcessingParams:
 
 
 GET_UPLOAD_REQUEST_GROUP_BY_ID = """-- name: get_upload_request_group_by_id \\:one
-SELECT id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+SELECT id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 FROM upload_request_groups
 WHERE id = :p1
 """
@@ -115,19 +117,19 @@ UPDATE upload_request_groups
 SET total_photo_count = total_photo_count + :p2,
     batch_count = batch_count + 1
 WHERE id = :p1
-RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 """
 
 
 LIST_UPLOAD_REQUEST_GROUPS = """-- name: list_upload_request_groups \\:many
-SELECT id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+SELECT id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 FROM upload_request_groups
 ORDER BY created_at DESC
 """
 
 
 LIST_UPLOAD_REQUEST_GROUPS_BY_REQUESTER = """-- name: list_upload_request_groups_by_requester \\:many
-SELECT id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+SELECT id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 FROM upload_request_groups
 WHERE requested_by = :p1
 ORDER BY created_at DESC
@@ -135,7 +137,7 @@ ORDER BY created_at DESC
 
 
 LIST_UPLOAD_REQUEST_GROUPS_BY_REQUESTER_AND_STATUS = """-- name: list_upload_request_groups_by_requester_and_status \\:many
-SELECT id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+SELECT id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 FROM upload_request_groups
 WHERE requested_by = :p1
   AND status = :p2
@@ -144,7 +146,7 @@ ORDER BY created_at DESC
 
 
 LIST_UPLOAD_REQUEST_GROUPS_BY_STATUS = """-- name: list_upload_request_groups_by_status \\:many
-SELECT id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+SELECT id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 FROM upload_request_groups
 WHERE status = :p1
 ORDER BY created_at DESC
@@ -152,10 +154,22 @@ ORDER BY created_at DESC
 
 
 LOCK_UPLOAD_REQUEST_GROUP = """-- name: lock_upload_request_group \\:one
-SELECT id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+SELECT id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 FROM upload_request_groups
 WHERE id = :p1
 FOR NO KEY UPDATE
+"""
+
+
+QUEUE_UPLOAD_REQUEST_GROUP_RESUME = """-- name: queue_upload_request_group_resume \\:one
+UPDATE upload_request_groups
+SET processing_status = 'pending',
+    error_message = NULL
+WHERE id = :p1
+  AND processing_status = 'failed'
+  AND status = 'pending'
+  AND import_options IS NOT NULL
+RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 """
 
 
@@ -167,7 +181,7 @@ SET status = 'rejected',
     rejection_reason = :p3
 WHERE id = :p1
   AND status = 'pending'
-RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 """
 
 
@@ -177,7 +191,7 @@ SET processing_status = 'running',
     error_message = NULL
 WHERE id = :p1
   AND processing_status IN ('pending', 'running', 'failed')
-RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 """
 
 
@@ -188,7 +202,7 @@ SET total_photo_count = :p2,
     processed_photo_count = :p4,
     failed_photo_count = :p5
 WHERE id = :p1
-RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
+RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source, import_options
 """
 
 
@@ -226,6 +240,7 @@ class AsyncQuerier:
             failed_photo_count=row[13],
             error_message=row[14],
             source=row[15],
+            import_options=row[16],
         )
 
     async def complete_upload_request_group_processing(self, arg: CompleteUploadRequestGroupProcessingParams) -> Optional[models.UploadRequestGroup]:
@@ -256,6 +271,7 @@ class AsyncQuerier:
             failed_photo_count=row[13],
             error_message=row[14],
             source=row[15],
+            import_options=row[16],
         )
 
     async def create_upload_request_group(self, arg: CreateUploadRequestGroupParams) -> Optional[models.UploadRequestGroup]:
@@ -267,6 +283,7 @@ class AsyncQuerier:
             "p5": arg.batch_count,
             "p6": arg.source,
             "p7": arg.processing_status,
+            "p8": arg.import_options,
         })).first()
         if row is None:
             return None
@@ -287,6 +304,7 @@ class AsyncQuerier:
             failed_photo_count=row[13],
             error_message=row[14],
             source=row[15],
+            import_options=row[16],
         )
 
     async def delete_upload_request_group(self, *, id: uuid.UUID) -> None:
@@ -320,6 +338,7 @@ class AsyncQuerier:
             failed_photo_count=row[13],
             error_message=row[14],
             source=row[15],
+            import_options=row[16],
         )
 
     async def get_upload_request_group_by_id(self, *, id: uuid.UUID) -> Optional[models.UploadRequestGroup]:
@@ -343,6 +362,7 @@ class AsyncQuerier:
             failed_photo_count=row[13],
             error_message=row[14],
             source=row[15],
+            import_options=row[16],
         )
 
     async def increment_upload_request_group_counts(self, *, id: uuid.UUID, total_photo_count: int) -> Optional[models.UploadRequestGroup]:
@@ -366,6 +386,7 @@ class AsyncQuerier:
             failed_photo_count=row[13],
             error_message=row[14],
             source=row[15],
+            import_options=row[16],
         )
 
     async def list_upload_request_groups(self) -> AsyncIterator[models.UploadRequestGroup]:
@@ -388,6 +409,7 @@ class AsyncQuerier:
                 failed_photo_count=row[13],
                 error_message=row[14],
                 source=row[15],
+                import_options=row[16],
             )
 
     async def list_upload_request_groups_by_requester(self, *, requested_by: uuid.UUID) -> AsyncIterator[models.UploadRequestGroup]:
@@ -410,6 +432,7 @@ class AsyncQuerier:
                 failed_photo_count=row[13],
                 error_message=row[14],
                 source=row[15],
+                import_options=row[16],
             )
 
     async def list_upload_request_groups_by_requester_and_status(self, *, requested_by: uuid.UUID, status: Any) -> AsyncIterator[models.UploadRequestGroup]:
@@ -432,6 +455,7 @@ class AsyncQuerier:
                 failed_photo_count=row[13],
                 error_message=row[14],
                 source=row[15],
+                import_options=row[16],
             )
 
     async def list_upload_request_groups_by_status(self, *, status: Any) -> AsyncIterator[models.UploadRequestGroup]:
@@ -454,6 +478,7 @@ class AsyncQuerier:
                 failed_photo_count=row[13],
                 error_message=row[14],
                 source=row[15],
+                import_options=row[16],
             )
 
     async def lock_upload_request_group(self, *, id: uuid.UUID) -> Optional[models.UploadRequestGroup]:
@@ -477,6 +502,31 @@ class AsyncQuerier:
             failed_photo_count=row[13],
             error_message=row[14],
             source=row[15],
+            import_options=row[16],
+        )
+
+    async def queue_upload_request_group_resume(self, *, id: uuid.UUID) -> Optional[models.UploadRequestGroup]:
+        row = (await self._conn.execute(sqlalchemy.text(QUEUE_UPLOAD_REQUEST_GROUP_RESUME), {"p1": id})).first()
+        if row is None:
+            return None
+        return models.UploadRequestGroup(
+            id=row[0],
+            event_id=row[1],
+            folder_id=row[2],
+            requested_by=row[3],
+            approved_by=row[4],
+            status=row[5],
+            total_photo_count=row[6],
+            batch_count=row[7],
+            created_at=row[8],
+            approved_at=row[9],
+            rejection_reason=row[10],
+            processing_status=row[11],
+            processed_photo_count=row[12],
+            failed_photo_count=row[13],
+            error_message=row[14],
+            source=row[15],
+            import_options=row[16],
         )
 
     async def reject_upload_request_group(self, *, id: uuid.UUID, approved_by: Optional[uuid.UUID], rejection_reason: Optional[str]) -> Optional[models.UploadRequestGroup]:
@@ -500,6 +550,7 @@ class AsyncQuerier:
             failed_photo_count=row[13],
             error_message=row[14],
             source=row[15],
+            import_options=row[16],
         )
 
     async def start_upload_request_group_processing(self, *, id: uuid.UUID) -> Optional[models.UploadRequestGroup]:
@@ -523,6 +574,7 @@ class AsyncQuerier:
             failed_photo_count=row[13],
             error_message=row[14],
             source=row[15],
+            import_options=row[16],
         )
 
     async def update_upload_request_group_import_progress(self, arg: UpdateUploadRequestGroupImportProgressParams) -> Optional[models.UploadRequestGroup]:
@@ -552,4 +604,5 @@ class AsyncQuerier:
             failed_photo_count=row[13],
             error_message=row[14],
             source=row[15],
+            import_options=row[16],
         )

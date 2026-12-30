@@ -126,6 +126,7 @@ def _make_group(group_id, event_id, requested_by_id, **overrides):
         failed_photo_count=0,
         error_message=None,
         source="direct",
+        import_options=None,
     )
     defaults.update(overrides)
     return UploadRequestGroup(**defaults)

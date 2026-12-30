@@ -290,6 +290,7 @@ async def test_create_group_from_folder(
             approved_at=None,
             rejection_reason=None,
             source="drive",
+            import_options=None,
         )
     )
 
@@ -337,6 +338,7 @@ async def test_process_group_import_no_images(
         approved_at=None,
         rejection_reason=None,
         source="drive",
+        import_options=None,
     )
     mock_staff_drive_service.staff_user_querier.get_staff_user_by_id.return_value = (
         mock_staff_user
@@ -366,6 +368,7 @@ async def test_process_group_import_no_images(
                 approved_at=None,
                 rejection_reason=None,
                 source="drive",
+                import_options=None,
             )
 
         mock_upload_request_querier.list_upload_requests_by_group_id = mock_get_group
@@ -393,6 +396,7 @@ async def test_process_group_import_no_images(
             approved_at=None,
             rejection_reason=None,
             source="drive",
+            import_options=None,
         )
 
         await upload_requests_service.process_group_import(
@@ -567,6 +571,7 @@ def test_ensure_group_access(upload_requests_service: UploadRequestsService) -> 
         approved_at=None,
         rejection_reason=None,
         source="drive",
+        import_options=None,
     )
 
     owner_user = StaffUser(

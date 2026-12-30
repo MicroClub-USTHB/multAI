@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from typing import Literal
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
@@ -25,6 +26,7 @@ from app.schema.response.staff.drive import (
 from app.schema.response.staff.drive_import import DriveImportUrlsResponse
 from app.schema.response.staff.uploads import UploadRequestSchema
 from app.schema.response.staff.drive_drop import DriveDropResponse
+from app.schema.response.staff.upload_groups import UploadRequestGroupSchema
 from app.service.drive_folder import extract_drive_folder_id
 
 from app.service.staff_drive import SelectedDriveFile
@@ -277,3 +279,18 @@ async def drop_drive_folder(
     )
     return DriveDropResponse(group_id=group.group.id, event_id=event_id)
 
+
+@router.post("/groups/{group_id}/resume", response_model=UploadRequestGroupSchema)
+async def resume_drive_import(
+    group_id: uuid.UUID,
+    current_staff_user: StaffUser = Depends(require_admin_staff),
+    container: Container = Depends(get_container),
+) -> UploadRequestGroupSchema:
+    """Start a stopped Drive folder import again. It goes on after the photos it
+    already saved, with the options it was started with. Admin only, like
+    /drop. Progress is readable from GET /uploads/groups/{group_id}."""
+    group = await container.upload_requests_service.resume_group_import(
+        group_id=group_id,
+        current_staff_user=current_staff_user,
+    )
+    return UploadRequestGroupSchema.from_details(group)
