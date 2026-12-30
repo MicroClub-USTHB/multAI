@@ -114,6 +114,14 @@ RETURNING id, event_id, drive_file_id, requested_by, approved_by, status, create
 """
 
 
+SET_UPLOAD_REQUEST_PHOTO_COUNT = """-- name: set_upload_request_photo_count \\:one
+UPDATE upload_requests
+SET photo_count = :p2
+WHERE id = :p1
+RETURNING id, event_id, drive_file_id, requested_by, approved_by, status, created_at, approved_at, photo_count, rejection_reason, group_id, source
+"""
+
+
 class AsyncQuerier:
     def __init__(self, conn: sqlalchemy.ext.asyncio.AsyncConnection):
         self._conn = conn
@@ -277,6 +285,25 @@ class AsyncQuerier:
 
     async def reject_upload_request(self, *, id: uuid.UUID, approved_by: Optional[uuid.UUID], rejection_reason: Optional[str]) -> Optional[models.UploadRequest]:
         row = (await self._conn.execute(sqlalchemy.text(REJECT_UPLOAD_REQUEST), {"p1": id, "p2": approved_by, "p3": rejection_reason})).first()
+        if row is None:
+            return None
+        return models.UploadRequest(
+            id=row[0],
+            event_id=row[1],
+            drive_file_id=row[2],
+            requested_by=row[3],
+            approved_by=row[4],
+            status=row[5],
+            created_at=row[6],
+            approved_at=row[7],
+            photo_count=row[8],
+            rejection_reason=row[9],
+            group_id=row[10],
+            source=row[11],
+        )
+
+    async def set_upload_request_photo_count(self, *, id: uuid.UUID, photo_count: int) -> Optional[models.UploadRequest]:
+        row = (await self._conn.execute(sqlalchemy.text(SET_UPLOAD_REQUEST_PHOTO_COUNT), {"p1": id, "p2": photo_count})).first()
         if row is None:
             return None
         return models.UploadRequest(

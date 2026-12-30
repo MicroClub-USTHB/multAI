@@ -66,6 +66,13 @@ WHERE id = $1
   AND status = 'pending'
 RETURNING *;
 
+-- name: SetUploadRequestPhotoCount :one
+-- A Drive batch whose files could not all be downloaded keeps only the others.
+UPDATE upload_requests
+SET photo_count = $2
+WHERE id = $1
+RETURNING *;
+
 -- name: DeleteUploadRequest :exec
 DELETE FROM upload_requests
 WHERE id = $1;

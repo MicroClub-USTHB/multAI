@@ -77,13 +77,14 @@ WHERE id = $1
 RETURNING *;
 
 -- name: CompleteUploadRequestGroupProcessing :one
+-- error_message lists the files that were skipped, when there were any.
 UPDATE upload_request_groups
 SET processing_status = 'completed',
     total_photo_count = $2,
     batch_count = $3,
     processed_photo_count = $4,
     failed_photo_count = $5,
-    error_message = NULL
+    error_message = $6
 WHERE id = $1
 RETURNING *;
 
