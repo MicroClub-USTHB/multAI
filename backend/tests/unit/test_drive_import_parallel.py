@@ -146,6 +146,7 @@ def _group(group_id: uuid.UUID, status: str) -> UploadRequestGroup:
         approved_at=None,
         rejection_reason=None,
         source="drive",
+        import_options=None,
     )
 
 

@@ -9,7 +9,7 @@ from app.schema.response.staff.uploads import (
     UploadRequestPhotoSchema,
     UploadRequestSchema,
 )
-from app.service.upload_requests import UploadRequestGroupDetails
+from app.service.upload_requests import UploadRequestGroupDetails, UploadRequestsService
 from db.generated.models import UploadRequestGroup, UploadRequestPhoto
 
 
@@ -32,6 +32,8 @@ class UploadRequestGroupSchema(BaseModel):
     approved_at: datetime | None
     rejection_reason: str | None
     error_message: str | None
+    # A stopped Drive import that staff can start again (see /drive/groups/.../resume).
+    can_resume: bool = False
     requests: list[UploadRequestSchema]
 
     @field_validator("status", mode="before")
@@ -44,6 +46,7 @@ class UploadRequestGroupSchema(BaseModel):
         cls, details: UploadRequestGroupDetails
     ) -> "UploadRequestGroupSchema":
         data = dataclasses.asdict(details.group)
+        data["can_resume"] = UploadRequestsService.can_resume_import(details.group)
         data["requests"] = [
             UploadRequestSchema.from_details(req) for req in details.requests
         ]
@@ -88,6 +91,7 @@ class UploadRequestGroupSummarySchema(BaseModel):
     approved_at: datetime | None
     rejection_reason: str | None
     error_message: str | None
+    can_resume: bool = False
 
     @field_validator("status", mode="before")
     @classmethod
@@ -103,5 +107,10 @@ class UploadRequestGroupSummaryListResponse(BaseModel):
         cls, groups: list["UploadRequestGroup"]
     ) -> "UploadRequestGroupSummaryListResponse":
         return cls(
-            items=[UploadRequestGroupSummarySchema.model_validate(g) for g in groups]
+            items=[
+                UploadRequestGroupSummarySchema.model_validate(g).model_copy(
+                    update={"can_resume": UploadRequestsService.can_resume_import(g)}
+                )
+                for g in groups
+            ]
         )

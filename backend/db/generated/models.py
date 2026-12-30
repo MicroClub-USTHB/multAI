@@ -307,6 +307,7 @@ class UploadRequestGroup:
     failed_photo_count: int
     error_message: Optional[str]
     source: str
+    import_options: Optional[Any]
 
 
 @dataclasses.dataclass()

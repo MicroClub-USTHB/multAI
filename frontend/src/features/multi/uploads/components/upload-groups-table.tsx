@@ -19,9 +19,18 @@ interface UploadGroupsTableProps {
   groups: UploadRequestGroupSummary[]
   onReview: (group: UploadRequestGroupSummary) => void
   canModerate: boolean
+  /** Admins only: start a stopped Drive import again. */
+  onResume?: (group: UploadRequestGroupSummary) => void
+  resumingGroupId?: string | null
 }
 
-export function UploadGroupsTable({ groups, onReview, canModerate }: UploadGroupsTableProps) {
+export function UploadGroupsTable({
+  groups,
+  onReview,
+  canModerate,
+  onResume,
+  resumingGroupId = null,
+}: UploadGroupsTableProps) {
   return (
     <Table>
       <TableHeader className="bg-transparent">
@@ -76,15 +85,26 @@ export function UploadGroupsTable({ groups, onReview, canModerate }: UploadGroup
                     <div>{time}</div>
                   </div>
                 </TableCell>
-                <TableCell className="px-2 py-2.5 text-right">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={group.processing_status !== 'completed' || group.status !== 'pending'}
-                    onClick={() => onReview(group)}
-                  >
-                    {canModerate ? 'Review' : 'View'}
-                  </Button>
+                <TableCell className="px-2 py-2.5">
+                  <div className="flex justify-end gap-2">
+                    {onResume && group.can_resume ? (
+                      <Button
+                        size="sm"
+                        disabled={resumingGroupId !== null}
+                        onClick={() => onResume(group)}
+                      >
+                        {resumingGroupId === group.id ? 'Resuming…' : 'Resume'}
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={group.processing_status !== 'completed' || group.status !== 'pending'}
+                      onClick={() => onReview(group)}
+                    >
+                      {canModerate ? 'Review' : 'View'}
+                    </Button>
+                  </div>
                 </TableCell>
               </TableRow>
             )

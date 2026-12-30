@@ -19,6 +19,11 @@ export function approveUploadGroup(groupId: string) {
   return api.post<UploadRequestGroup>(`/staff/uploads/groups/${groupId}/approve`)
 }
 
+/** Starts a stopped Drive import again, after the photos it already saved. Admin only. */
+export function resumeUploadGroupImport(groupId: string) {
+  return api.post<UploadRequestGroup>(`/staff/drive/groups/${groupId}/resume`)
+}
+
 export function rejectUploadGroup(groupId: string, reason?: string) {
   return api.post<UploadRequestGroup>(`/staff/uploads/groups/${groupId}/reject`, {
     reason: reason ?? null,

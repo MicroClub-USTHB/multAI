@@ -5,6 +5,7 @@ import {
   getUploadGroupDetails,
   listUploadGroups,
   rejectUploadGroup,
+  resumeUploadGroupImport,
 } from './api'
 
 const uploadGroupsKey = ['multi', 'upload-groups'] as const
@@ -49,6 +50,19 @@ export function useApproveUploadGroupMutation() {
     onSuccess: (updatedGroup) => {
       queryClient.invalidateQueries({ queryKey: uploadGroupsKey })
       queryClient.setQueryData(uploadGroupDetailsKey(updatedGroup.id), updatedGroup)
+    },
+  })
+}
+
+export function useResumeUploadGroupImportMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (groupId: string) => resumeUploadGroupImport(groupId),
+    onSuccess: (updatedGroup) => {
+      queryClient.invalidateQueries({ queryKey: uploadGroupsKey })
+      // The Drop a Drive page polls this one: back to pending, it polls again.
+      queryClient.setQueryData(['multi', 'drive-drop', updatedGroup.id], updatedGroup)
     },
   })
 }

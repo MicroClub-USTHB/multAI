@@ -6,9 +6,10 @@ INSERT INTO upload_request_groups (
     total_photo_count,
     batch_count,
     source,
-    processing_status
+    processing_status,
+    import_options
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7
+    $1, $2, $3, $4, $5, $6, $7, $8
 )
 RETURNING *;
 
@@ -67,6 +68,18 @@ SET processing_status = 'running',
     error_message = NULL
 WHERE id = $1
   AND processing_status IN ('pending', 'running', 'failed')
+RETURNING *;
+
+-- name: QueueUploadRequestGroupResume :one
+-- Staff resume a stopped Drive import. Only one click wins: the group must
+-- still be failed, not yet approved or rejected, and have its options.
+UPDATE upload_request_groups
+SET processing_status = 'pending',
+    error_message = NULL
+WHERE id = $1
+  AND processing_status = 'failed'
+  AND status = 'pending'
+  AND import_options IS NOT NULL
 RETURNING *;
 
 -- name: UpdateUploadRequestGroupImportProgress :one
