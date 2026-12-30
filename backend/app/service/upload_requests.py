@@ -5,8 +5,10 @@ from datetime import datetime, timezone
 import asyncio
 import json
 from typing import Literal
+import urllib.error
 import uuid
 
+from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
@@ -46,6 +48,46 @@ class _StagedDrivePhoto:
     photo: UploadPhotoInput
     metadata: GoogleDriveFileMetadata
     storage_key: str
+
+
+@dataclass(frozen=True)
+class _SkippedDrivePhoto:
+    """A Drive file a folder import left out, and why."""
+
+    drive_file_id: str
+    file_name: str
+    reason: str
+
+
+class _DriveFileUnavailable(HTTPException):
+    """One Drive file cannot be imported: gone, no longer shared, or not an image
+    the import takes. It keeps the status and detail of the original error, so a
+    caller that does not skip files sees the same error as before."""
+
+    def __init__(self, original: HTTPException, *, reason: str) -> None:
+        super().__init__(status_code=original.status_code, detail=original.detail)
+        self.reason = reason
+
+
+_DRIVE_LIMIT_WORDS = ("ratelimit", "rate limit", "quota", "automated queries")
+
+
+def _unavailable_drive_file_reason(exc: BaseException) -> str | None:
+    """Why Drive refused this one file, or None when the error is not about the
+    file (throttling, the key or token, Google itself): those stop the import."""
+    cause = exc.__cause__
+    while cause is not None and not isinstance(cause, urllib.error.HTTPError):
+        cause = cause.__cause__
+    if cause is None:
+        return None
+    body = cause.msg if isinstance(cause.msg, str) else ""
+    if any(word in body.lower() for word in _DRIVE_LIMIT_WORDS):
+        return None
+    if cause.code in (404, 410):
+        return "not found on Google Drive (deleted, moved or no longer shared)"
+    if cause.code == 403:
+        return "Google Drive refused the download (no longer shared)"
+    return None
 
 
 @dataclass
@@ -167,36 +209,17 @@ class UploadRequestsService:
                     created_photo.staging_storage_key,
                 )
 
-    async def _cleanup_created_group(
-        self,
-        *,
-        upload_group_id: uuid.UUID,
-        created_requests: Sequence[UploadRequestDetails],
-        delete_group: bool = True,
+    async def _delete_upload_request_best_effort(
+        self, upload_request_id: uuid.UUID
     ) -> None:
-        for request_details in reversed(created_requests):
-            try:
-                await self.upload_request_querier.delete_upload_request(
-                    id=request_details.request.id
-                )
-            except Exception as exc:
-                logger.warning(
-                    "Failed to delete upload request %s during group cleanup: %s",
-                    request_details.request.id,
-                    exc,
-                )
-
-        if not delete_group:
-            return
-
         try:
-            await self.upload_request_group_querier.delete_upload_request_group(
-                id=upload_group_id
+            await self.upload_request_querier.delete_upload_request(
+                id=upload_request_id
             )
         except Exception as exc:
             logger.warning(
-                "Failed to delete upload request group %s during cleanup: %s",
-                upload_group_id,
+                "Failed to delete upload request %s after a failed batch: %s",
+                upload_request_id,
                 exc,
             )
 
@@ -270,13 +293,24 @@ class UploadRequestsService:
         access_token: str,
         metadata: GoogleDriveFileMetadata | None = None,
     ) -> _StagedDrivePhoto:
-        """Download one Drive file and put it in staging storage (no database)."""
-        downloaded_photo = await GoogleDriveClient.download_file(
-            access_token=access_token,
-            file_id=photo.drive_file_id,
-            metadata=metadata,
-        )
-        self._validate_downloaded_photo(downloaded_photo)
+        """Download one Drive file and put it in staging storage (no database).
+
+        Raises _DriveFileUnavailable when the problem is this file alone."""
+        try:
+            downloaded_photo = await GoogleDriveClient.download_file(
+                access_token=access_token,
+                file_id=photo.drive_file_id,
+                metadata=metadata,
+            )
+        except HTTPException as exc:
+            reason = _unavailable_drive_file_reason(exc)
+            if reason is None:
+                raise
+            raise _DriveFileUnavailable(exc, reason=reason) from exc
+        try:
+            self._validate_downloaded_photo(downloaded_photo)
+        except HTTPException as exc:
+            raise _DriveFileUnavailable(exc, reason=str(exc.detail)) from exc
 
         stored_object = await self.staged_upload_storage.store_staging_object(
             upload_request_id=upload_request_id,
@@ -298,12 +332,15 @@ class UploadRequestsService:
         photos: Sequence[UploadPhotoInput],
         access_token: str,
         metadata_by_file_id: Mapping[str, GoogleDriveFileMetadata],
+        skipped_out: list[_SkippedDrivePhoto] | None = None,
     ) -> list[_StagedDrivePhoto]:
         """Download and stage ``photos`` a few at a time, in input order.
 
         Downloads are network-bound (each runs in a thread), so they overlap
         well. If any fails, the ones that were stored are deleted and the first
-        error is raised.
+        error is raised. With ``skipped_out``, a file that is unavailable on its
+        own (gone, no longer shared, not an image) is added there instead and
+        the others are kept.
         """
         semaphore = asyncio.Semaphore(max(1, settings.DRIVE_IMPORT_CONCURRENCY))
 
@@ -320,12 +357,35 @@ class UploadRequestsService:
             *(stage(photo) for photo in photos), return_exceptions=True
         )
         staged = [r for r in results if isinstance(r, _StagedDrivePhoto)]
-        error = next((r for r in results if isinstance(r, BaseException)), None)
+        failures = [
+            (photo, result)
+            for photo, result in zip(photos, results)
+            if isinstance(result, BaseException)
+        ]
+        error = next(
+            (
+                failure
+                for _, failure in failures
+                if skipped_out is None or not isinstance(failure, _DriveFileUnavailable)
+            ),
+            None,
+        )
         if error is not None:
             await self._delete_staged_keys_best_effort(
                 [item.storage_key for item in staged]
             )
             raise error
+        if skipped_out is not None:
+            for photo, failure in failures:
+                assert isinstance(failure, _DriveFileUnavailable)
+                metadata = metadata_by_file_id.get(photo.drive_file_id)
+                skipped_out.append(
+                    _SkippedDrivePhoto(
+                        drive_file_id=photo.drive_file_id,
+                        file_name=metadata.name if metadata else photo.drive_file_id,
+                        reason=failure.reason,
+                    )
+                )
         return staged
 
     async def _delete_staged_keys_best_effort(self, storage_keys: Sequence[str]) -> None:
@@ -369,6 +429,22 @@ class UploadRequestsService:
 
         return created_photo
 
+    async def _shrink_request_to_staged(
+        self,
+        upload_request: UploadRequest,
+        staged_photos: Sequence[_StagedDrivePhoto],
+    ) -> UploadRequest:
+        """Some files of the batch were left out: count only the staged ones."""
+        resized = await self.upload_request_querier.set_upload_request_photo_count(
+            id=upload_request.id, photo_count=len(staged_photos)
+        )
+        if resized is None:
+            await self._delete_staged_keys_best_effort(
+                [item.storage_key for item in staged_photos]
+            )
+            raise AppException.internal_error("Failed to update upload request")
+        return resized
+
     async def _create_request_with_access_token(
         self,
         *,
@@ -379,7 +455,13 @@ class UploadRequestsService:
         group_id: uuid.UUID | None = None,
         publish_event: bool = True,
         metadata_by_file_id: Mapping[str, GoogleDriveFileMetadata] | None = None,
-    ) -> UploadRequestDetails:
+        skipped_out: list[_SkippedDrivePhoto] | None = None,
+    ) -> UploadRequestDetails | None:
+        """Create one upload request and stage its photos.
+
+        With ``skipped_out``, files unavailable on their own are left out and
+        listed there; None is returned when none of the photos could be taken.
+        """
         self._validate_create_request_inputs(photos)
         upload_request = None
         try:
@@ -400,12 +482,26 @@ class UploadRequestsService:
 
         # Downloads run in parallel; database writes stay one at a time (the
         # connection cannot run two statements at once).
-        staged_photos = await self._download_and_stage_photos(
-            upload_request_id=upload_request.id,
-            photos=photos,
-            access_token=access_token,
-            metadata_by_file_id=metadata_by_file_id or {},
-        )
+        try:
+            staged_photos = await self._download_and_stage_photos(
+                upload_request_id=upload_request.id,
+                photos=photos,
+                access_token=access_token,
+                metadata_by_file_id=metadata_by_file_id or {},
+                skipped_out=skipped_out,
+            )
+        except Exception:
+            await self._delete_upload_request_best_effort(upload_request.id)
+            raise
+        if len(staged_photos) < len(photos):
+            if not staged_photos:
+                await self.upload_request_querier.delete_upload_request(
+                    id=upload_request.id
+                )
+                return None
+            upload_request = await self._shrink_request_to_staged(
+                upload_request, staged_photos
+            )
         created_photos: list[UploadRequestPhoto] = []
         try:
             for staged in staged_photos:
@@ -667,6 +763,17 @@ class UploadRequestsService:
                 "Upload request group import is not completed"
             )
 
+    def _ensure_group_import_finished(
+        self,
+        group: UploadRequestGroup,
+    ) -> None:
+        """Completed or stopped: a stopped import keeps its saved photos, and
+        rejecting the group is how staff throw them away."""
+        if group.processing_status not in self._import_finished_statuses:
+            raise AppException.bad_request(
+                "Upload request group import is still running"
+            )
+
     def _ensure_all_requests_are_pending(
         self,
         requests: Sequence[UploadRequestDetails],
@@ -758,6 +865,23 @@ class UploadRequestsService:
         if count:
             logger.info("Published %d Drive sync events", count)
 
+    _SKIPPED_FILES_SHOWN = 20
+
+    @classmethod
+    def _skipped_files_message(
+        cls, skipped: Sequence[_SkippedDrivePhoto]
+    ) -> str | None:
+        """What the import left out, for the staff app; None when nothing was."""
+        if not skipped:
+            return None
+        shown = "; ".join(
+            f"{item.file_name}: {item.reason}"
+            for item in skipped[: cls._SKIPPED_FILES_SHOWN]
+        )
+        more = len(skipped) - cls._SKIPPED_FILES_SHOWN
+        suffix = f"; and {more} more" if more > 0 else ""
+        return f"{len(skipped)} file(s) could not be imported: {shown}{suffix}"
+
     async def _mark_group_import_failed(
         self,
         *,
@@ -813,12 +937,15 @@ class UploadRequestsService:
         access_token = await self.staff_drive_service.get_access_token_for_staff_user(
             requested_by.id
         )
-        return await self._create_request_with_access_token(
+        details = await self._create_request_with_access_token(
             event_id=event_id,
             photos=photos,
             requested_by=requested_by,
             access_token=access_token,
         )
+        if details is None:  # only when skipping files, which this path does not
+            raise AppException.internal_error("Failed to create upload request")
+        return details
 
     async def create_group_from_folder(
         self,
@@ -1251,6 +1378,7 @@ class UploadRequestsService:
 
         created_requests: list[UploadRequestDetails] = []
         photo_inputs: list[UploadPhotoInput] = []
+        skipped: list[_SkippedDrivePhoto] = []
         try:
             if use_api_key:
                 access_token = GoogleDriveClient.api_key_credential(
@@ -1337,6 +1465,8 @@ class UploadRequestsService:
             await save()
 
             for batch in photo_batches:
+                # A file deleted or unshared during the import is left out and
+                # listed; it does not stop the others.
                 request_details = await self._create_request_with_access_token(
                     event_id=upload_group.event_id,
                     photos=batch,
@@ -1345,27 +1475,42 @@ class UploadRequestsService:
                     group_id=upload_group.id,
                     publish_event=False,
                     metadata_by_file_id=metadata_by_file_id,
+                    skipped_out=skipped,
                 )
-                created_requests.append(request_details)
-                processed_photo_count += len(batch)
+                if request_details is not None:
+                    created_requests.append(request_details)
+                    processed_photo_count += len(request_details.photos)
                 await self.upload_request_group_querier.update_upload_request_group_import_progress(
                     upload_request_group_queries.UpdateUploadRequestGroupImportProgressParams(
                         id=group_id,
                         total_photo_count=len(photo_inputs),
                         batch_count=batch_count,
                         processed_photo_count=processed_photo_count,
-                        failed_photo_count=0,
+                        failed_photo_count=len(skipped),
                     )
                 )
                 await save()
+
+            if not created_requests:
+                await self._mark_group_import_failed(
+                    group_id=group_id,
+                    total_photo_count=len(photo_inputs),
+                    batch_count=0,
+                    processed_photo_count=0,
+                    failed_photo_count=len(skipped),
+                    error_message=self._skipped_files_message(skipped)
+                    or "No photo could be imported",
+                )
+                return None
 
             completed_group = await self.upload_request_group_querier.complete_upload_request_group_processing(
                 upload_request_group_queries.CompleteUploadRequestGroupProcessingParams(
                     id=group_id,
                     total_photo_count=len(photo_inputs),
-                    batch_count=batch_count,
+                    batch_count=len(created_requests),
                     processed_photo_count=processed_photo_count,
-                    failed_photo_count=0,
+                    failed_photo_count=len(skipped),
+                    error_message=self._skipped_files_message(skipped),
                 )
             )
             if completed_group is None:
@@ -1399,28 +1544,19 @@ class UploadRequestsService:
                 group=completed_group, requests=created_requests
             )
         except Exception as exc:
-            created_photos = [
-                photo
-                for request_details in created_requests
-                for photo in request_details.photos
-            ]
-            await self._cleanup_created_photos(created_photos)
-            await self._cleanup_created_group(
-                upload_group_id=group_id,
-                created_requests=created_requests,
-                delete_group=False,
-            )
+            # Keep the batches already saved: sending the import again resumes
+            # after them instead of downloading everything a second time.
+            saved_count = sum(len(details.photos) for details in created_requests)
             await self._mark_group_import_failed(
                 group_id=group_id,
                 total_photo_count=len(photo_inputs),
-                batch_count=len(
-                    self._chunk_photo_inputs(photo_inputs, self._max_request_batch_size)
-                )
-                if photo_inputs
-                else 0,
-                processed_photo_count=0,
-                failed_photo_count=len(photo_inputs),
-                error_message=str(exc),
+                batch_count=len(created_requests),
+                processed_photo_count=saved_count,
+                failed_photo_count=len(photo_inputs) - saved_count,
+                error_message=(
+                    f"Stopped after {saved_count} of {len(photo_inputs)} photos, "
+                    f"which are kept: {exc}"
+                ),
             )
             logger.exception("Failed to import upload request group %s", group_id)
             return None
@@ -1831,7 +1967,7 @@ class UploadRequestsService:
             current_staff_user=approved_by,
         )
         self._ensure_group_is_pending(group_details.group)
-        self._ensure_group_import_completed(group_details.group)
+        self._ensure_group_import_finished(group_details.group)
         pending_requests = group_details.requests
         self._ensure_all_requests_are_pending(pending_requests)
 

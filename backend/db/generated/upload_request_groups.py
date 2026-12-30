@@ -31,7 +31,7 @@ SET processing_status = 'completed',
     batch_count = :p3,
     processed_photo_count = :p4,
     failed_photo_count = :p5,
-    error_message = NULL
+    error_message = :p6
 WHERE id = :p1
 RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
 """
@@ -44,6 +44,7 @@ class CompleteUploadRequestGroupProcessingParams:
     batch_count: int
     processed_photo_count: int
     failed_photo_count: int
+    error_message: Optional[str]
 
 
 CREATE_UPLOAD_REQUEST_GROUP = """-- name: create_upload_request_group \\:one
@@ -175,7 +176,7 @@ UPDATE upload_request_groups
 SET processing_status = 'running',
     error_message = NULL
 WHERE id = :p1
-  AND processing_status IN ('pending', 'running')
+  AND processing_status IN ('pending', 'running', 'failed')
 RETURNING id, event_id, folder_id, requested_by, approved_by, status, total_photo_count, batch_count, created_at, approved_at, rejection_reason, processing_status, processed_photo_count, failed_photo_count, error_message, source
 """
 
@@ -234,6 +235,7 @@ class AsyncQuerier:
             "p3": arg.batch_count,
             "p4": arg.processed_photo_count,
             "p5": arg.failed_photo_count,
+            "p6": arg.error_message,
         })).first()
         if row is None:
             return None

@@ -57,14 +57,16 @@ WHERE requested_by = $1
 ORDER BY created_at DESC;
 
 -- name: StartUploadRequestGroupProcessing :one
--- 'running' too: the import commits batch by batch, so a group left running by
--- a worker that stopped is picked up again and resumed. One import worker
--- handles messages one at a time, so two runs never overlap.
+-- 'running' and 'failed' too: the import commits batch by batch and keeps them
+-- when it stops, so sending the import message again for a group left running
+-- (a worker that stopped) or failed (Drive or storage down) resumes it after
+-- the saved batches. One import worker handles messages one at a time, so two
+-- runs never overlap.
 UPDATE upload_request_groups
 SET processing_status = 'running',
     error_message = NULL
 WHERE id = $1
-  AND processing_status IN ('pending', 'running')
+  AND processing_status IN ('pending', 'running', 'failed')
 RETURNING *;
 
 -- name: UpdateUploadRequestGroupImportProgress :one
@@ -77,13 +79,14 @@ WHERE id = $1
 RETURNING *;
 
 -- name: CompleteUploadRequestGroupProcessing :one
+-- error_message lists the files that were skipped, when there were any.
 UPDATE upload_request_groups
 SET processing_status = 'completed',
     total_photo_count = $2,
     batch_count = $3,
     processed_photo_count = $4,
     failed_photo_count = $5,
-    error_message = NULL
+    error_message = $6
 WHERE id = $1
 RETURNING *;
 
