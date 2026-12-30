@@ -209,39 +209,6 @@ class UploadRequestsService:
                     created_photo.staging_storage_key,
                 )
 
-    async def _cleanup_created_group(
-        self,
-        *,
-        upload_group_id: uuid.UUID,
-        created_requests: Sequence[UploadRequestDetails],
-        delete_group: bool = True,
-    ) -> None:
-        for request_details in reversed(created_requests):
-            try:
-                await self.upload_request_querier.delete_upload_request(
-                    id=request_details.request.id
-                )
-            except Exception as exc:
-                logger.warning(
-                    "Failed to delete upload request %s during group cleanup: %s",
-                    request_details.request.id,
-                    exc,
-                )
-
-        if not delete_group:
-            return
-
-        try:
-            await self.upload_request_group_querier.delete_upload_request_group(
-                id=upload_group_id
-            )
-        except Exception as exc:
-            logger.warning(
-                "Failed to delete upload request group %s during cleanup: %s",
-                upload_group_id,
-                exc,
-            )
-
     async def _delete_upload_request_best_effort(
         self, upload_request_id: uuid.UUID
     ) -> None:
@@ -796,6 +763,16 @@ class UploadRequestsService:
                 "Upload request group import is not completed"
             )
 
+    def _ensure_group_import_finished(
+        self,
+        group: UploadRequestGroup,
+    ) -> None:
+        """Completed or stopped: a stopped import keeps its saved photos, and
+        rejecting the group is how staff throw them away."""
+        if group.processing_status not in self._import_finished_statuses:
+            raise AppException.bad_request(
+                "Upload request group import is still running"
+            )
 
     def _ensure_all_requests_are_pending(
         self,
@@ -1567,28 +1544,19 @@ class UploadRequestsService:
                 group=completed_group, requests=created_requests
             )
         except Exception as exc:
-            created_photos = [
-                photo
-                for request_details in created_requests
-                for photo in request_details.photos
-            ]
-            await self._cleanup_created_photos(created_photos)
-            await self._cleanup_created_group(
-                upload_group_id=group_id,
-                created_requests=created_requests,
-                delete_group=False,
-            )
+            # Keep the batches already saved: sending the import again resumes
+            # after them instead of downloading everything a second time.
+            saved_count = sum(len(details.photos) for details in created_requests)
             await self._mark_group_import_failed(
                 group_id=group_id,
                 total_photo_count=len(photo_inputs),
-                batch_count=len(
-                    self._chunk_photo_inputs(photo_inputs, self._max_request_batch_size)
-                )
-                if photo_inputs
-                else 0,
-                processed_photo_count=0,
-                failed_photo_count=len(photo_inputs),
-                error_message=str(exc),
+                batch_count=len(created_requests),
+                processed_photo_count=saved_count,
+                failed_photo_count=len(photo_inputs) - saved_count,
+                error_message=(
+                    f"Stopped after {saved_count} of {len(photo_inputs)} photos, "
+                    f"which are kept: {exc}"
+                ),
             )
             logger.exception("Failed to import upload request group %s", group_id)
             return None
@@ -1999,7 +1967,7 @@ class UploadRequestsService:
             current_staff_user=approved_by,
         )
         self._ensure_group_is_pending(group_details.group)
-        self._ensure_group_import_completed(group_details.group)
+        self._ensure_group_import_finished(group_details.group)
         pending_requests = group_details.requests
         self._ensure_all_requests_are_pending(pending_requests)
 

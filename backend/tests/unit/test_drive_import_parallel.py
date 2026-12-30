@@ -472,6 +472,39 @@ async def test_import_skips_a_file_deleted_from_drive_and_finishes():
 
 
 @pytest.mark.asyncio
+async def test_import_that_stops_keeps_the_batches_already_saved():
+    service = _import_service()
+
+    async def fake_download(*, access_token, file_id, metadata=None):
+        if file_id == "p25":
+            raise RuntimeError("storage down")
+        return GoogleDriveFileDownload(metadata=_metadata(file_id), content=b"x")
+
+    details = await _run_import(service, fake_download, file_count=45)
+
+    assert details is None
+    failed = service.upload_request_group_querier.fail_upload_request_group_processing.call_args.args[
+        0
+    ]
+    assert (
+        failed.processed_photo_count,
+        failed.failed_photo_count,
+        failed.batch_count,
+    ) == (20, 25, 1)
+    assert failed.error_message.startswith(
+        "Stopped after 20 of 45 photos, which are kept"
+    )
+    assert "storage down" in failed.error_message
+    # only the batch that failed is removed: its request, and its own staged files
+    assert service.upload_request_querier.delete_upload_request.await_count == 1
+    deleted = {
+        c.args[0]
+        for c in service.staged_upload_storage.delete_storage_key.call_args_list
+    }
+    assert not deleted & {f"staging/p{i:02d}.jpg" for i in range(20)}
+
+
+@pytest.mark.asyncio
 async def test_import_where_no_file_can_be_downloaded_fails_and_says_why():
     service = _import_service()
 
@@ -487,3 +520,59 @@ async def test_import_where_no_file_can_be_downloaded_fails_and_says_why():
     assert (failed.processed_photo_count, failed.failed_photo_count) == (0, 3)
     assert failed.error_message.startswith("3 file(s) could not be imported")
     service.upload_request_group_querier.complete_upload_request_group_processing.assert_not_called()
+
+
+def _stopped_group_details(processing_status: str):
+    group = _group(uuid.uuid4(), processing_status)
+    request = MagicMock(id=uuid.uuid4(), status="pending", requested_by=uuid.uuid4())
+    photos = [_saved_photo(request.id, f"p{i:02d}") for i in range(2)]
+    return group, request, photos
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_import_can_be_rejected_which_removes_its_kept_files():
+    service = _import_service()
+    group, request, photos = _stopped_group_details("failed")
+    service.get_group_details = AsyncMock(
+        return_value=MagicMock(group=group, requests=[MagicMock(request=request)])
+    )
+    service._ensure_all_requests_are_pending = MagicMock()
+    service._reject_request_without_side_effects = AsyncMock(
+        return_value=(request, photos, photos)
+    )
+    service.upload_request_group_querier.reject_upload_request_group.return_value = (
+        group
+    )
+
+    with patch("app.service.upload_requests.NatsClient.js_publish", new=AsyncMock()):
+        await service.reject_group(
+            group_id=group.id, approved_by=MagicMock(id=uuid.uuid4()), reason="stopped"
+        )
+
+    deleted = {
+        c.args[0]
+        for c in service.staged_upload_storage.delete_storage_key.call_args_list
+    }
+    assert deleted == {"staging/p00.jpg", "staging/p01.jpg"}
+
+
+@pytest.mark.asyncio
+async def test_a_running_import_still_cannot_be_rejected_and_a_stopped_one_not_approved():
+    service = _import_service()
+    running, _, _ = _stopped_group_details("running")
+    service.get_group_details = AsyncMock(
+        return_value=MagicMock(group=running, requests=[])
+    )
+    with pytest.raises(HTTPException, match="still running"):
+        await service.reject_group(
+            group_id=running.id, approved_by=MagicMock(id=uuid.uuid4()), reason=None
+        )
+
+    stopped, _, _ = _stopped_group_details("failed")
+    service.get_group_details = AsyncMock(
+        return_value=MagicMock(group=stopped, requests=[])
+    )
+    with pytest.raises(HTTPException, match="not completed"):
+        await service.approve_group(
+            group_id=stopped.id, approved_by=MagicMock(id=uuid.uuid4())
+        )
