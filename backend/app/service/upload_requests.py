@@ -59,6 +59,44 @@ class _SkippedDrivePhoto:
     reason: str
 
 
+@dataclass(frozen=True)
+class _DriveImportOptions:
+    """How a Drive folder import was started, kept on the group to resume it."""
+
+    visibility: str
+    day_number: int | None
+    recursive: bool
+    auto_approve: bool
+    use_api_key: bool
+
+    def as_json(self) -> dict[str, object]:
+        return {
+            "visibility": self.visibility,
+            "day_number": self.day_number,
+            "recursive": self.recursive,
+            "auto_approve": self.auto_approve,
+            "use_api_key": self.use_api_key,
+        }
+
+    @classmethod
+    def from_json(cls, raw: object) -> "_DriveImportOptions | None":
+        if isinstance(raw, str):  # asyncpg hands jsonb back as text
+            try:
+                raw = json.loads(raw)
+            except ValueError:
+                return None
+        if not isinstance(raw, dict) or not isinstance(raw.get("visibility"), str):
+            return None
+        day_number = raw.get("day_number")
+        return cls(
+            visibility=raw["visibility"],
+            day_number=day_number if isinstance(day_number, int) else None,
+            recursive=bool(raw.get("recursive", False)),
+            auto_approve=bool(raw.get("auto_approve", False)),
+            use_api_key=bool(raw.get("use_api_key", False)),
+        )
+
+
 class _DriveFileUnavailable(HTTPException):
     """One Drive file cannot be imported: gone, no longer shared, or not an image
     the import takes. It keeps the status and detail of the original error, so a
@@ -965,6 +1003,13 @@ class UploadRequestsService:
             await self.staff_drive_service.get_access_token_for_staff_user(
                 requested_by.id
             )
+        options = _DriveImportOptions(
+            visibility=visibility,
+            day_number=day_number,
+            recursive=recursive,
+            auto_approve=auto_approve,
+            use_api_key=use_api_key,
+        )
         try:
             upload_group = (
                 await self.upload_request_group_querier.create_upload_request_group(
@@ -976,6 +1021,7 @@ class UploadRequestsService:
                         batch_count=0,
                         source="drive",
                         processing_status="pending",
+                        import_options=options.as_json(),
                     )
                 )
             )
@@ -984,22 +1030,91 @@ class UploadRequestsService:
         if upload_group is None:
             raise AppException.internal_error("Failed to create upload request group")
 
+        await self._publish_group_import(upload_group, options)
+        return UploadRequestGroupDetails(group=upload_group, requests=[])
+
+    def _group_import_message(
+        self, upload_group: UploadRequestGroup, options: "_DriveImportOptions"
+    ) -> dict[str, object]:
+        """The message that asks the import worker to import the group's folder."""
+        if upload_group.folder_id is None:
+            raise AppException.internal_error("Upload group has no folder")
+        return UploadGroupImportRequestedEvent(
+            group_id=upload_group.id,
+            event_id=upload_group.event_id,
+            folder_id=upload_group.folder_id,
+            requested_by=upload_group.requested_by,
+            visibility=options.visibility,
+            day_number=options.day_number,
+            recursive=options.recursive,
+            auto_approve=options.auto_approve,
+            use_api_key=options.use_api_key,
+            submitted_at=datetime.now(timezone.utc),
+        ).model_dump(mode="json")
+
+    async def _publish_group_import(
+        self, upload_group: UploadRequestGroup, options: "_DriveImportOptions"
+    ) -> None:
         await self._publish_event(
             subject=NatsSubjects.STAFF_UPLOAD_GROUP_IMPORT_REQUESTED,
-            payload=UploadGroupImportRequestedEvent(
-                group_id=upload_group.id,
-                event_id=event_id,
-                folder_id=folder_id,
-                requested_by=requested_by.id,
-                visibility=visibility,
-                day_number=day_number,
-                recursive=recursive,
-                auto_approve=auto_approve,
-                use_api_key=use_api_key,
-                submitted_at=datetime.now(timezone.utc),
-            ).model_dump(mode="json"),
+            payload=self._group_import_message(upload_group, options),
         )
-        return UploadRequestGroupDetails(group=upload_group, requests=[])
+
+    async def resume_group_import(
+        self,
+        *,
+        group_id: uuid.UUID,
+        current_staff_user: StaffUser,
+    ) -> UploadRequestGroupDetails:
+        """Start a stopped Drive import again. It goes on after the batches it
+        saved, as the original requester, with the same options."""
+        group = await self.upload_request_group_querier.get_upload_request_group_by_id(
+            id=group_id
+        )
+        if group is None:
+            raise AppException.not_found("Upload request group not found")
+        self._ensure_group_access(
+            current_staff_user=current_staff_user,
+            upload_group=group,
+        )
+        if not self.can_resume_import(group):
+            raise AppException.bad_request("Only a stopped Drive import can be resumed")
+        queued = (
+            await self.upload_request_group_querier.queue_upload_request_group_resume(
+                id=group_id
+            )
+        )
+        if queued is None:  # resumed, approved or rejected in the meantime
+            raise AppException.conflict("This import was already resumed")
+        options = _DriveImportOptions.from_json(queued.import_options)
+        if options is None:  # can_resume_import checked them
+            raise AppException.internal_error("Upload group has no import options")
+        try:
+            await NatsClient.js_publish(
+                NatsSubjects.STAFF_UPLOAD_GROUP_IMPORT_REQUESTED,
+                json.dumps(self._group_import_message(queued, options)).encode(),
+            )
+        except Exception as exc:
+            # Raising rolls the request back: the group stays stopped, and the
+            # button stays there to try again.
+            logger.warning("Could not resume import of group %s: %s", group_id, exc)
+            raise AppException.queue_error(
+                "Could not start the import again, try in a minute"
+            ) from exc
+        return await self.get_group_details(
+            group_id=group_id,
+            current_staff_user=current_staff_user,
+            include_photos=False,
+        )
+
+    @staticmethod
+    def can_resume_import(group: UploadRequestGroup) -> bool:
+        return (
+            group.source == "drive"
+            and group.processing_status == "failed"
+            and UploadRequestsService._status_value(group.status) == "pending"
+            and _DriveImportOptions.from_json(group.import_options) is not None
+        )
 
     async def create_direct_group(
         self,
@@ -1018,6 +1133,7 @@ class UploadRequestsService:
                         batch_count=0,
                         source="direct",
                         processing_status="completed",
+                        import_options=None,
                     )
                 )
             )

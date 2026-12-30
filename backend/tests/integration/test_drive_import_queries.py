@@ -102,3 +102,84 @@ async def test_a_stopped_import_can_be_resumed_and_ends_listing_skipped_files(
             )
         finally:
             await tx.rollback()
+
+
+@pytest.mark.asyncio
+async def test_an_import_keeps_its_options_and_a_stopped_one_is_queued_once() -> None:
+    # The app's own engine: it is the one that turns jsonb into a dict and back.
+    from app.infra.database import engine as app_engine
+
+    options = {
+        "visibility": "private",
+        "day_number": None,
+        "recursive": True,
+        "auto_approve": True,
+        "use_api_key": True,
+    }
+    tag = uuid.uuid4().hex
+    async with app_engine.connect() as conn:
+        tx = await conn.begin()
+        try:
+            staff = await _one(
+                conn,
+                "INSERT INTO staff_users (email, password, role) "
+                "VALUES (:e, 'x', 'admin') RETURNING id",
+                e=f"{tag}@example.com",
+            )
+            event = await _one(
+                conn,
+                "INSERT INTO events (name, event_code, event_date) "
+                "VALUES (:n, :c, NOW()) RETURNING id",
+                n=tag,
+                c=tag,
+            )
+            groups = group_queries.AsyncQuerier(conn)
+            group = await groups.create_upload_request_group(
+                group_queries.CreateUploadRequestGroupParams(
+                    event_id=event,
+                    folder_id="folder",
+                    requested_by=staff,
+                    total_photo_count=0,
+                    batch_count=0,
+                    source="drive",
+                    processing_status="pending",
+                    import_options=options,
+                )
+            )
+            assert group is not None
+            assert group.import_options == options
+
+            # Not stopped yet: nothing to resume.
+            assert await groups.queue_upload_request_group_resume(id=group.id) is None
+
+            await conn.execute(
+                text(
+                    "UPDATE upload_request_groups SET processing_status = 'failed', "
+                    "error_message = 'Stopped after 20 of 45 photos' WHERE id = :g"
+                ),
+                {"g": group.id},
+            )
+            queued = await groups.queue_upload_request_group_resume(id=group.id)
+            assert queued is not None
+            assert queued.processing_status == "pending"
+            assert queued.error_message is None
+            assert queued.import_options == options
+            # A second click finds it already queued.
+            assert await groups.queue_upload_request_group_resume(id=group.id) is None
+
+            # A stopped import with no options (started before they were kept)
+            # or already rejected is never queued.
+            for status, kept in (("pending", None), ("rejected", options)):
+                await conn.execute(
+                    text(
+                        "UPDATE upload_request_groups SET processing_status = 'failed', "
+                        "status = CAST(:s AS upload_request_status), "
+                        "import_options = CAST(:o AS jsonb) WHERE id = :g"
+                    ),
+                    {"g": group.id, "s": status, "o": None if kept is None else kept},
+                )
+                assert (
+                    await groups.queue_upload_request_group_resume(id=group.id) is None
+                )
+        finally:
+            await tx.rollback()
