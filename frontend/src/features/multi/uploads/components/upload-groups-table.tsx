@@ -85,24 +85,26 @@ export function UploadGroupsTable({
                     <div>{time}</div>
                   </div>
                 </TableCell>
-                <TableCell className="space-x-2 px-2 py-2.5 text-right whitespace-nowrap">
-                  {onResume && group.can_resume ? (
+                <TableCell className="px-2 py-2.5">
+                  <div className="flex justify-end gap-2">
+                    {onResume && group.can_resume ? (
+                      <Button
+                        size="sm"
+                        disabled={resumingGroupId !== null}
+                        onClick={() => onResume(group)}
+                      >
+                        {resumingGroupId === group.id ? 'Resuming…' : 'Resume'}
+                      </Button>
+                    ) : null}
                     <Button
                       size="sm"
-                      disabled={resumingGroupId !== null}
-                      onClick={() => onResume(group)}
+                      variant="outline"
+                      disabled={group.processing_status !== 'completed' || group.status !== 'pending'}
+                      onClick={() => onReview(group)}
                     >
-                      {resumingGroupId === group.id ? 'Resuming…' : 'Resume import'}
+                      {canModerate ? 'Review' : 'View'}
                     </Button>
-                  ) : null}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={group.processing_status !== 'completed' || group.status !== 'pending'}
-                    onClick={() => onReview(group)}
-                  >
-                    {canModerate ? 'Review' : 'View'}
-                  </Button>
+                  </div>
                 </TableCell>
               </TableRow>
             )
