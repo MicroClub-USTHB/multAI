@@ -9,22 +9,22 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as RssDotxmlRouteImport } from './routes/rss[.]xml'
-import { Route as MultiRouteImport } from './routes/multi'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as MultiIndexRouteImport } from './routes/multi/index'
-import { Route as MultiUploadRouteImport } from './routes/multi/upload'
-import { Route as MultiRequestsRouteImport } from './routes/multi/requests'
-import { Route as MultiNotificationsRouteImport } from './routes/multi/notifications'
-import { Route as MultiEventsRouteImport } from './routes/multi/events'
-import { Route as MultiDropRouteImport } from './routes/multi/drop'
-import { Route as MultiAnalyticsRouteImport } from './routes/multi/analytics'
+import { Route as MultiRouteImport } from './routes/multi'
+import { Route as RssDotxmlRouteImport } from './routes/rss[.]xml'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
+import { Route as MultiIndexRouteImport } from './routes/multi/index'
+import { Route as MultiAnalyticsRouteImport } from './routes/multi/analytics'
+import { Route as MultiDropRouteImport } from './routes/multi/drop'
+import { Route as MultiEventsRouteImport } from './routes/multi/events'
+import { Route as MultiNotificationsRouteImport } from './routes/multi/notifications'
+import { Route as MultiRequestsRouteImport } from './routes/multi/requests'
+import { Route as MultiUploadRouteImport } from './routes/multi/upload'
 import { Route as MultiEventsEventIdRouteImport } from './routes/multi/events_.$eventId'
 
-const RssDotxmlRoute = RssDotxmlRouteImport.update({
-  id: '/rss.xml',
-  path: '/rss.xml',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MultiRoute = MultiRouteImport.update({
@@ -32,9 +32,14 @@ const MultiRoute = MultiRouteImport.update({
   path: '/multi',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const RssDotxmlRoute = RssDotxmlRouteImport.update({
+  id: '/rss.xml',
+  path: '/rss.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthLoginRoute = AuthLoginRouteImport.update({
+  id: '/auth/login',
+  path: '/auth/login',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MultiIndexRoute = MultiIndexRouteImport.update({
@@ -42,24 +47,9 @@ const MultiIndexRoute = MultiIndexRouteImport.update({
   path: '/',
   getParentRoute: () => MultiRoute,
 } as any)
-const MultiUploadRoute = MultiUploadRouteImport.update({
-  id: '/upload',
-  path: '/upload',
-  getParentRoute: () => MultiRoute,
-} as any)
-const MultiRequestsRoute = MultiRequestsRouteImport.update({
-  id: '/requests',
-  path: '/requests',
-  getParentRoute: () => MultiRoute,
-} as any)
-const MultiNotificationsRoute = MultiNotificationsRouteImport.update({
-  id: '/notifications',
-  path: '/notifications',
-  getParentRoute: () => MultiRoute,
-} as any)
-const MultiEventsRoute = MultiEventsRouteImport.update({
-  id: '/events',
-  path: '/events',
+const MultiAnalyticsRoute = MultiAnalyticsRouteImport.update({
+  id: '/analytics',
+  path: '/analytics',
   getParentRoute: () => MultiRoute,
 } as any)
 const MultiDropRoute = MultiDropRouteImport.update({
@@ -67,15 +57,25 @@ const MultiDropRoute = MultiDropRouteImport.update({
   path: '/drop',
   getParentRoute: () => MultiRoute,
 } as any)
-const MultiAnalyticsRoute = MultiAnalyticsRouteImport.update({
-  id: '/analytics',
-  path: '/analytics',
+const MultiEventsRoute = MultiEventsRouteImport.update({
+  id: '/events',
+  path: '/events',
   getParentRoute: () => MultiRoute,
 } as any)
-const AuthLoginRoute = AuthLoginRouteImport.update({
-  id: '/auth/login',
-  path: '/auth/login',
-  getParentRoute: () => rootRouteImport,
+const MultiNotificationsRoute = MultiNotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
+  getParentRoute: () => MultiRoute,
+} as any)
+const MultiRequestsRoute = MultiRequestsRouteImport.update({
+  id: '/requests',
+  path: '/requests',
+  getParentRoute: () => MultiRoute,
+} as any)
+const MultiUploadRoute = MultiUploadRouteImport.update({
+  id: '/upload',
+  path: '/upload',
+  getParentRoute: () => MultiRoute,
 } as any)
 const MultiEventsEventIdRoute = MultiEventsEventIdRouteImport.update({
   id: '/events_/$eventId',
@@ -178,11 +178,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/rss.xml': {
-      id: '/rss.xml'
-      path: '/rss.xml'
-      fullPath: '/rss.xml'
-      preLoaderRoute: typeof RssDotxmlRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/multi': {
@@ -192,11 +192,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MultiRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/rss.xml': {
+      id: '/rss.xml'
+      path: '/rss.xml'
+      fullPath: '/rss.xml'
+      preLoaderRoute: typeof RssDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/login': {
+      id: '/auth/login'
+      path: '/auth/login'
+      fullPath: '/auth/login'
+      preLoaderRoute: typeof AuthLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/multi/': {
@@ -206,32 +213,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MultiIndexRouteImport
       parentRoute: typeof MultiRoute
     }
-    '/multi/upload': {
-      id: '/multi/upload'
-      path: '/upload'
-      fullPath: '/multi/upload'
-      preLoaderRoute: typeof MultiUploadRouteImport
-      parentRoute: typeof MultiRoute
-    }
-    '/multi/requests': {
-      id: '/multi/requests'
-      path: '/requests'
-      fullPath: '/multi/requests'
-      preLoaderRoute: typeof MultiRequestsRouteImport
-      parentRoute: typeof MultiRoute
-    }
-    '/multi/notifications': {
-      id: '/multi/notifications'
-      path: '/notifications'
-      fullPath: '/multi/notifications'
-      preLoaderRoute: typeof MultiNotificationsRouteImport
-      parentRoute: typeof MultiRoute
-    }
-    '/multi/events': {
-      id: '/multi/events'
-      path: '/events'
-      fullPath: '/multi/events'
-      preLoaderRoute: typeof MultiEventsRouteImport
+    '/multi/analytics': {
+      id: '/multi/analytics'
+      path: '/analytics'
+      fullPath: '/multi/analytics'
+      preLoaderRoute: typeof MultiAnalyticsRouteImport
       parentRoute: typeof MultiRoute
     }
     '/multi/drop': {
@@ -241,19 +227,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MultiDropRouteImport
       parentRoute: typeof MultiRoute
     }
-    '/multi/analytics': {
-      id: '/multi/analytics'
-      path: '/analytics'
-      fullPath: '/multi/analytics'
-      preLoaderRoute: typeof MultiAnalyticsRouteImport
+    '/multi/events': {
+      id: '/multi/events'
+      path: '/events'
+      fullPath: '/multi/events'
+      preLoaderRoute: typeof MultiEventsRouteImport
       parentRoute: typeof MultiRoute
     }
-    '/auth/login': {
-      id: '/auth/login'
-      path: '/auth/login'
-      fullPath: '/auth/login'
-      preLoaderRoute: typeof AuthLoginRouteImport
-      parentRoute: typeof rootRouteImport
+    '/multi/notifications': {
+      id: '/multi/notifications'
+      path: '/notifications'
+      fullPath: '/multi/notifications'
+      preLoaderRoute: typeof MultiNotificationsRouteImport
+      parentRoute: typeof MultiRoute
+    }
+    '/multi/requests': {
+      id: '/multi/requests'
+      path: '/requests'
+      fullPath: '/multi/requests'
+      preLoaderRoute: typeof MultiRequestsRouteImport
+      parentRoute: typeof MultiRoute
+    }
+    '/multi/upload': {
+      id: '/multi/upload'
+      path: '/upload'
+      fullPath: '/multi/upload'
+      preLoaderRoute: typeof MultiUploadRouteImport
+      parentRoute: typeof MultiRoute
     }
     '/multi/events_/$eventId': {
       id: '/multi/events_/$eventId'
