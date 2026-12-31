@@ -179,7 +179,7 @@ async def scene() -> AsyncIterator[Scene]:
             await conn.execute(
                 text(
                     "INSERT INTO events (name, event_code, event_date) "
-                    "VALUES ('MC Conf', :code, NOW()) RETURNING id"
+                    "VALUES ('Conference', :code, NOW()) RETURNING id"
                 ),
                 {"code": uuid.uuid4().hex},
             )
