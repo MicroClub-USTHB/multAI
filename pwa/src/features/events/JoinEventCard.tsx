@@ -6,8 +6,9 @@ import { type FormEvent, useRef, useState } from 'react'
 import { Dialog } from '../../components/Dialog'
 import { Button, CtaButton, ErrorAlert, TextInput } from '../../components/ui'
 import { ApiError } from '../../lib/api'
-import { eventKeys, extractEventCode, joinEvent } from './api'
+import { extractEventCode, joinEvent } from './api'
 import { QrScanner } from './QrScanner'
+import { refreshAfterJoin } from './refreshAfterJoin'
 
 type Source = 'qr' | 'url'
 
@@ -32,7 +33,7 @@ export function JoinEventCard() {
     },
     onSuccess: async ({ event_id }) => {
       setCode('')
-      await queryClient.invalidateQueries({ queryKey: eventKeys.all })
+      await refreshAfterJoin(queryClient)
       await navigate({ params: { eventId: event_id }, to: '/events/$eventId' })
     },
   })
