@@ -263,3 +263,52 @@ WHERE photo_id = sqlc.arg(photo_id) AND bbox IS NOT NULL;
 -- A rejected photo keeps no face data: its face_matches go with it (cascade).
 DELETE FROM photo_faces
 WHERE photo_id = sqlc.arg(photo_id);
+
+-- name: InsertPhotoFaceFindMember :one
+-- Stores a face of a group photo and returns the member who joined the event
+-- of the photo and looks most like it within max_distance (none if nobody),
+-- leaving out the members who said the photo is not them. The caller decides
+-- whether the photo goes to them or asks them to approve it.
+WITH insert_face AS (
+    INSERT INTO photo_faces (photo_id, face_index, embedding, bbox)
+    VALUES (sqlc.arg(photo_id), sqlc.arg(face_index), sqlc.arg(embedding)::vector, sqlc.arg(bbox))
+    ON CONFLICT (photo_id, face_index)
+    DO UPDATE SET embedding = EXCLUDED.embedding,
+                  bbox = EXCLUDED.bbox
+    RETURNING id, photo_id
+),
+matched_user AS (
+    SELECT u.id AS user_id,
+           (u.face_embedding <=> sqlc.arg(embedding)::vector)::float8 AS distance
+    FROM insert_face f
+    JOIN photos p ON p.id = f.photo_id
+    JOIN event_participants ep ON ep.event_id = p.event_id
+    JOIN users u ON u.id = ep.user_id
+    WHERE u.face_embedding IS NOT NULL
+      AND u.deleted_at IS NULL
+      AND u.face_embedding <=> sqlc.arg(embedding)::vector <= sqlc.arg(max_distance)::float8
+      AND NOT EXISTS (
+          SELECT 1 FROM photo_not_me_reports r
+          WHERE r.photo_id = f.photo_id AND r.user_id = u.id
+      )
+    ORDER BY u.face_embedding <=> sqlc.arg(embedding)::vector ASC
+    LIMIT 1
+)
+SELECT insert_face.id AS photo_face_id,
+       matched_user.user_id::uuid AS user_id,
+       matched_user.distance::float8 AS distance
+FROM insert_face
+LEFT JOIN matched_user ON TRUE;
+
+-- name: ListMembersOnPhoto :many
+-- Members already on a photo: matched to one of its faces or asked to
+-- approve it.
+SELECT pa.user_id FROM photo_approvals pa WHERE pa.photo_id = sqlc.arg(photo_id)
+UNION
+SELECT fm.user_id
+FROM face_matches fm
+JOIN photo_faces pf ON pf.id = fm.photo_face_id
+WHERE pf.photo_id = sqlc.arg(photo_id);
+
+-- name: ListPhotoFaceBoxes :many
+SELECT id, bbox FROM photo_faces WHERE photo_id = sqlc.arg(photo_id);

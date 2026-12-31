@@ -92,11 +92,11 @@ async def test_detected_faces_carry_the_size_of_the_image() -> None:
 @pytest.mark.asyncio
 async def test_a_group_photo_box_is_stored_with_the_image_size() -> None:
     face_querier = MagicMock()
-    face_querier.insert_photo_face_with_approval = AsyncMock(return_value=None)
+    face_querier.insert_photo_face_find_member = AsyncMock(return_value=None)
 
     await _worker(face_querier)._handle_group_photo(_event(), [_face(), _face()])
 
-    params = face_querier.insert_photo_face_with_approval.await_args.args[0]
+    params = face_querier.insert_photo_face_find_member.await_args.args[0]
     assert json.loads(params.bbox) == STORED
 
 
