@@ -9,6 +9,8 @@ from nats.js.api import StreamConfig
 from nats.js.errors import APIError, NotFoundError
 
 from app.infra.nats import NatsClient
+from app.schema.internal.notification import UnifiedNotification
+from app.worker.notification import firebase
 from app.worker.notification import main as worker
 from app.worker.notification.notification_queue import NotificationQueue
 from app.worker.notification.settings import NotifSetting
@@ -89,3 +91,18 @@ async def test_each_priority_has_its_own_consumer(monkeypatch: pytest.MonkeyPatc
     ]
     # Longer than the longest pause before a retry, or the message is sent twice.
     assert all(c.kwargs["ack_wait_seconds"] > 60 for c in calls)
+
+
+def test_sends_through_the_current_fcm_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    send = MagicMock(return_value=MagicMock(responses=[MagicMock(success=True)]))
+    monkeypatch.setattr(firebase.messaging, "send_each_for_multicast", send)
+    monkeypatch.setattr(
+        firebase.messaging,
+        "send_multicast",
+        MagicMock(side_effect=AssertionError("the batch endpoint is shut down")),
+        raising=False,
+    )
+
+    firebase.send_notification(UnifiedNotification(title="t", body="b", tokens=["a"]))
+
+    send.assert_called_once()
