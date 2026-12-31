@@ -1,6 +1,7 @@
 """A push has to get through all three steps: the stream takes every priority,
 the worker listens on each, and the send uses an FCM API that still exists."""
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -8,6 +9,9 @@ from nats.js.api import StreamConfig
 from nats.js.errors import APIError, NotFoundError
 
 from app.infra.nats import NatsClient
+from app.worker.notification import main as worker
+from app.worker.notification.notification_queue import NotificationQueue
+from app.worker.notification.settings import NotifSetting
 
 STREAM = "notification_delivery_stream"
 
@@ -63,3 +67,25 @@ async def test_a_missing_stream_is_created(js: MagicMock) -> None:
     await NatsClient.ensure_stream(stream_name=STREAM, subjects=["notifications.delivery.low"])
 
     js.add_stream.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_each_priority_has_its_own_consumer(monkeypatch: pytest.MonkeyPatch) -> None:
+    subscribe = AsyncMock()
+    monkeypatch.setattr(NatsClient, "js_subscribe", subscribe)
+
+    task = asyncio.create_task(
+        worker.run_worker(NotificationQueue(NotifSetting), MagicMock(), MagicMock())
+    )
+    await asyncio.sleep(0.05)
+    task.cancel()
+
+    calls = subscribe.await_args_list
+    assert [c.args[0] for c in calls] == list(NotifSetting.priority_subjects())
+    assert [c.kwargs["durable_name"] for c in calls] == [
+        "notification_delivery_high",
+        "notification_delivery_normal",
+        "notification_delivery_low",
+    ]
+    # Longer than the longest pause before a retry, or the message is sent twice.
+    assert all(c.kwargs["ack_wait_seconds"] > 60 for c in calls)

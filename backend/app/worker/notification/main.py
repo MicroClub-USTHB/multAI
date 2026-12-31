@@ -114,8 +114,14 @@ async def run_worker(
             await handle_message(msg, queue, invalid_tokens, invalid_devices)
 
     for subject in queue.priority_subjects():
+        # A consumer filters one subject, so each priority needs its own.
         await NatsClient.js_subscribe(
-            subject, wrapped_handler, stream_name="notification_delivery_stream"
+            subject,
+            wrapped_handler,
+            stream_name="notification_delivery_stream",
+            durable_name=f"notification_delivery_{subject.rsplit('.', 1)[-1]}",
+            # A failed send waits up to 60 s before it is queued again.
+            ack_wait_seconds=90,
         )
 
     await asyncio.Event().wait()
