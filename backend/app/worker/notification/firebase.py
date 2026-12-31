@@ -79,7 +79,7 @@ def send_notification(notification: UnifiedNotification) -> None:
     )
     response = cast(
         _BatchResponse,
-        messaging.send_multicast(multicast),  # type: ignore
+        messaging.send_each_for_multicast(multicast),  # type: ignore
     )
 
     failed_tokens: list[str] = []
