@@ -8,6 +8,11 @@ from app.service.face_embedding import DetectedFace
 from app.service.photo_approval import PhotoApprovalService
 
 
+async def _aiter(items):
+    for item in items:
+        yield item
+
+
 @pytest.fixture
 def mock_conn() -> AsyncMock:
     return AsyncMock()
@@ -85,8 +90,10 @@ async def test_group_photo_pending_no_users(
         DetectedFace(bbox=(10.0, 10.0, 20.0, 20.0), embedding=[0.3, 0.4]),
     ]
 
-    # No face matches any user -> insert_photo_face_with_approval returns None
-    mock_photo_face_querier.insert_photo_face_with_approval.return_value = None
+    # No face matches any user
+    mock_photo_face_querier.insert_photo_face_find_member.return_value = MagicMock(
+        user_id=None
+    )
 
     await worker._handle_group_photo(event, faces)
 
@@ -132,7 +139,16 @@ async def test_group_photo_pending_with_enrolled_users(
     mock_approval = MagicMock()
     mock_approval.user_id = uuid.uuid4()
     mock_approval.photo_id = photo_id
-    mock_photo_face_querier.insert_photo_face_with_approval.return_value = mock_approval
+    # A weak match: the member is asked, the photo does not go straight to them.
+    mock_photo_face_querier.insert_photo_face_find_member.return_value = MagicMock(
+        user_id=mock_approval.user_id, photo_face_id=uuid.uuid4(), distance=0.45
+    )
+    mock_photo_face_querier.list_members_on_photo = MagicMock(
+        side_effect=lambda **_: _aiter([])
+    )
+    approvals = AsyncMock()
+    approvals.create_photo_approval.return_value = mock_approval
+    worker._approval_querier = approvals
 
     await worker._handle_group_photo(event, faces)
 

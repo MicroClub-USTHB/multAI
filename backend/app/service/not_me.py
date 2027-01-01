@@ -21,6 +21,7 @@ from app.core.exceptions import AppException
 from app.core.logger import logger
 from app.schema.internal.notification import NotificationPriority, UnifiedNotification
 from app.service.photo_approval import PhotoApprovalService
+from app.service.single_member_photo import face_area, goes_straight_to_member
 from app.service.user_notification import UserNotificationService
 from db.generated import photo_approvals as photo_approval_queries
 from db.generated import photo_faces as photo_face_queries
@@ -151,13 +152,17 @@ class NotMeService:
             return 0
 
         faces_on_photo = await self._reports.count_faces_on_photo(photo_id=photo_id)
-        taken: set[UUID] = set()
-        reassigned = 0
+        # One face per member, the closest (candidates are sorted).
+        chosen: dict[UUID, report_queries.FindRematchCandidatesRow] = {}
         for candidate in candidates:
-            if candidate.already_linked or candidate.user_id in taken:
-                continue
-            taken.add(candidate.user_id)
-            if faces_on_photo == 1:
+            if not candidate.already_linked:
+                chosen.setdefault(candidate.user_id, candidate)
+        own = faces_on_photo == 1 or await self._goes_straight(
+            photo_id, list(chosen.values())
+        )
+        reassigned = 0
+        for candidate in chosen.values():
+            if own:
                 await self._faces.create_face_match(
                     photo_face_id=candidate.photo_face_id,
                     user_id=candidate.user_id,
@@ -188,6 +193,38 @@ class NotMeService:
                 )
             reassigned += 1
         return reassigned
+
+    async def _goes_straight(
+        self, photo_id: UUID, chosen: list[report_queries.FindRematchCandidatesRow]
+    ) -> bool:
+        """A group photo that only one member is now given, with nobody else
+        on it: theirs without asking, when single_member_photo says so."""
+        if len(chosen) != 1:
+            return False
+        (candidate,) = chosen
+        on_photo = [
+            member
+            async for member in self._faces.list_members_on_photo(photo_id=photo_id)
+        ]
+        areas = {
+            box.id: face_area(box.bbox)
+            async for box in self._faces.list_photo_face_boxes(photo_id=photo_id)
+        }
+        straight = goes_straight_to_member(
+            distance=candidate.distance,
+            member_face_area=areas.get(candidate.photo_face_id),
+            face_areas=areas.values(),
+            other_members_on_photo=len(on_photo),
+        )
+        logger.info(
+            "single_member_decision photo_id=%s user_id=%s distance=%.4f "
+            "decision=%s (not me)",
+            photo_id,
+            candidate.user_id,
+            candidate.distance,
+            "own" if straight else "approval",
+        )
+        return straight
 
     async def _send(
         self, user_id: UUID, kind: str, photo_id: UUID, title: str, body: str

@@ -38,13 +38,29 @@ def mock_photo_querier():
     return querier
 
 
+async def _aiter(items):
+    for item in items:
+        yield item
+
+
 @pytest.fixture
 def mock_photo_face_querier():
+    """Each face of a group photo looks like a different member, weakly
+    enough that each is asked to approve it."""
     querier = AsyncMock()
-    approval = MagicMock()
-    approval.user_id = uuid.uuid4()
-    approval.photo_id = uuid.uuid4()
-    querier.insert_photo_face_with_approval.return_value = approval
+    querier.insert_photo_face_find_member.side_effect = lambda params: MagicMock(
+        photo_face_id=uuid.uuid4(), user_id=uuid.uuid4(), distance=0.4
+    )
+    querier.list_members_on_photo = MagicMock(side_effect=lambda **_: _aiter([]))
+    return querier
+
+
+@pytest.fixture
+def mock_approval_querier():
+    querier = AsyncMock()
+    querier.create_photo_approval.side_effect = lambda **kw: MagicMock(
+        user_id=kw["user_id"], photo_id=kw["photo_id"]
+    )
     return querier
 
 
@@ -74,6 +90,7 @@ def photo_worker(
     mock_photo_face_querier,
     mock_photo_querier,
     mock_pj_querier,
+    mock_approval_querier,
 ):
     conn = AsyncMock()
     return PhotoWorker(
@@ -84,6 +101,7 @@ def photo_worker(
         photo_face_querier=mock_photo_face_querier,
         photo_querier=mock_photo_querier,
         processing_job_querier=mock_pj_querier,
+        photo_approval_querier=mock_approval_querier,
     )
 
 
@@ -256,7 +274,10 @@ async def test_unmatched_low_confidence_group_faces_are_flagged_for_review(
         DetectedFace(bbox=(100, 100, 200, 200), embedding=[0.2] * 512, det_score=0.35),
     ]
     mock_face_service.detect_faces.return_value = faces
-    mock_photo_face_querier.insert_photo_face_with_approval.return_value = None
+    mock_photo_face_querier.insert_photo_face_find_member.side_effect = None
+    mock_photo_face_querier.insert_photo_face_find_member.return_value = MagicMock(
+        user_id=None
+    )
 
     await _check(photo_worker, sample_event.model_copy(update={"check": 2}))
 
@@ -390,7 +411,7 @@ async def test_handle_message_success_group_face(
         mock_pj_querier.update_processing_job_status.assert_any_call(
             id=mock_pj_querier.create_processing_job.return_value.id, status="completed"
         )
-        assert mock_photo_face_querier.insert_photo_face_with_approval.call_count == 2
+        assert mock_photo_face_querier.insert_photo_face_find_member.call_count == 2
         assert mock_notification_service.create_notification.call_count == 2
 
 

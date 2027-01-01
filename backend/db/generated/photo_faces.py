@@ -108,6 +108,56 @@ class FindPastFacesForUserRow:
     faces_on_photo: int
 
 
+INSERT_PHOTO_FACE_FIND_MEMBER = """-- name: insert_photo_face_find_member \\:one
+WITH insert_face AS (
+    INSERT INTO photo_faces (photo_id, face_index, embedding, bbox)
+    VALUES (:p1, :p2, :p3\\:\\:vector, :p4)
+    ON CONFLICT (photo_id, face_index)
+    DO UPDATE SET embedding = EXCLUDED.embedding,
+                  bbox = EXCLUDED.bbox
+    RETURNING id, photo_id
+),
+matched_user AS (
+    SELECT u.id AS user_id,
+           (u.face_embedding <=> :p3\\:\\:vector)\\:\\:float8 AS distance
+    FROM insert_face f
+    JOIN photos p ON p.id = f.photo_id
+    JOIN event_participants ep ON ep.event_id = p.event_id
+    JOIN users u ON u.id = ep.user_id
+    WHERE u.face_embedding IS NOT NULL
+      AND u.deleted_at IS NULL
+      AND u.face_embedding <=> :p3\\:\\:vector <= :p5\\:\\:float8
+      AND NOT EXISTS (
+          SELECT 1 FROM photo_not_me_reports r
+          WHERE r.photo_id = f.photo_id AND r.user_id = u.id
+      )
+    ORDER BY u.face_embedding <=> :p3\\:\\:vector ASC
+    LIMIT 1
+)
+SELECT insert_face.id AS photo_face_id,
+       matched_user.user_id\\:\\:uuid AS user_id,
+       matched_user.distance\\:\\:float8 AS distance
+FROM insert_face
+LEFT JOIN matched_user ON TRUE
+"""
+
+
+@dataclasses.dataclass()
+class InsertPhotoFaceFindMemberParams:
+    photo_id: uuid.UUID
+    face_index: int
+    embedding: Any
+    bbox: Optional[str]
+    max_distance: float
+
+
+@dataclasses.dataclass()
+class InsertPhotoFaceFindMemberRow:
+    photo_face_id: uuid.UUID
+    user_id: uuid.UUID
+    distance: float
+
+
 INSERT_PHOTO_FACE_WITH_APPROVAL = """-- name: insert_photo_face_with_approval \\:one
 WITH insert_face AS (
     INSERT INTO photo_faces (photo_id, face_index, embedding, bbox)
@@ -202,6 +252,27 @@ ORDER BY photo_id, face_index
 @dataclasses.dataclass()
 class ListFaceBoxesForPhotosRow:
     photo_id: uuid.UUID
+    bbox: Optional[str]
+
+
+LIST_MEMBERS_ON_PHOTO = """-- name: list_members_on_photo \\:many
+SELECT pa.user_id FROM photo_approvals pa WHERE pa.photo_id = :p1
+UNION
+SELECT fm.user_id
+FROM face_matches fm
+JOIN photo_faces pf ON pf.id = fm.photo_face_id
+WHERE pf.photo_id = :p1
+"""
+
+
+LIST_PHOTO_FACE_BOXES = """-- name: list_photo_face_boxes \\:many
+SELECT id, bbox FROM photo_faces WHERE photo_id = :p1
+"""
+
+
+@dataclasses.dataclass()
+class ListPhotoFaceBoxesRow:
+    id: uuid.UUID
     bbox: Optional[str]
 
 
@@ -395,6 +466,22 @@ class AsyncQuerier:
                 faces_on_photo=row[3],
             )
 
+    async def insert_photo_face_find_member(self, arg: InsertPhotoFaceFindMemberParams) -> Optional[InsertPhotoFaceFindMemberRow]:
+        row = (await self._conn.execute(sqlalchemy.text(INSERT_PHOTO_FACE_FIND_MEMBER), {
+            "p1": arg.photo_id,
+            "p2": arg.face_index,
+            "p3": arg.embedding,
+            "p4": arg.bbox,
+            "p5": arg.max_distance,
+        })).first()
+        if row is None:
+            return None
+        return InsertPhotoFaceFindMemberRow(
+            photo_face_id=row[0],
+            user_id=row[1],
+            distance=row[2],
+        )
+
     async def insert_photo_face_with_approval(self, arg: InsertPhotoFaceWithApprovalParams) -> Optional[models.PhotoApproval]:
         row = (await self._conn.execute(sqlalchemy.text(INSERT_PHOTO_FACE_WITH_APPROVAL), {
             "p1": arg.photo_id,
@@ -430,6 +517,19 @@ class AsyncQuerier:
         async for row in result:
             yield ListFaceBoxesForPhotosRow(
                 photo_id=row[0],
+                bbox=row[1],
+            )
+
+    async def list_members_on_photo(self, *, photo_id: uuid.UUID) -> AsyncIterator[uuid.UUID]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_MEMBERS_ON_PHOTO), {"p1": photo_id})
+        async for row in result:
+            yield row[0]
+
+    async def list_photo_face_boxes(self, *, photo_id: uuid.UUID) -> AsyncIterator[ListPhotoFaceBoxesRow]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_PHOTO_FACE_BOXES), {"p1": photo_id})
+        async for row in result:
+            yield ListPhotoFaceBoxesRow(
+                id=row[0],
                 bbox=row[1],
             )
 

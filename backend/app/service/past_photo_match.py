@@ -9,8 +9,11 @@ compared with them, and each photo it wins is handled the way the photo
 worker would have:
 
 - a photo with only this face goes to the member's photos (face match);
-- a group photo asks the member to approve it, and stays hidden until the
-  whole group has, so it goes back to pending if others already had.
+- so does a group photo where nobody else is, when the member is clearly its
+  main face (see single_member_photo);
+- any other group photo asks the member to approve it, and stays hidden
+  until the whole group has, so it goes back to pending if others already
+  had.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.logger import logger
 from app.schema.internal.notification import NotificationPriority, UnifiedNotification
+from app.service.single_member_photo import face_area, goes_straight_to_member
 from app.service.user_notification import UserNotificationService
 from db.generated import photo_approvals as photo_approval_queries
 from db.generated import photo_faces as photo_face_queries
@@ -83,12 +87,18 @@ class PastPhotoMatchService:
         own_photos = 0
         group_photos = 0
         for face in found:
-            if face.faces_on_photo == 1:
+            alone = face.faces_on_photo == 1
+            if alone or await self._goes_straight(face, user_id):
                 await self._faces.create_face_match(
                     photo_face_id=face.photo_face_id,
                     user_id=user_id,
                     confidence=face.distance,
                 )
+                if not alone:
+                    # Nobody else is on it, so nobody else is waited for.
+                    await self._photos.update_photo_status(
+                        id=face.photo_id, status="approved"
+                    )
                 await self._photos.clear_photo_low_confidence(id=face.photo_id)
                 own_photos += 1
             else:
@@ -112,6 +122,41 @@ class PastPhotoMatchService:
         )
         await self._notify(user_id, own_photos, group_photos)
         return PastPhotoMatches(own_photos=own_photos, group_photos=group_photos)
+
+    async def _goes_straight(
+        self, face: photo_face_queries.FindPastFacesForUserRow, user_id: UUID
+    ) -> bool:
+        """A group photo the member is the only member on, as its main face
+        and clearly recognised: theirs, without asking them."""
+        from app.worker.photo_worker.settings import settings as worker_settings
+
+        if face.distance >= worker_settings.single_member_max_distance:
+            return False  # Saves the queries below for most faces.
+        others = {
+            member
+            async for member in self._faces.list_members_on_photo(
+                photo_id=face.photo_id
+            )
+        } - {user_id}
+        areas = {
+            box.id: face_area(box.bbox)
+            async for box in self._faces.list_photo_face_boxes(photo_id=face.photo_id)
+        }
+        straight = goes_straight_to_member(
+            distance=face.distance,
+            member_face_area=areas.get(face.photo_face_id),
+            face_areas=areas.values(),
+            other_members_on_photo=len(others),
+        )
+        logger.info(
+            "single_member_decision photo_id=%s user_id=%s distance=%.4f "
+            "decision=%s (past photos)",
+            face.photo_id,
+            user_id,
+            face.distance,
+            "own" if straight else "approval",
+        )
+        return straight
 
     async def forget_user(self, user_id: UUID) -> ForgottenMatches:
         """Before a member's new face is matched: unlink them from the photos
