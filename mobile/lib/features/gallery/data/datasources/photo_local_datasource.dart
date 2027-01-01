@@ -65,7 +65,10 @@ class PhotoLocalDataSource {
   }
 
   Future<void> clearCache() async {
-    await localStorage.remove(_allPhotosKey);
+    await Future.wait([
+      localStorage.remove(_allPhotosKey),
+      localStorage.removeByPrefix(_eventPhotosPrefix),
+    ]);
   }
 
   static Map<String, dynamic> _photoToJson(PhotoEntity p) => {

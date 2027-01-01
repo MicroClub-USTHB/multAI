@@ -5,10 +5,18 @@ import '../repositories/auth_repository.dart';
 
 class LogoutUseCase extends UseCase<void, NoParams> {
   final AuthRepository repository;
-  LogoutUseCase(this.repository);
+  final Future<void> Function() clearGalleryCache;
+
+  LogoutUseCase(this.repository, {required this.clearGalleryCache});
 
   @override
-  Future<Either<Failure, void>> call(NoParams params) {
-    return repository.logout();
+  Future<Either<Failure, void>> call(NoParams params) async {
+    final result = await repository.logout();
+    try {
+      await clearGalleryCache();
+    } catch (_) {
+      return const Left(CacheFailure('Could not clear gallery cache'));
+    }
+    return result;
   }
 }
