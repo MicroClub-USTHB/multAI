@@ -84,6 +84,12 @@ export async function refreshSession(): Promise<boolean> {
   return (await renewSession()) === null
 }
 
+/** Whether the server says this browser's session is over. Never throws. */
+export async function isSessionOver(): Promise<boolean> {
+  const failure = await renewSession()
+  return failure !== null && isRefusal(failure)
+}
+
 /** Turns a FastAPI error body ({detail: string | ValidationError[]}) into text. */
 export async function errorMessage(res: Response): Promise<string> {
   try {
