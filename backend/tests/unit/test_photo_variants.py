@@ -90,7 +90,7 @@ def test_a_heic_photo_is_read() -> None:
 def _service() -> tuple[PhotoVariantService, MagicMock]:
     bucket = MagicMock()
     bucket.put_bytes = AsyncMock()
-    bucket.get = AsyncMock()
+    bucket.open = AsyncMock()
     bucket.delete = AsyncMock()
     return PhotoVariantService(bucket), bucket
 
@@ -121,27 +121,27 @@ async def test_store_never_raises_on_a_broken_file() -> None:
 
 
 @pytest.mark.asyncio
-async def test_read_returns_none_when_the_photo_has_no_copy() -> None:
+async def test_open_returns_none_when_the_photo_has_no_copy() -> None:
     service, bucket = _service()
-    bucket.get.side_effect = HTTPException(404)
+    bucket.open.side_effect = HTTPException(404)
 
-    assert await service.read(uuid.uuid4(), PhotoSize.THUMB) is None
+    assert await service.open(uuid.uuid4(), PhotoSize.THUMB) is None
 
 
 @pytest.mark.asyncio
-async def test_read_returns_none_when_storage_fails() -> None:
+async def test_open_returns_none_when_storage_fails() -> None:
     service, bucket = _service()
-    bucket.get.side_effect = ConnectionError("minio down")
+    bucket.open.side_effect = ConnectionError("minio down")
 
-    assert await service.read(uuid.uuid4(), PhotoSize.THUMB) is None
+    assert await service.open(uuid.uuid4(), PhotoSize.THUMB) is None
 
 
 @pytest.mark.asyncio
-async def test_read_original_is_never_a_variant() -> None:
+async def test_open_original_is_never_a_variant() -> None:
     service, bucket = _service()
 
-    assert await service.read(uuid.uuid4(), PhotoSize.ORIGINAL) is None
-    bucket.get.assert_not_awaited()
+    assert await service.open(uuid.uuid4(), PhotoSize.ORIGINAL) is None
+    bucket.open.assert_not_awaited()
 
 
 @pytest.mark.asyncio

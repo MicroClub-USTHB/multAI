@@ -5,7 +5,7 @@ from typing import List, Optional
 from fastapi import HTTPException
 
 from app.core.exceptions import AppException
-from app.infra.minio import Bucket, IMAGES_BUCKET_NAME
+from app.infra.minio import Bucket, IMAGES_BUCKET_NAME, ObjectStream
 from app.schema.request.internal.event import HrEventSync
 
 from app.schema.response.web.event import (
@@ -224,12 +224,14 @@ class EventService:
                 pass
         return EventResponse.model_validate(updated)
 
-    async def get_logo(self, event_id: uuid.UUID) -> tuple[bytes, str, str]:
+    async def open_logo(self, event_id: uuid.UUID) -> ObjectStream:
         event = await self.e_querier.get_event_by_id(id=event_id)
         if not event or not event.logo_key:
             raise AppException.not_found("This event has no logo")
         try:
-            return await Bucket(IMAGES_BUCKET_NAME, self._LOGO_PREFIX).get(event.logo_key)
+            return await Bucket(IMAGES_BUCKET_NAME, self._LOGO_PREFIX).open(
+                event.logo_key
+            )
         except HTTPException:
             raise
         except Exception as exc:

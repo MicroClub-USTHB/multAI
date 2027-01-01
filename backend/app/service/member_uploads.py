@@ -13,6 +13,7 @@ from typing import Any
 
 from app.core.exceptions import AppException
 from app.core.logger import logger
+from app.infra.minio import ObjectStream
 from app.infra.nats import NatsClient, NatsSubjects
 from app.service.staged_upload_storage import StagedUploadStorageService
 from app.service.user_notification import UserNotificationService
@@ -95,11 +96,11 @@ class MemberUploadService:
             )
         ]
 
-    async def preview(self, upload_id: uuid.UUID) -> tuple[bytes, str, str]:
+    async def preview(self, upload_id: uuid.UUID) -> ObjectStream:
         upload = await self._get(upload_id)
         if upload.status != "pending":
             raise AppException.not_found("Only pending uploads have a preview")
-        return await self.storage.bucket.get(upload.storage_key)
+        return await self.storage.bucket.open(upload.storage_key)
 
     async def approve(self, upload_id: uuid.UUID, *, staff_id: uuid.UUID) -> MemberUpload:
         upload = await self._pending(upload_id)

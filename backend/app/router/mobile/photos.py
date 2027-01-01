@@ -122,8 +122,8 @@ async def get_photo_image(
         storage_key=photo.storage_key,
         size=size,
         cache_control=MEMBER_PHOTO_CACHE_CONTROL,
-        read_variant=lambda s: container.photo_variant_service.read(photo.id, s),
-        read_original=lambda: photos.read_photo(photo),
+        open_variant=lambda s: container.photo_variant_service.open(photo.id, s),
+        open_original=lambda: photos.open_photo(photo),
     )
 
 

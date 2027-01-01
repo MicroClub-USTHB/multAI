@@ -25,7 +25,7 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps
 
 from app.core.logger import logger
-from app.infra.minio import IMAGES_BUCKET_NAME, Bucket
+from app.infra.minio import IMAGES_BUCKET_NAME, Bucket, ObjectStream
 
 
 class PhotoSize(str, Enum):
@@ -136,12 +136,12 @@ class PhotoVariantService:
             return False
         return True
 
-    async def read(self, photo_id: UUID, size: PhotoSize) -> bytes | None:
+    async def open(self, photo_id: UUID, size: PhotoSize) -> ObjectStream | None:
         """The stored variant, or None when there is none to serve."""
         if size is PhotoSize.ORIGINAL:
             return None
         try:
-            data, _, _ = await self.bucket.get(variant_key(photo_id, size))
+            return await self.bucket.open(variant_key(photo_id, size))
         except HTTPException as exc:
             if exc.status_code == 404:
                 return None  # not made for this photo
@@ -154,7 +154,6 @@ class PhotoVariantService:
                 "Could not read the %s of photo %s: %s", size.value, photo_id, exc
             )
             return None
-        return data
 
     async def delete(self, photo_id: UUID) -> None:
         for size, _, _ in VARIANTS:

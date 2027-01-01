@@ -165,6 +165,6 @@ async def get_event_photo_image(
         storage_key=photo.storage_key,
         size=size,
         cache_control=STAFF_PHOTO_CACHE_CONTROL,
-        read_variant=lambda s: container.photo_variant_service.read(photo.id, s),
-        read_original=lambda: Bucket(IMAGES_BUCKET_NAME, "").get(photo.storage_key),
+        open_variant=lambda s: container.photo_variant_service.open(photo.id, s),
+        open_original=lambda: Bucket(IMAGES_BUCKET_NAME, "").open(photo.storage_key),
     )

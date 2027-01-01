@@ -284,7 +284,8 @@ async def test_init_minio_client_without_public_endpoint_has_no_signing_client(
         mock_minio_client.bucket_exists.return_value = True
         await init_minio_client("minio", 9000, "root", "password")
 
-    assert minio_cls.call_count == 1
+    # The internal client and the one for streamed reads, on the same host.
+    assert [c.args for c in minio_cls.call_args_list] == [("minio:9000",)] * 2
     assert Bucket.signing_client is None
 
 
@@ -294,7 +295,8 @@ async def test_init_minio_client_builds_public_signing_client_with_region(
 ):
     signing = MagicMock(name="signing")
     with patch(
-        "app.infra.minio.Minio", side_effect=[mock_minio_client, signing]
+        "app.infra.minio.Minio",
+        side_effect=[mock_minio_client, MagicMock(name="streaming"), signing],
     ) as minio_cls:
         mock_minio_client.bucket_exists.return_value = True
         await init_minio_client(
@@ -307,8 +309,8 @@ async def test_init_minio_client_builds_public_signing_client_with_region(
             region="eu-west-3",
         )
 
-    assert minio_cls.call_count == 2
-    args, kwargs = minio_cls.call_args_list[1]
+    assert minio_cls.call_count == 3
+    args, kwargs = minio_cls.call_args_list[2]
     assert args == ("s3.example.test",)
     assert kwargs["access_key"] == "root"
     assert kwargs["secret_key"] == "password"

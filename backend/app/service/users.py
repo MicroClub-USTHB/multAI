@@ -22,7 +22,7 @@ from app.core.config import settings
 from app.core.vector import vector_literal
 from app.infra.redis import RedisClient
 from app.infra.nats import NatsClient
-from app.infra.minio import Bucket, IMAGES_BUCKET_NAME
+from app.infra.minio import Bucket, IMAGES_BUCKET_NAME, ObjectStream
 from app.schema.request.mobile.auth import (
     MobileLoginRequest,
     MobileRegisterRequest,
@@ -864,14 +864,14 @@ class AuthService:
         except Exception:
             return data, content_type, filename
 
-    async def get_avatar_bytes(self, *, user_id: uuid.UUID) -> tuple[bytes, str, str]:
+    async def open_avatar(self, *, user_id: uuid.UUID) -> ObjectStream:
         user = await self.get_user(user_id=user_id)
         if not user.avatar_key:
             raise AppException.not_found("No avatar set")
 
         bucket = Bucket(IMAGES_BUCKET_NAME, "avatars")
         try:
-            return await bucket.get(user.avatar_key)
+            return await bucket.open(user.avatar_key)
         except HTTPException:
             raise
         except Exception as exc:

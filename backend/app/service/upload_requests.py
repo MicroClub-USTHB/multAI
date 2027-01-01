@@ -21,10 +21,11 @@ from app.infra.google_drive import (
     GoogleDriveFileDownload,
     GoogleDriveFileMetadata,
 )
+from app.infra.minio import ObjectStream
 from app.infra.nats import NatsClient, NatsSubjects
 from app.schema.internal.uploads import DirectFileInput, UploadPhotoInput
 from app.service.audit import AuditService
-from app.service.staged_upload_storage import PreviewObject, StagedUploadStorageService
+from app.service.staged_upload_storage import StagedUploadStorageService
 from app.service.staff_drive import StaffDriveService
 from app.service.staff_notifications import StaffNotificationsService
 from db.generated import photos as photo_queries
@@ -1724,7 +1725,7 @@ class UploadRequestsService:
         request_id: uuid.UUID,
         photo_id: uuid.UUID,
         current_staff_user: StaffUser,
-    ) -> PreviewObject:
+    ) -> ObjectStream:
         upload_request = await self.upload_request_querier.get_upload_request_by_id(
             id=request_id
         )

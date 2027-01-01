@@ -6,6 +6,7 @@ from fastapi import HTTPException
 
 from app.core.http_cache import etag_matches, photo_etag
 from app.router.mobile.photos import get_photo_image
+from tests.asgi_body import body_of, stream_of
 
 
 def _photo() -> MagicMock:
@@ -18,8 +19,8 @@ def _photo() -> MagicMock:
 def _container(photo: MagicMock) -> MagicMock:
     container = MagicMock()
     container.user_photo_service.get_viewable_photo = AsyncMock(return_value=photo)
-    container.user_photo_service.read_photo = AsyncMock(
-        return_value=(b"jpeg-bytes", "p.jpg", "image/jpeg")
+    container.user_photo_service.open_photo = AsyncMock(
+        return_value=stream_of(b"jpeg-bytes", "p.jpg", "image/jpeg")
     )
     return container
 
@@ -47,7 +48,7 @@ async def test_first_load_sends_the_image_with_its_tag() -> None:
     res = await _get(container, photo)
 
     assert res.status_code == 200
-    assert res.body == b"jpeg-bytes"
+    assert await body_of(res) == b"jpeg-bytes"
     assert res.headers["etag"] == photo_etag(photo.id, photo.storage_key)
     assert res.headers["cache-control"] == "private, no-cache"
 
@@ -63,7 +64,7 @@ async def test_an_image_the_member_holds_is_not_sent_again() -> None:
 
     assert res.status_code == 304
     assert res.body == b""
-    container.user_photo_service.read_photo.assert_not_awaited()
+    container.user_photo_service.open_photo.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -76,7 +77,7 @@ async def test_access_is_checked_even_for_a_cached_copy() -> None:
         await _get(
             container, photo, if_none_match=photo_etag(photo.id, photo.storage_key)
         )
-    container.user_photo_service.read_photo.assert_not_awaited()
+    container.user_photo_service.open_photo.assert_not_awaited()
 
 
 def test_etag_matching() -> None:

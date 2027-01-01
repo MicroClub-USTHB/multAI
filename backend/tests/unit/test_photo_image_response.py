@@ -6,10 +6,10 @@ import pytest
 from app.core.http_cache import photo_etag
 from app.router.photo_image import photo_image_response
 from app.service.photo_variants import PhotoSize
+from tests.asgi_body import body_of, stream_of
 
 PHOTO_ID = uuid.uuid4()
 KEY = "events/e/p.jpg"
-ORIGINAL = (b"original-bytes", "p.jpg", "image/jpeg")
 
 
 def _request(if_none_match: str | None = None) -> MagicMock:
@@ -19,18 +19,24 @@ def _request(if_none_match: str | None = None) -> MagicMock:
 
 
 async def _get(size, *, variant=b"webp-bytes", if_none_match=None):
-    read_variant = AsyncMock(return_value=variant)
-    read_original = AsyncMock(return_value=ORIGINAL)
+    open_variant = AsyncMock(
+        return_value=None
+        if variant is None
+        else stream_of(variant, "v.webp", "image/webp")
+    )
+    open_original = AsyncMock(
+        return_value=stream_of(b"original-bytes", "p.jpg", "image/jpeg")
+    )
     res = await photo_image_response(
         request=_request(if_none_match),
         photo_id=PHOTO_ID,
         storage_key=KEY,
         size=size,
         cache_control="private, no-cache",
-        read_variant=read_variant,
-        read_original=read_original,
+        open_variant=open_variant,
+        open_original=open_original,
     )
-    return res, read_variant, read_original
+    return res, open_variant, open_original
 
 
 @pytest.mark.asyncio
@@ -38,7 +44,7 @@ async def test_a_thumbnail_is_served_when_it_exists() -> None:
     res, _, read_original = await _get(PhotoSize.THUMB)
 
     assert res.status_code == 200
-    assert res.body == b"webp-bytes"
+    assert await body_of(res) == b"webp-bytes"
     assert res.media_type == "image/webp"
     assert res.headers["etag"] == photo_etag(PHOTO_ID, KEY, "thumb")
     read_original.assert_not_awaited()
@@ -48,7 +54,7 @@ async def test_a_thumbnail_is_served_when_it_exists() -> None:
 async def test_without_a_thumbnail_the_original_is_served_under_its_own_tag() -> None:
     res, _, read_original = await _get(PhotoSize.THUMB, variant=None)
 
-    assert res.body == b"original-bytes"
+    assert await body_of(res) == b"original-bytes"
     assert res.media_type == "image/jpeg"
     assert res.headers["etag"] == photo_etag(PHOTO_ID, KEY)
     read_original.assert_awaited_once()
@@ -81,14 +87,14 @@ async def test_a_thumbnail_made_later_replaces_the_fallback() -> None:
     res, _, _ = await _get(PhotoSize.THUMB, if_none_match=photo_etag(PHOTO_ID, KEY))
 
     assert res.status_code == 200
-    assert res.body == b"webp-bytes"
+    assert await body_of(res) == b"webp-bytes"
 
 
 @pytest.mark.asyncio
 async def test_the_original_by_default_never_looks_for_a_variant() -> None:
     res, read_variant, _ = await _get(PhotoSize.ORIGINAL)
 
-    assert res.body == b"original-bytes"
+    assert await body_of(res) == b"original-bytes"
     assert res.headers["etag"] == photo_etag(PHOTO_ID, KEY)
     read_variant.assert_not_awaited()
 

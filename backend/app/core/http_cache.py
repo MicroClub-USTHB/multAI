@@ -27,6 +27,12 @@ def photo_etag(photo_id: UUID, storage_key: str, variant: str | None = None) -> 
     return f'"{digest[:32]}"'
 
 
+def storage_etag(tag: str) -> str:
+    """Tag of a file whose bytes can be replaced, from storage's own tag of
+    them: known before the file is read."""
+    return f'"{hashlib.sha256(tag.encode()).hexdigest()[:32]}"'
+
+
 def etag_matches(if_none_match: str | None, etag: str) -> bool:
     """Whether an If-None-Match header names this entity tag (weak or not)."""
     if not if_none_match:

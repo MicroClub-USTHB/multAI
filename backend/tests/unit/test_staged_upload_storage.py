@@ -5,7 +5,9 @@ the storage service reads the bytes."""
 
 import pytest
 
+from app.infra.minio import ObjectStream
 from app.service.staged_upload_storage import StagedUploadStorageService
+from tests.asgi_body import stream_of
 
 JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + b"\x00" * 64
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -27,6 +29,9 @@ class _Bucket:
         self.lengths.append(length)
         data = self.data[:length] if length else self.data
         return data, "a.jpg", self.content_type
+
+    async def open(self, object_name: str) -> ObjectStream:
+        return stream_of(self.data, "a.jpg", self.content_type)
 
 
 def _storage(data: bytes, content_type: str) -> StagedUploadStorageService:
@@ -80,7 +85,7 @@ async def test_preview_of_a_photo_keeps_its_type():
     preview = await _storage(PNG, "image/png").get_preview("staging/k")
 
     assert preview.content_type == "image/png"
-    assert preview.data == PNG
+    assert b"".join([chunk async for chunk in preview.chunks()]) == PNG
 
 
 async def test_preview_does_not_call_other_bytes_a_photo():
