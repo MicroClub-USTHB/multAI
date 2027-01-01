@@ -21,10 +21,13 @@ SELECT * FROM photo_approvals WHERE photo_id = $1;
 
 -- name: ExpireStaleApprovals :many
 -- Never a photo someone refused: that one waits for the team.
+-- Never a photo without a stored face (analysis queued, failed or not
+-- finished): approved, it would be open to the whole event.
 WITH stale_photos AS (
 SELECT id FROM photos
 WHERE status = 'pending'
 AND created_at < now() - make_interval(days => sqlc.arg('timeout_days')::int)
+AND EXISTS (SELECT 1 FROM photo_faces f WHERE f.photo_id = photos.id)
 AND NOT EXISTS (
   SELECT 1 FROM photo_reviews r WHERE r.photo_id = photos.id AND r.status = 'pending'
 )
