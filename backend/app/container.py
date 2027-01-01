@@ -269,6 +269,8 @@ class Container:
 
 
 async def get_container(
-    conn: sqlalchemy.ext.asyncio.AsyncConnection = Depends(get_db),
+    # "function": commit before the response is sent, not after, so the client's
+    # next request finds what this one wrote.
+    conn: sqlalchemy.ext.asyncio.AsyncConnection = Depends(get_db, scope="function"),
 ) -> Container:
     return Container(conn)

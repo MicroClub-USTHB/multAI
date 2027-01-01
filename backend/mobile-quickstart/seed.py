@@ -143,7 +143,8 @@ async def reset_minio(minio: Minio) -> None:
     print("Clearing MinIO seed objects...")
     objects = minio.list_objects(IMAGES_BUCKET, prefix="seed/", recursive=True)
     async for obj in objects:
-        await minio.remove_object(IMAGES_BUCKET, obj.object_name)
+        if obj.object_name:
+            await minio.remove_object(IMAGES_BUCKET, obj.object_name)
     print("  MinIO seed objects cleared\n")
 
 

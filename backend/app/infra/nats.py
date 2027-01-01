@@ -5,7 +5,7 @@ from typing import Any, Callable, Optional
 from nats.aio.client import Client as NATS
 from nats.js.client import JetStreamContext
 from nats.js.api import ConsumerConfig, DeliverPolicy, AckPolicy, StreamConfig
-from nats.js.errors import NotFoundError
+from nats.js.errors import APIError, NotFoundError
 from nats.aio.msg import Msg
 from pydantic import BaseModel
 
@@ -326,7 +326,7 @@ class NatsClient:
         js = NatsClient._js
         assert js is not None
         try:
-            await js.stream_info(stream_name)
+            info = await js.stream_info(stream_name)
         except NotFoundError:
             await js.add_stream(  # type: ignore
                 name=stream_name,
@@ -335,3 +335,16 @@ class NatsClient:
                     subjects=subjects,
                 ),
             )
+            return
+
+        # A stream holds one subject per kind of message, and each publisher and
+        # worker only names its own: add the ones an existing stream lacks.
+        missing = [s for s in subjects if s not in (info.config.subjects or [])]
+        if not missing:
+            return
+        info.config.subjects = [*(info.config.subjects or []), *missing]
+        try:
+            await js.update_stream(config=info.config)
+        except APIError as exc:
+            # E.g. a wildcard already covers them: publishing will tell.
+            logger.warning("Could not add %s to stream %s: %s", missing, stream_name, exc)
