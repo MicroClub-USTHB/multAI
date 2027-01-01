@@ -6,6 +6,10 @@
    Five wrong codes burn the code.
 3. `reset(token, password)`: the password changes and every session of the
    member is signed out.
+
+The code is always random and e-mailed. The fixed registration codes
+(OTP_FIXED_CODE, DEV_OTP_BYPASS_CODE) must never apply here: they would let
+anyone take over an account by knowing its address.
 """
 
 import hashlib
@@ -47,12 +51,10 @@ class PasswordResetService:
         user_querier: user_queries.AsyncQuerier,
         session_querier: session_queries.AsyncQuerier,
         redis: RedisClient,
-        fixed_code: str | None = None,
     ) -> None:
         self.user_querier = user_querier
         self.session_querier = session_querier
         self.redis = redis
-        self.fixed_code = fixed_code
 
     async def request_code(self, email: str) -> None:
         user = await self.user_querier.get_user_by_email(email=email)
@@ -60,12 +62,9 @@ class PasswordResetService:
         if not user or not user.hashed_password or user.blocked:
             logger.info("password reset asked for an address without a password account")
             return
-        code = self.fixed_code or "".join(secrets.choice("0123456789") for _ in range(6))
+        code = "".join(secrets.choice("0123456789") for _ in range(6))
         await self.redis.set(_code_key(email), code, expire=CODE_TTL)
         await self.redis.delete(_attempts_key(email))
-        if self.fixed_code:
-            logger.warning("fixed password-reset code in use, no email sent to %s", email)
-            return
         await NatsClient.js_publish(
             "email.send_otp",
             json.dumps({"email": email, "otp": code, "purpose": "password_reset"}).encode(),
