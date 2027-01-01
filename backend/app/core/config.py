@@ -8,8 +8,12 @@ from pydantic import field_validator
 
 class Settings(BaseSettings):
     app_name: str = "multAI"
-    environment: str = "dev"
-    debug: bool = True
+    # The defaults are the production values, so a server .env that leaves these
+    # out stays safe. Development asks for environment=dev (fixed sign-up code,
+    # codes logged without an email key, cookies without Secure) and debug=true
+    # (/docs, SQL statements and their parameters in the logs).
+    environment: str = "production"
+    debug: bool = False
     FRONTEND_URL: str = ""  # falls back to CORS_ORIGINS[0] when empty
     CORS_ORIGINS: list[str] = [
         "http://localhost:3000",
@@ -211,7 +215,7 @@ class Settings(BaseSettings):
     @classmethod
     def _parse_debug(cls, value):  # type: ignore[no-untyped-def]
         if value is None:
-            return True
+            return False
         if isinstance(value, str):
             lowered = value.strip().lower()
             if lowered in {"release", "prod", "production", "false", "0", "no"}:

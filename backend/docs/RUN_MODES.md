@@ -2,6 +2,11 @@
 
 There are three ways to run the backend. Pick the one that matches what you are trying to do.
 
+The code defaults to production (`environment=production`, `debug=false`). For local work
+your env file needs `environment=dev` and `debug=true`, as the example files have; add them
+to a `.env` or `.env.staging` you copied before they did. Without them, sign-up needs a real
+email key, `/docs` is not served and cookies need HTTPS or `localhost`.
+
 ## 1) Backend Dev Mode (Hot Reload)
 
 Use this for normal backend development.
