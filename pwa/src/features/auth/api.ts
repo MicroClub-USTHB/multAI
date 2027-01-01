@@ -5,6 +5,7 @@ import {
   apiJson,
   CSRF_HEADER,
   errorMessage,
+  isSessionOver,
   NETWORK_ERROR,
   setAccessToken,
   type WebAuthResponse,
@@ -83,12 +84,20 @@ export function resendOtp(email: string): Promise<unknown> {
   return apiJson('/user/auth/register/resend-otp', { body: { email }, method: 'POST' })
 }
 
+/** Throws, and keeps the access token, unless the session is over on the server. */
 export async function logout(): Promise<void> {
   try {
-    await apiFetch('/user/auth/web/logout', { headers: CSRF_HEADER, method: 'POST' })
-  } finally {
-    setAccessToken(null)
+    const res = await apiFetch('/user/auth/web/logout', { headers: CSRF_HEADER, method: 'POST' })
+    // A blocked account is refused here: signed out only if the refresh is refused too.
+    if (!res.ok && !(res.status === 403 && (await isSessionOver()))) {
+      throw new ApiError(res.status, await errorMessage(res))
+    }
+  } catch (error) {
+    // apiFetch gives up with a 401 when the refresh is refused: already signed out.
+    const alreadyOut = error instanceof ApiError && error.status === 401
+    if (!alreadyOut) throw error
   }
+  setAccessToken(null)
 }
 
 export function fetchMe(): Promise<Me> {
