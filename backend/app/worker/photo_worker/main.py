@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import Enum
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.container import Container
@@ -32,6 +33,7 @@ from app.service.face_embedding import (
 )
 from app.service.face_match import SingleFaceMatchService
 from app.service.photo_variants import PhotoVariantService
+from app.service.single_member_photo import goes_straight_to_member
 from app.service.user_notification import UserNotificationService
 from app.worker.photo_worker.schema.event import PhotoProcessEvent
 from app.worker.photo_worker.settings import settings as worker_settings
@@ -41,7 +43,8 @@ from db.generated import photos as photo_queries
 from db.generated import processing_jobs as processing_job_queries
 from db.generated import staff_user as staff_user_queries
 from db.generated import photo_processing_dlq as photo_dlq_queries
-from db.generated.photo_faces import InsertPhotoFaceWithApprovalParams
+from db.generated import photo_approvals as photo_approval_queries
+from db.generated.photo_faces import InsertPhotoFaceFindMemberParams
 
 if TYPE_CHECKING:
     from app.service.photo_approval import PhotoApprovalService
@@ -93,7 +96,11 @@ class PhotoWorker:
         processing_job_querier: processing_job_queries.AsyncQuerier | None = None,
         preferences_service: "UserPreferencesService | None" = None,
         approval_service: "PhotoApprovalService | None" = None,
+        photo_approval_querier: photo_approval_queries.AsyncQuerier | None = None,
     ) -> None:
+        self._approval_querier = (
+            photo_approval_querier or photo_approval_queries.AsyncQuerier(conn)
+        )
         self._preferences = preferences_service
         self._approval_service = approval_service
         self._conn = conn
@@ -341,34 +348,123 @@ class PhotoWorker:
             "Processing group photo %s with %d faces", event.photo_id, len(faces)
         )
 
-        approvals_created = 0
-        # Issue #145: members who auto-approve group photos; decided once every
-        # approval of the photo exists, so the photo can go out at once.
-        auto_approvers: list[uuid.UUID] = []
-
+        # The member each face looks most like; a member who looks like
+        # several faces keeps the closest one.
+        closest: dict[uuid.UUID, tuple[uuid.UUID, float, DetectedFace]] = {}
         for face_index, face in enumerate(faces):
-            bbox_json = self._bbox_of(face).model_dump_json(exclude_none=True)
-
-            embedding_literal = vector_literal(face.embedding)
-
-            approval = await self._photo_face_querier.insert_photo_face_with_approval(
-                InsertPhotoFaceWithApprovalParams(
+            row = await self._photo_face_querier.insert_photo_face_find_member(
+                InsertPhotoFaceFindMemberParams(
                     photo_id=event.photo_id,
                     face_index=face_index,
-                    column_3=embedding_literal,
-                    face_embedding=worker_settings.similarity_threshold,
-                    bbox=bbox_json,
-                    decision=PhotoApprovalDecision.PENDING.value,
+                    embedding=vector_literal(face.embedding),
+                    bbox=self._bbox_of(face).model_dump_json(exclude_none=True),
+                    max_distance=worker_settings.similarity_threshold,
                 )
             )
-
-            if approval is None:
+            if row is None or row.user_id is None:
                 logger.info(
                     "No match for face %d in photo %s", face_index, event.photo_id
                 )
                 continue
+            known = closest.get(row.user_id)
+            if known is None or row.distance < known[1]:
+                closest[row.user_id] = (row.photo_face_id, row.distance, face)
 
-            approvals_created += 1
+        if not closest:
+            logger.info(
+                "No users matched in group photo %s, leaving as pending", event.photo_id
+            )
+            return False
+
+        # Members already on it: the photo may be analysed twice.
+        on_photo = {
+            user_id
+            async for user_id in self._photo_face_querier.list_members_on_photo(
+                photo_id=event.photo_id
+            )
+        }
+        if len(closest) == 1 and await self._give_to_single_member(
+            event, faces, closest, on_photo
+        ):
+            return True
+        await self._ask_members(
+            event, [u for u in closest if u not in on_photo], bool(on_photo)
+        )
+        return True
+
+    async def _give_to_single_member(
+        self,
+        event: PhotoProcessEvent,
+        faces: list[DetectedFace],
+        closest: dict[uuid.UUID, tuple[uuid.UUID, float, DetectedFace]],
+        on_photo: set[uuid.UUID],
+    ) -> bool:
+        """The only member recognised gets the photo like a photo of them
+        alone, when single_member_photo says so. False: ask them instead."""
+        ((user_id, (photo_face_id, distance, face)),) = closest.items()
+        if on_photo == {user_id}:
+            # Already theirs (or already asked) from a previous analysis.
+            return True
+        straight = goes_straight_to_member(
+            distance=distance,
+            member_face_area=_detected_area(face),
+            face_areas=[_detected_area(f) for f in faces],
+            other_members_on_photo=len(on_photo - {user_id}),
+        )
+        logger.info(
+            "single_member_decision photo_id=%s user_id=%s distance=%.4f "
+            "face_share=%s decision=%s",
+            event.photo_id,
+            user_id,
+            distance,
+            _face_share(face, faces),
+            "own" if straight else "approval",
+        )
+        if not straight:
+            return False
+        await self._photo_face_querier.create_face_match(
+            photo_face_id=photo_face_id, user_id=user_id, confidence=distance
+        )
+        await self._photo_querier.update_photo_status(
+            id=event.photo_id, status="approved"
+        )
+        try:
+            await self._notification_service.create_notification(
+                user_id=user_id,
+                type="face_match",
+                payload={"photo_id": str(event.photo_id)},
+            )
+        except SQLAlchemyError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "Failed to notify user %s for photo %s: %s",
+                user_id,
+                event.photo_id,
+                exc,
+            )
+        return True
+
+    async def _ask_members(
+        self,
+        event: PhotoProcessEvent,
+        user_ids: list[uuid.UUID],
+        others_on_photo: bool,
+    ) -> None:
+        """Ask each member to approve the photo, as for any group photo."""
+        # Issue #145: members who auto-approve group photos; decided once every
+        # approval of the photo exists, so the photo can go out at once.
+        auto_approvers: list[uuid.UUID] = []
+        asked = 0
+        for user_id in user_ids:
+            approval = await self._approval_querier.create_photo_approval(
+                photo_id=event.photo_id,
+                user_id=user_id,
+                decision=PhotoApprovalDecision.PENDING.value,
+            )
+            if approval is None:
+                continue
+            asked += 1
 
             if self._preferences is not None and self._approval_service is not None:
                 prefs = await self._preferences.get(approval.user_id)
@@ -405,6 +501,13 @@ class PhotoWorker:
                     exc,
                 )
 
+        if asked and others_on_photo:
+            # Someone already had it: hidden again until the new member
+            # answers, like any group photo.
+            await self._photo_querier.update_photo_status(
+                id=event.photo_id, status="pending"
+            )
+
         for user_id in auto_approvers:
             try:
                 await self._approval_service.decide(  # type: ignore[union-attr]
@@ -420,12 +523,6 @@ class PhotoWorker:
                     event.photo_id,
                     exc,
                 )
-
-        if approvals_created == 0:
-            logger.info(
-                "No users matched in group photo %s, leaving as pending", event.photo_id
-            )
-        return approvals_created > 0
 
     @staticmethod
     def _bbox_of(face: DetectedFace) -> BBoxPayload:
@@ -671,3 +768,19 @@ async def _close_minio() -> None:
 
 if __name__ == "__main__":
     asyncio.run(run_worker())
+
+
+def _detected_area(face: DetectedFace) -> float | None:
+    x1, y1, x2, y2 = (float(v) for v in face.bbox[:4])
+    if x2 <= x1 or y2 <= y1:
+        return None
+    return (x2 - x1) * (y2 - y1)
+
+
+def _face_share(face: DetectedFace, faces: list[DetectedFace]) -> str:
+    """The face's area as a share of the largest face, for the logs."""
+    area = _detected_area(face)
+    largest = max((a for a in map(_detected_area, faces) if a is not None), default=None)
+    if area is None or not largest:
+        return "n/a"
+    return f"{area / largest:.2f}"

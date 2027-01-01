@@ -1,12 +1,14 @@
 import io
 import json
 import urllib.error
+from email.message import Message
 from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
 
 from app.infra.google_drive import (
+    DriveFileTooLarge,
     GoogleDriveClient,
     GoogleDriveFileMetadata,
 )
@@ -316,3 +318,97 @@ async def test_search_files_filters():
             or "mimeType contains 'image/'"
             in urllib.parse.unquote(request_obj.full_url)
         )
+
+
+def _file(size_bytes: int) -> GoogleDriveFileMetadata:
+    return GoogleDriveFileMetadata(
+        id="file_123", name="photo.jpg", mime_type="image/jpeg", size_bytes=size_bytes
+    )
+
+
+def _body(data: bytes, *, declared: int | None):
+    """A Drive response: urlopen's object, with or without a Content-Length."""
+    stream = io.BytesIO(data)
+    response = MagicMock()
+    response.read.side_effect = stream.read
+    response.headers = Message()
+    response.headers["Content-Type"] = "image/jpeg"
+    if declared is not None:
+        response.headers["Content-Length"] = str(declared)
+    response.__enter__.return_value = response
+    return response
+
+
+@pytest.mark.asyncio
+async def test_a_file_listed_over_the_limit_is_not_downloaded():
+    with patch("urllib.request.urlopen") as mock_urlopen:
+        with pytest.raises(DriveFileTooLarge):
+            await GoogleDriveClient.download_file(
+                access_token="tok",
+                file_id="file_123",
+                metadata=_file(1001),
+                max_bytes=1000,
+            )
+    mock_urlopen.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_body_announced_over_the_limit_is_not_read():
+    response = _body(b"x" * 5000, declared=5000)
+    with patch("urllib.request.urlopen", return_value=response):
+        with pytest.raises(DriveFileTooLarge):
+            await GoogleDriveClient.download_file(
+                access_token="tok",
+                file_id="file_123",
+                metadata=_file(10),
+                max_bytes=1000,
+            )
+    response.read.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_body_of_unknown_length_stops_at_the_limit():
+    response = _body(b"x" * 5000, declared=None)
+    with patch("urllib.request.urlopen", return_value=response):
+        with pytest.raises(DriveFileTooLarge):
+            await GoogleDriveClient.download_file(
+                access_token="tok",
+                file_id="file_123",
+                metadata=_file(10),
+                max_bytes=1000,
+            )
+    response.read.assert_called_once_with(1001)
+
+
+@pytest.mark.parametrize("declared", [1000, None])
+@pytest.mark.asyncio
+async def test_a_file_at_the_limit_is_downloaded_whole(declared):
+    with patch(
+        "urllib.request.urlopen",
+        return_value=_body(b"x" * 1000, declared=declared),
+    ):
+        download = await GoogleDriveClient.download_file(
+            access_token="tok",
+            file_id="file_123",
+            metadata=_file(1000),
+            max_bytes=1000,
+        )
+    assert download.content == b"x" * 1000
+
+
+@pytest.mark.asyncio
+async def test_an_oversized_public_file_is_not_tried_again_through_the_api(
+    monkeypatch,
+):
+    monkeypatch.setattr("app.infra.google_drive._USERCONTENT_PAUSE_SECONDS", 0)
+    with patch(
+        "urllib.request.urlopen", return_value=_body(b"x" * 5000, declared=5000)
+    ) as mock_urlopen:
+        with pytest.raises(DriveFileTooLarge):
+            await GoogleDriveClient.download_file(
+                access_token=GoogleDriveClient.api_key_credential("key"),
+                file_id="file_123",
+                metadata=_file(10),
+                max_bytes=1000,
+            )
+    assert mock_urlopen.call_count == 1

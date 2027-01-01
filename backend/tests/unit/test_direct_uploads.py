@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
+from app.infra.minio import ObjectStat
 from app.schema.internal.uploads import DirectFileInput
 from app.service.staged_upload_storage import StoredObject
 from app.service.upload_requests import UploadRequestsService
@@ -50,8 +51,11 @@ def mock_staged_upload_storage():
         "staging/upload-requests/req1/photo1.jpg",
         "https://minio.local/signed-url",
     )
-    # What the stored file is, read from its first bytes.
+    # What the stored file is, read from its first bytes, and how big it is.
     mock.photo_type.return_value = "image/jpeg"
+    mock.stat_staging_object.return_value = ObjectStat(
+        size=1000, content_type="image/jpeg"
+    )
     return mock
 
 
@@ -465,6 +469,75 @@ async def test_approve_refuses_a_direct_upload_changed_into_something_else(
     )
     mock_photo_querier.create_photo.assert_not_awaited()
     mock_upload_request_querier.approve_upload_request.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_confirm_refuses_a_file_over_the_size_limit(
+    upload_requests_service,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+):
+    """The size declared at registration says nothing about what was sent."""
+    photo_id = uuid.uuid4()
+    request_id = uuid.uuid4()
+    mock_upload_request_querier.get_upload_request_by_id.return_value = _make_request(
+        request_id, uuid.uuid4(), mock_staff_user.id, uuid.uuid4()
+    )
+    mock_upload_request_photo_querier.get_upload_request_photo_by_id.return_value = (
+        _make_photo(photo_id, request_id, transfer_status="pending_upload")
+    )
+    mock_staged_upload_storage.stat_staging_object.return_value = ObjectStat(
+        size=20 * 1024 * 1024 + 1, content_type="image/jpeg"
+    )
+
+    with pytest.raises(HTTPException) as raised:
+        await upload_requests_service.confirm_direct_upload(
+            photo_id=photo_id, requested_by=mock_staff_user
+        )
+
+    assert raised.value.status_code == 400
+    assert "exceeds maximum allowed size" in raised.value.detail
+    mock_upload_request_photo_querier.confirm_upload_request_photo_transfer.assert_not_awaited()
+    mock_upload_request_photo_querier.fail_upload_request_photo_transfer.assert_awaited_once_with(
+        id=photo_id
+    )
+
+
+@pytest.mark.asyncio
+async def test_approve_refuses_a_direct_upload_grown_past_the_size_limit(
+    upload_requests_service,
+    mock_upload_request_querier,
+    mock_upload_request_photo_querier,
+    mock_photo_querier,
+    mock_staged_upload_storage,
+    mock_staff_user,
+):
+    request_id = _approvable_request(
+        mock_upload_request_querier,
+        mock_upload_request_photo_querier,
+        mock_staff_user,
+        source="direct",
+    )
+    mock_staged_upload_storage.promote_to_final.return_value = "events/e1/p1.jpg"
+    mock_staged_upload_storage.stat_staging_object.return_value = ObjectStat(
+        size=20 * 1024 * 1024 + 1, content_type="image/jpeg"
+    )
+
+    with pytest.raises(HTTPException) as raised:
+        await upload_requests_service.approve_request(
+            request_id=request_id, approved_by=mock_staff_user
+        )
+
+    assert raised.value.status_code == 400
+    mock_staged_upload_storage.stat_staging_object.assert_awaited_once_with(
+        "events/e1/p1.jpg"
+    )
+    mock_staged_upload_storage.delete_storage_key.assert_awaited_once_with(
+        "events/e1/p1.jpg"
+    )
+    mock_photo_querier.create_photo.assert_not_awaited()
 
 
 @pytest.mark.asyncio

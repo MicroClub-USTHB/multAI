@@ -21,10 +21,13 @@ SELECT * FROM photo_approvals WHERE photo_id = $1;
 
 -- name: ExpireStaleApprovals :many
 -- Never a photo someone refused: that one waits for the team.
+-- Never a photo without a stored face (analysis queued, failed or not
+-- finished): approved, it would be open to the whole event.
 WITH stale_photos AS (
 SELECT id FROM photos
 WHERE status = 'pending'
 AND created_at < now() - make_interval(days => sqlc.arg('timeout_days')::int)
+AND EXISTS (SELECT 1 FROM photo_faces f WHERE f.photo_id = photos.id)
 AND NOT EXISTS (
   SELECT 1 FROM photo_reviews r WHERE r.photo_id = photos.id AND r.status = 'pending'
 )
@@ -78,3 +81,41 @@ ORDER BY p.created_at ASC;
 UPDATE photo_approvals
 SET decision = 'overruled'
 WHERE photo_id = $1 AND decision <> 'approved';
+
+-- name: ListSingleMemberPendingPhotos :many
+-- Group photos waiting for the OK of a single member, with nobody else on
+-- them (asked or matched) and no request to remove them: those the
+-- single-member rule may give straight to that member. With the face of the
+-- photo that looks most like the member, and how close it is.
+SELECT pa.photo_id,
+       pa.user_id,
+       closest.id AS photo_face_id,
+       closest.distance::float8 AS distance
+FROM photo_approvals pa
+JOIN photos p ON p.id = pa.photo_id
+JOIN users u ON u.id = pa.user_id
+CROSS JOIN LATERAL (
+    SELECT pf.id, (pf.embedding <=> u.face_embedding) AS distance
+    FROM photo_faces pf
+    WHERE pf.photo_id = pa.photo_id
+    ORDER BY pf.embedding <=> u.face_embedding
+    LIMIT 1
+) closest
+WHERE pa.decision = 'pending'
+  AND p.status = 'pending'
+  AND u.face_embedding IS NOT NULL
+  AND u.deleted_at IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM photo_approvals other
+      WHERE other.photo_id = pa.photo_id AND other.user_id <> pa.user_id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM face_matches fm
+      JOIN photo_faces linked ON linked.id = fm.photo_face_id
+      WHERE linked.photo_id = pa.photo_id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM photo_reviews r
+      WHERE r.photo_id = pa.photo_id AND r.status = 'pending'
+  )
+ORDER BY pa.user_id, pa.photo_id;

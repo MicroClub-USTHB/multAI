@@ -8,8 +8,12 @@ from pydantic import field_validator
 
 class Settings(BaseSettings):
     app_name: str = "multAI"
-    environment: str = "dev"
-    debug: bool = True
+    # The defaults are the production values, so a server .env that leaves these
+    # out stays safe. Development asks for environment=dev (fixed sign-up code,
+    # codes logged without an email key, cookies without Secure) and debug=true
+    # (/docs, SQL statements and their parameters in the logs).
+    environment: str = "production"
+    debug: bool = False
     FRONTEND_URL: str = ""  # falls back to CORS_ORIGINS[0] when empty
     CORS_ORIGINS: list[str] = [
         "http://localhost:3000",
@@ -119,6 +123,10 @@ class Settings(BaseSettings):
     FACE_EMBEDDING_CTX_ID: int = 0
     FACE_EMBEDDING_DET_WIDTH: int = 640
     FACE_EMBEDDING_DET_HEIGHT: int = 640
+    # Sign-up photos farther apart than this (cosine distance, between any two)
+    # are taken for different people and refused. Not the match threshold:
+    # two photos of one person are usually under 0.7, two people around 1.0.
+    ENROLLMENT_SAME_PERSON_MAX_DISTANCE: float = 0.8
 
     # Google Drive OAuth
     # API key (Drive API only) for reading folders shared as "anyone with the link".
@@ -211,7 +219,7 @@ class Settings(BaseSettings):
     @classmethod
     def _parse_debug(cls, value):  # type: ignore[no-untyped-def]
         if value is None:
-            return True
+            return False
         if isinstance(value, str):
             lowered = value.strip().lower()
             if lowered in {"release", "prod", "production", "false", "0", "no"}:

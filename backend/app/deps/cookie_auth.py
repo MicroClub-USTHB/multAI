@@ -1,18 +1,44 @@
 from typing import Annotated
-from fastapi import Cookie, Depends
+from fastapi import Cookie, Depends, Header, Request
 from app.container import Container, get_container
 from app.core.exceptions import AppException
 from app.service.mcdi_roles import resolve_staff_identity, resolve_staff_role
 from db.generated.models import StaffRole, StaffUser
 
 
+STAFF_CSRF_HEADER_VALUE = "multai-web"
+
+
 def _role_value(role: object) -> str:
     return getattr(role, "value", str(role))
 
 
+def get_staff_token(
+    request: Request,
+    token: Annotated[str | None, Cookie(alias="access_token")] = None,
+    x_requested_with: Annotated[str | None, Header()] = None,
+) -> str | None:
+    """The staff cookie. Read it only through here.
+
+    The browser sends it with requests from any microclub.info page, so a write
+    must also carry X-Requested-With: another origin cannot add that header
+    without a CORS preflight, which fails. A GET that changes state is not
+    covered.
+    """
+    if (
+        token is not None
+        and request.method not in ("GET", "HEAD", "OPTIONS")
+        and x_requested_with != STAFF_CSRF_HEADER_VALUE
+    ):
+        raise AppException.forbidden(
+            "Missing X-Requested-With header. Reload the page and try again."
+        )
+    return token
+
+
 async def get_current_staff_user(
     container: Annotated[Container, Depends(get_container)],
-    token: Annotated[str | None, Cookie(alias="access_token")] = None,
+    token: Annotated[str | None, Depends(get_staff_token)],
 ) -> StaffUser:
     if token is None:
         raise AppException.unauthorized("Authentication token required")

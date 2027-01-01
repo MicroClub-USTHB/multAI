@@ -76,6 +76,19 @@ async def test_a_stale_upload_that_is_not_a_photo_is_failed(querier, storage):
     querier.fail_upload_request_photo_transfer.assert_awaited_once_with(id=photo_id)
 
 
+async def test_a_stale_upload_over_the_size_limit_is_failed(querier, storage):
+    photo_id = _stale(querier)
+    storage.stat_staging_object.return_value = ObjectStat(
+        size=20 * 1024 * 1024 + 1, content_type="image/jpeg"
+    )
+    storage.photo_type.return_value = "image/jpeg"
+
+    await reconciler.run_reconcile_pass()
+
+    querier.confirm_upload_request_photo_transfer.assert_not_awaited()
+    querier.fail_upload_request_photo_transfer.assert_awaited_once_with(id=photo_id)
+
+
 async def test_a_stale_upload_that_never_arrived_is_failed(querier, storage):
     photo_id = _stale(querier)
     storage.stat_staging_object.return_value = None

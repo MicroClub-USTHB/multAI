@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import asyncio
+import tempfile
+from typing import IO
 from uuid import UUID
 
 from app.core.exceptions import AppException
 from app.core.logger import logger
 from app.infra.google_drive import GoogleDriveClient
-from app.infra.minio import Bucket, IMAGES_BUCKET_NAME
+from app.infra.minio import Bucket, IMAGES_BUCKET_NAME, ObjectStream
 from app.service.staff_drive import StaffDriveService
 from db.generated import photo_approvals as photo_approval_queries
 from db.generated.models import Photo
@@ -17,6 +20,14 @@ from db.generated.photos import (
     ListUserPhotosParams,
     ListUserPhotosRow,
 )
+
+
+def _temporary_file(data: bytes) -> IO[bytes]:
+    """A file holding ``data``, gone once closed."""
+    file = tempfile.TemporaryFile()
+    file.write(data)
+    file.seek(0)
+    return file
 
 
 class UserPhotoService:
@@ -127,6 +138,23 @@ class UserPhotoService:
         except Exception:
             logger.info("Photo %s not in bucket, trying Drive fallback", photo_id)
 
+        return await self._read_from_drive(photo)
+
+    async def open_photo(self, photo: Photo) -> ObjectStream:
+        """``read_photo`` for a response: read piece by piece as it is sent."""
+        try:
+            return await Bucket(IMAGES_BUCKET_NAME, "").open(photo.storage_key)
+        except Exception:
+            logger.info("Photo %s not in bucket, trying Drive fallback", photo.id)
+
+        data, filename, content_type = await self._read_from_drive(photo)
+        # On disk, so the bytes are not held while a slow client reads them.
+        file = await asyncio.to_thread(_temporary_file, data)
+        return ObjectStream.from_file(
+            file, size=len(data), content_type=content_type, filename=filename
+        )
+
+    async def _read_from_drive(self, photo: Photo) -> tuple[bytes, str, str]:
         # Fallback: photos.drive_file_id (set once drive_sync confirms an
         # approved direct-upload photo has been synced) takes priority since
         # it's the authoritative post-approval copy; upload_request_photos'
@@ -143,9 +171,11 @@ class UserPhotoService:
         # Get an access token from any active staff Drive connection
         access_token = await self._get_any_drive_token()
 
+        # Our own copy of the photo: nothing to refuse here.
         download = await GoogleDriveClient.download_file(
             access_token=access_token,
             file_id=drive_file_id,
+            max_bytes=None,
         )
         return download.content, download.metadata.name, download.metadata.mime_type
 

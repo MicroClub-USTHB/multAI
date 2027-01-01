@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import glob
 import os
-from collections.abc import AsyncIterable, AsyncIterator, Callable
+from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import List, Literal, Optional, Sequence, Tuple, TypedDict, TypeVar
 
@@ -16,6 +16,7 @@ from insightface.utils import ensure_available  # type: ignore[import-untyped]
 from app.core.config import settings
 from app.core.cpu import available_cpus
 from app.core.exceptions import AppException
+from app.core.logger import logger
 from fastapi import HTTPException
 from app.service.face_second_look import second_look
 
@@ -77,6 +78,23 @@ class UndecodableImage(HTTPException):
 def _area(bbox: Tuple[float, float, float, float]) -> float:
     left, top, right, bottom = bbox
     return float((right - left) * (bottom - top))
+
+
+NOT_ONE_PERSON = (
+    "Your photos don't all look like the same person. Retake them with only you "
+    "in the picture, in good light, without sunglasses, turning your head only "
+    "a little."
+)
+
+
+def _require_one_person(embeddings: np.ndarray) -> None:
+    """Every enrollment face must be close to every other one: averaged,
+    different people make a template that finds each of them in event photos."""
+    unit = embeddings / np.linalg.norm(embeddings, axis=1, keepdims=True)
+    farthest = float(1 - (unit @ unit.T).min())
+    if farthest > settings.ENROLLMENT_SAME_PERSON_MAX_DISTANCE:
+        logger.info("Enrollment refused: two photos are %.2f apart", farthest)
+        raise AppException.bad_request(NOT_ONE_PERSON)
 
 
 def decode_image(payload: FaceImagePayload) -> np.ndarray:
@@ -355,6 +373,7 @@ class FaceEmbeddingService:
             )
 
         stacked = np.stack(embeddings, axis=0)
+        _require_one_person(stacked)
         averaged = np.mean(stacked, axis=0)
 
         return averaged.astype(float).tolist()
@@ -422,10 +441,19 @@ class FaceEmbeddingService:
 
         return detected
 
-    async def check_enrollment_photo(self, payload: FaceImagePayload) -> "PhotoCheck":
+    async def check_enrollment_photo(
+        self, load: Callable[[], Awaitable[FaceImagePayload]]
+    ) -> "PhotoCheck":
         """Issue #148: is this one photo good enough to enrol with? Nothing is
-        stored. Same model as enrolment."""
-        return await asyncio.to_thread(self._check_enrollment_photo_sync, payload)
+        stored. Same model as enrolment, and the same single inference slot.
+
+        ``load`` reads the photo once it is its turn, so that waiting checks
+        hold nothing."""
+        async with self._slot():
+            payload = await load()
+            if not self._ready:
+                await self._blocking(self.prepare)
+            return await self._blocking(self._check_enrollment_photo_sync, payload)
 
     def _check_enrollment_photo_sync(self, payload: FaceImagePayload) -> "PhotoCheck":
         image = self._decode_image(payload)

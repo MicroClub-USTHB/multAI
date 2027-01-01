@@ -1,12 +1,11 @@
 from typing import Literal
-import hashlib
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
 from app.container import Container, get_container
-from app.core.http_cache import etag_matches
+from app.core.http_cache import etag_matches, storage_etag
 from app.core.stored_photo_response import stored_photo_response
 from app.deps.cookie_auth import (
     get_current_staff_user,
@@ -186,13 +185,12 @@ async def preview_upload_request_photo(
         photo_id=photo_id,
         current_staff_user=current_staff_user,
     )
-    etag = f'"{hashlib.sha256(preview.data).hexdigest()[:32]}"'
+    etag = storage_etag(preview.etag)
     headers = {"Cache-Control": "private, no-cache", "ETag": etag}
     if etag_matches(request.headers.get("if-none-match"), etag):
+        preview.close()
         return Response(status_code=304, headers=headers)
-    return stored_photo_response(
-        preview.data, preview.file_name, preview.content_type, headers
-    )
+    return stored_photo_response(preview, headers)
 
 
 @router.post("/{request_id}/approve", response_model=UploadRequestSchema)

@@ -183,8 +183,9 @@ async def check_enroll_photo(
         max_requests=30,
         window_seconds=60,
     )
-    payload = await _build_face_image_payload(file)
-    result = await container.face_embedding_service.check_enrollment_photo(payload)
+    result = await container.face_embedding_service.check_enrollment_photo(
+        lambda: _build_face_image_payload(file)
+    )
     return PhotoCheckResponse(ok=result.ok, reason=result.reason)
 
 

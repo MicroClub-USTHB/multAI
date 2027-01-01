@@ -9,7 +9,11 @@ import pytest
 from fastapi import HTTPException
 
 from app.core.exceptions import AppException
-from app.infra.google_drive import GoogleDriveFileDownload, GoogleDriveFileMetadata
+from app.infra.google_drive import (
+    DriveFileTooLarge,
+    GoogleDriveFileDownload,
+    GoogleDriveFileMetadata,
+)
 from app.schema.internal.uploads import UploadPhotoInput
 from app.service.staged_upload_storage import StoredObject
 from app.service.upload_requests import UploadRequestsService
@@ -277,6 +281,33 @@ async def test_a_file_gone_from_drive_is_skipped_and_the_others_kept(monkeypatch
     assert [(s.drive_file_id, s.file_name) for s in skipped] == [("f2", "f2.jpg")]
     assert "not found on Google Drive" in skipped[0].reason
     storage.delete_storage_key.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_file_over_the_size_limit_is_skipped():
+    async def fake_download(*, access_token, file_id, metadata=None):
+        if file_id == "f1":
+            raise DriveFileTooLarge()
+        return GoogleDriveFileDownload(metadata=_metadata(file_id), content=b"x")
+
+    service = _service(_storage())
+    skipped: list = []
+    with patch(
+        "app.service.upload_requests.GoogleDriveClient.download_file",
+        side_effect=fake_download,
+    ):
+        staged = await service._download_and_stage_photos(
+            upload_request_id=uuid.uuid4(),
+            photos=_inputs(3),
+            access_token="tok",
+            metadata_by_file_id={},
+            skipped_out=skipped,
+        )
+
+    assert [s.photo.drive_file_id for s in staged] == ["f0", "f2"]
+    assert [(s.drive_file_id, s.reason) for s in skipped] == [
+        ("f1", "Google Drive image exceeds maximum allowed size")
+    ]
 
 
 @pytest.mark.asyncio

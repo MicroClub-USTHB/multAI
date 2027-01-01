@@ -2,6 +2,7 @@
 # versions:
 #   sqlc v1.31.1
 # source: photo_approvals.sql
+import dataclasses
 from typing import AsyncIterator, Optional
 import uuid
 
@@ -41,6 +42,7 @@ WITH stale_photos AS (
 SELECT id FROM photos
 WHERE status = 'pending'
 AND created_at < now() - make_interval(days => :p1\\:\\:int)
+AND EXISTS (SELECT 1 FROM photo_faces f WHERE f.photo_id = photos.id)
 AND NOT EXISTS (
   SELECT 1 FROM photo_reviews r WHERE r.photo_id = photos.id AND r.status = 'pending'
 )
@@ -85,6 +87,50 @@ WHERE pa.user_id = :p1
   AND (:p2\\:\\:uuid IS NULL OR p.event_id = :p2)
 ORDER BY p.created_at ASC
 """
+
+
+LIST_SINGLE_MEMBER_PENDING_PHOTOS = """-- name: list_single_member_pending_photos \\:many
+SELECT pa.photo_id,
+       pa.user_id,
+       closest.id AS photo_face_id,
+       closest.distance\\:\\:float8 AS distance
+FROM photo_approvals pa
+JOIN photos p ON p.id = pa.photo_id
+JOIN users u ON u.id = pa.user_id
+CROSS JOIN LATERAL (
+    SELECT pf.id, (pf.embedding <=> u.face_embedding) AS distance
+    FROM photo_faces pf
+    WHERE pf.photo_id = pa.photo_id
+    ORDER BY pf.embedding <=> u.face_embedding
+    LIMIT 1
+) closest
+WHERE pa.decision = 'pending'
+  AND p.status = 'pending'
+  AND u.face_embedding IS NOT NULL
+  AND u.deleted_at IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM photo_approvals other
+      WHERE other.photo_id = pa.photo_id AND other.user_id <> pa.user_id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM face_matches fm
+      JOIN photo_faces linked ON linked.id = fm.photo_face_id
+      WHERE linked.photo_id = pa.photo_id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM photo_reviews r
+      WHERE r.photo_id = pa.photo_id AND r.status = 'pending'
+  )
+ORDER BY pa.user_id, pa.photo_id
+"""
+
+
+@dataclasses.dataclass()
+class ListSingleMemberPendingPhotosRow:
+    photo_id: uuid.UUID
+    user_id: uuid.UUID
+    photo_face_id: uuid.UUID
+    distance: float
 
 
 OVERRULE_APPROVALS = """-- name: overrule_approvals \\:exec
@@ -162,6 +208,16 @@ class AsyncQuerier:
         result = await self._conn.stream(sqlalchemy.text(LIST_PENDING_APPROVAL_PHOTO_IDS_FOR_USER), {"p1": user_id, "p2": event_id})
         async for row in result:
             yield row[0]
+
+    async def list_single_member_pending_photos(self) -> AsyncIterator[ListSingleMemberPendingPhotosRow]:
+        result = await self._conn.stream(sqlalchemy.text(LIST_SINGLE_MEMBER_PENDING_PHOTOS))
+        async for row in result:
+            yield ListSingleMemberPendingPhotosRow(
+                photo_id=row[0],
+                user_id=row[1],
+                photo_face_id=row[2],
+                distance=row[3],
+            )
 
     async def overrule_approvals(self, *, photo_id: uuid.UUID) -> None:
         await self._conn.execute(sqlalchemy.text(OVERRULE_APPROVALS), {"p1": photo_id})

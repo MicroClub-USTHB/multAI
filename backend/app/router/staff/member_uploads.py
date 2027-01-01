@@ -42,10 +42,8 @@ async def preview_member_upload(
     staff: models.StaffUser = Depends(get_current_staff_user),
     container: Container = Depends(get_container),
 ) -> Response:
-    data, filename, content_type = await container.member_upload_service.preview(upload_id)
-    return stored_photo_response(
-        data, filename, content_type, {"Cache-Control": "private, no-store"}
-    )
+    source = await container.member_upload_service.preview(upload_id)
+    return stored_photo_response(source, {"Cache-Control": "private, no-store"})
 
 
 @router.post("/{upload_id}/approve")
