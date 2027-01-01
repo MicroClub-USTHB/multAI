@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import settings
+from app.infra.minio import ObjectStat
 from app.service.upload_requests import UploadRequestsService
 from db.generated import photos as final_photo_queries
 from db.generated import staff_user as staff_queries
@@ -197,6 +198,9 @@ async def test_a_refused_file_leaves_the_whole_group_pending(engine) -> None:
             storage = service.staged_upload_storage
             storage.promote_to_final.side_effect = lambda **kwargs: (
                 f"events/{event}/{kwargs['photo_id']}.jpg"
+            )
+            storage.stat_staging_object.return_value = ObjectStat(
+                size=1000, content_type="image/jpeg"
             )
             # The second batch's file was replaced after its confirm.
             storage.photo_type.side_effect = ["image/jpeg", None]

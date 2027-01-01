@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
-from app.core.constant import AuditEventType
+from app.core.constant import MAX_EVENT_PHOTO_SIZE, AuditEventType
 from app.core.exceptions import AppException
 from app.core.logger import logger
 from app.infra.google_drive import (
@@ -142,7 +142,7 @@ class UploadRequestGroupDetails:
 
 class UploadRequestsService:
     _allowed_mime_types = {"image/jpeg", "image/png", "image/webp"}
-    _max_photo_size_bytes = 20 * 1024 * 1024
+    _max_photo_size_bytes = MAX_EVENT_PHOTO_SIZE
     _max_request_batch_size = 20
     _promote_concurrency = 8
     _import_finished_statuses = {"completed", "failed"}
@@ -691,18 +691,24 @@ class UploadRequestsService:
     async def _ensure_promoted_photo(
         self, final_key: str, staged_photo: UploadRequestPhoto
     ) -> None:
-        """Refuse a direct upload that stopped being a photo after its confirm.
+        """Refuse a direct upload that stopped being a photo, or grew past the
+        size limit, after its confirm.
 
         Its upload URL still works for a while after the confirm, so the staged
         object can have been overwritten since. Only the server can write the
         final key, so the copy is what gets checked: it cannot change any more.
         """
-        if await self.staged_upload_storage.photo_type(final_key) is not None:
+        stat = await self.staged_upload_storage.stat_staging_object(final_key)
+        if stat is None or stat.size > self._max_photo_size_bytes:
+            problem = "is now over the maximum allowed size"
+        elif await self.staged_upload_storage.photo_type(final_key) is None:
+            problem = "is not a photo any more"
+        else:
             return
         await self._delete_staged_keys_best_effort([final_key])
         raise AppException.bad_request(
-            f"{staged_photo.file_name} was changed after it was uploaded and is "
-            "not a photo any more. Reject this upload."
+            f"{staged_photo.file_name} was changed after it was uploaded and "
+            f"{problem}. Reject this upload."
         )
 
     async def _reject_request_without_side_effects(
@@ -1245,6 +1251,16 @@ class UploadRequestsService:
                 raise AppException.internal_error("Failed to mark upload as failed")
             raise AppException.bad_request(
                 "Upload did not complete — file not found in storage. Retry the upload."
+            )
+
+        # Nor does it sign the length: the size declared at registration says
+        # nothing about what was sent.
+        if stat.size > self._max_photo_size_bytes:
+            await self.upload_request_photo_querier.fail_upload_request_photo_transfer(
+                id=photo_id
+            )
+            raise AppException.bad_request(
+                f"{photo.file_name} exceeds maximum allowed size"
             )
 
         # The presigned PUT doesn't sign the type: the uploader chose it. So the

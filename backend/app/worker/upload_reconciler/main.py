@@ -1,6 +1,7 @@
 import asyncio
 
 from app.core.config import settings
+from app.core.constant import MAX_EVENT_PHOTO_SIZE
 from app.core.logger import logger
 from app.infra.database import engine
 from app.infra.minio import init_minio_client
@@ -28,10 +29,11 @@ async def run_reconcile_pass() -> None:
         failed = 0
         for photo in stale_photos:
             stat = await storage_service.stat_staging_object(photo.staging_storage_key)
-            # Same check as a confirm from the browser: only photos are kept.
+            # Same checks as a confirm from the browser: only photos within the
+            # size limit are kept.
             photo_type = (
                 await storage_service.photo_type(photo.staging_storage_key)
-                if stat is not None
+                if stat is not None and stat.size <= MAX_EVENT_PHOTO_SIZE
                 else None
             )
             if stat is not None and photo_type is not None:
