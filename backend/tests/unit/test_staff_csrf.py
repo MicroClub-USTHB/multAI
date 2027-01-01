@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi import FastAPI
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
@@ -14,7 +15,7 @@ from fastapi.testclient import TestClient
 from app.container import get_container
 from app.core.config import settings
 from app.deps.cookie_auth import STAFF_CSRF_HEADER_VALUE, get_staff_token
-from app.main import app
+from app.main import add_cors, app
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 SIBLING = "https://hr.microclub.info"
@@ -119,3 +120,15 @@ def test_another_origin_may_not_send_the_header() -> None:
 
     assert res.status_code == 400
     assert "access-control-allow-origin" not in res.headers
+
+
+def test_a_wildcard_origin_never_gets_credentials() -> None:
+    api = FastAPI()
+    add_cors(api, ["*"])
+
+    res = TestClient(api).options(
+        "/", headers={"Origin": SIBLING, "Access-Control-Request-Method": "POST"}
+    )
+
+    assert res.headers.get("access-control-allow-origin") != SIBLING
+    assert "access-control-allow-credentials" not in res.headers
