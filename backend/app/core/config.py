@@ -119,6 +119,10 @@ class Settings(BaseSettings):
     FACE_EMBEDDING_CTX_ID: int = 0
     FACE_EMBEDDING_DET_WIDTH: int = 640
     FACE_EMBEDDING_DET_HEIGHT: int = 640
+    # Sign-up photos farther apart than this (cosine distance, between any two)
+    # are taken for different people and refused. Not the match threshold:
+    # two photos of one person are usually under 0.7, two people around 1.0.
+    ENROLLMENT_SAME_PERSON_MAX_DISTANCE: float = 0.8
 
     # Google Drive OAuth
     # API key (Drive API only) for reading folders shared as "anyone with the link".
