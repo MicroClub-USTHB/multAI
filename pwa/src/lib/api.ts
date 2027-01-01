@@ -32,7 +32,7 @@ export type WebAuthResponse = {
 }
 
 let accessToken: null | string = null
-let refreshInFlight: null | Promise<boolean> = null
+let refreshInFlight: null | Promise<ApiError | null> = null
 const sessionLostListeners = new Set<() => void>()
 
 export function setAccessToken(token: null | string): void {
@@ -49,8 +49,11 @@ export function onSessionLost(listener: () => void): () => void {
   return () => sessionLostListeners.delete(listener)
 }
 
-/** Exchanges the refresh cookie for a new access token. Never throws. */
-export function refreshSession(): Promise<boolean> {
+/** The refresh answers 401 or 403 when the session is over, and drops the cookie. */
+const isRefusal = (failure: ApiError) => failure.status === 401 || failure.status === 403
+
+/** Exchanges the refresh cookie for a new access token: null, or why there is none. */
+function renewSession(): Promise<ApiError | null> {
   refreshInFlight ??= (async () => {
     try {
       const res = await fetch(`${API_BASE}/user/auth/web/refresh`, {
@@ -59,20 +62,26 @@ export function refreshSession(): Promise<boolean> {
         headers: CSRF_HEADER,
       })
       if (!res.ok) {
-        setAccessToken(null)
-        return false
+        const failure = new ApiError(res.status, await errorMessage(res))
+        if (isRefusal(failure)) setAccessToken(null)
+        return failure
       }
       const body = (await res.json()) as WebAuthResponse
       setAccessToken(body.access_token)
-      return true
+      return null
     } catch {
       // Offline: keep whatever token we have, the caller will surface the error.
-      return false
+      return new ApiError(0, NETWORK_ERROR)
     } finally {
       refreshInFlight = null
     }
   })()
   return refreshInFlight
+}
+
+/** Whether there is a fresh access token now. Never throws. */
+export async function refreshSession(): Promise<boolean> {
+  return (await renewSession()) === null
 }
 
 /** Turns a FastAPI error body ({detail: string | ValidationError[]}) into text. */
@@ -132,8 +141,10 @@ export async function apiFetch(path: string, options: RequestOptions = {}): Prom
   }
 
   if (res.status === 401) {
-    const refreshed = await refreshSession()
-    if (!refreshed) {
+    const failure = await renewSession()
+    if (failure) {
+      // A refresh that only failed leaves the session alive: report the failure.
+      if (!isRefusal(failure)) throw failure
       sessionLostListeners.forEach((listener) => listener())
       throw new ApiError(401, 'Please sign in to continue.')
     }

@@ -68,6 +68,20 @@ describe('api client', () => {
     unsubscribe()
   })
 
+  it('keeps the session when the refresh fails without refusing it', async () => {
+    setAccessToken('stale')
+    const lost = vi.fn()
+    const unsubscribe = onSessionLost(lost)
+    fetchMock
+      .mockResolvedValueOnce(json(401, { detail: 'expired' }))
+      .mockResolvedValueOnce(json(500, {}))
+
+    await expect(apiJson('/user/auth/me')).rejects.toMatchObject({ status: 500 })
+    expect(lost).not.toHaveBeenCalled()
+    expect(hasAccessToken()).toBe(true)
+    unsubscribe()
+  })
+
   it('shares one refresh between concurrent callers', async () => {
     fetchMock.mockResolvedValueOnce(json(200, authBody))
 
