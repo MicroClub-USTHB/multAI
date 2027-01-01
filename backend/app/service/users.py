@@ -1,10 +1,10 @@
 from datetime import datetime, timedelta, timezone
-import asyncio
 import uuid
 from collections.abc import AsyncIterable
 from typing import Optional, Any
 
 from fastapi import HTTPException
+from fastapi.concurrency import run_in_threadpool
 
 import json
 import secrets
@@ -19,10 +19,11 @@ from app.core.securite import (
     decrypt_refresh_cache_payload,
 )
 from app.core.config import settings
+from app.core.image_validation import decode_slot
 from app.core.vector import vector_literal
 from app.infra.redis import RedisClient
 from app.infra.nats import NatsClient
-from app.infra.minio import Bucket, IMAGES_BUCKET_NAME
+from app.infra.minio import Bucket, IMAGES_BUCKET_NAME, ObjectStream
 from app.schema.request.mobile.auth import (
     MobileLoginRequest,
     MobileRegisterRequest,
@@ -820,9 +821,12 @@ class AuthService:
         self, *, avatar_key: str, data: bytes, content_type: str, filename: str
     ) -> None:
         try:
-            stored, stored_type, stored_name = await asyncio.to_thread(
-                self._shrink_avatar, data, content_type, filename
-            )
+            async with decode_slot():
+                # Unlike asyncio.to_thread, this holds the slot until the thread
+                # ends even when the request is cancelled.
+                stored, stored_type, stored_name = await run_in_threadpool(
+                    self._shrink_avatar, data, content_type, filename
+                )
             bucket = Bucket(IMAGES_BUCKET_NAME, "avatars")
             await bucket.put_bytes(
                 data=stored,
@@ -864,14 +868,14 @@ class AuthService:
         except Exception:
             return data, content_type, filename
 
-    async def get_avatar_bytes(self, *, user_id: uuid.UUID) -> tuple[bytes, str, str]:
+    async def open_avatar(self, *, user_id: uuid.UUID) -> ObjectStream:
         user = await self.get_user(user_id=user_id)
         if not user.avatar_key:
             raise AppException.not_found("No avatar set")
 
         bucket = Bucket(IMAGES_BUCKET_NAME, "avatars")
         try:
-            return await bucket.get(user.avatar_key)
+            return await bucket.open(user.avatar_key)
         except HTTPException:
             raise
         except Exception as exc:

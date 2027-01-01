@@ -317,4 +317,5 @@ async def test_a_direct_upload_replaced_through_its_url_is_not_kept_as_a_photo(
         staging_storage_key=key,
     )
     assert await storage.photo_type(final_key) == "image/jpeg"
-    assert (await storage.get_preview(final_key)).data == photo
+    preview = await storage.get_preview(final_key)
+    assert b"".join([chunk async for chunk in preview.chunks()]) == photo

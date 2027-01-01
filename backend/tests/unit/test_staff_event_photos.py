@@ -12,6 +12,7 @@ from app.router.staff.event_photos import (
     list_event_photos,
     review_low_confidence_photo,
 )
+from tests.asgi_body import body_of, stream_of
 
 
 def _photo(event_id: uuid.UUID) -> MagicMock:
@@ -197,13 +198,13 @@ async def test_image_is_sent_with_a_cache_tag() -> None:
     container = MagicMock()
     container.photo_querier.get_photo_by_id = AsyncMock(return_value=photo)
     with patch(
-        "app.router.staff.event_photos.Bucket.get",
-        AsyncMock(return_value=(b"jpeg", "1.jpg", "image/jpeg")),
+        "app.router.staff.event_photos.Bucket.open",
+        AsyncMock(return_value=stream_of(b"jpeg", "1.jpg", "image/jpeg")),
     ):
         res = await _image(container, photo)
 
     assert res.status_code == 200
-    assert res.body == b"jpeg"
+    assert await body_of(res) == b"jpeg"
     assert res.headers["etag"] == photo_etag(photo.id, photo.storage_key)
     assert res.headers["cache-control"] == "private, max-age=3600"
 
@@ -215,7 +216,7 @@ async def test_image_already_held_is_not_sent_again() -> None:
     container = MagicMock()
     container.photo_querier.get_photo_by_id = AsyncMock(return_value=photo)
     read = AsyncMock()
-    with patch("app.router.staff.event_photos.Bucket.get", read):
+    with patch("app.router.staff.event_photos.Bucket.open", read):
         res = await _image(
             container, photo, if_none_match=photo_etag(photo.id, photo.storage_key)
         )

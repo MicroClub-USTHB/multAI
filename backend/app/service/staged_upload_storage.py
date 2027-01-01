@@ -7,19 +7,12 @@ import uuid
 from app.core.constant import DEFAULT_CONTENT_TYPE, STORED_PHOTO_TYPES
 from app.core.exceptions import AppException
 from app.core.image_validation import PHOTO_SNIFF_BYTES, sniff_photo_type
-from app.infra.minio import Bucket, IMAGES_BUCKET_NAME, ObjectStat
+from app.infra.minio import Bucket, IMAGES_BUCKET_NAME, ObjectStat, ObjectStream
 
 
 @dataclass(frozen=True)
 class StoredObject:
     storage_key: str
-    content_type: str
-    file_name: str
-
-
-@dataclass(frozen=True)
-class PreviewObject:
-    data: bytes
     content_type: str
     file_name: str
 
@@ -101,13 +94,18 @@ class StagedUploadStorageService:
                 "Failed to delete staged image from storage"
             ) from exc
 
-    async def get_preview(self, storage_key: str) -> PreviewObject:
-        data, file_name, _ = await self.bucket.get(storage_key)
+    async def get_preview(self, storage_key: str) -> ObjectStream:
+        preview = await self.bucket.open(storage_key)
         # The uploader of a direct upload can still overwrite the staged object
         # while its upload URL is valid, so the type sent is the one the bytes
         # have now, not the one stored or the one checked at confirm.
-        content_type = sniff_photo_type(data) or DEFAULT_CONTENT_TYPE
-        return PreviewObject(data=data, file_name=file_name, content_type=content_type)
+        try:
+            head = await preview.peek(PHOTO_SNIFF_BYTES)
+        except BaseException:
+            preview.close()
+            raise
+        preview.content_type = sniff_photo_type(head) or DEFAULT_CONTENT_TYPE
+        return preview
 
     async def create_presigned_staging_upload(
         self,

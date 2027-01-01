@@ -8,10 +8,14 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.message import Message
+from http.client import HTTPResponse
+
+from fastapi import HTTPException
 
 from app.core.exceptions import AppException
 from app.core.config import settings
 from app.core.constant import (
+    MAX_EVENT_PHOTO_SIZE,
     GOOGLE_AUTH_URL,
     GOOGLE_DRIVE_FILES_URL,
     GOOGLE_TOKEN_URL,
@@ -44,8 +48,32 @@ def _is_retryable(status: int, body: str) -> bool:
     ) or "userratelimit" in lowered
 
 
+class DriveFileTooLarge(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=400, detail="Google Drive image exceeds maximum allowed size"
+        )
+
+
+def _read_body(response: HTTPResponse, max_bytes: int | None) -> bytes:
+    """The response body, refused without holding more than ``max_bytes`` of it."""
+    if max_bytes is None:
+        return response.read()
+    declared = response.headers.get("Content-Length")
+    if declared is not None:
+        if int(declared) > max_bytes:
+            raise DriveFileTooLarge()
+        # A plain read: it raises when the connection drops half way, which a
+        # read with a length does not.
+        return response.read()
+    body = response.read(max_bytes + 1)
+    if len(body) > max_bytes:
+        raise DriveFileTooLarge()
+    return body
+
+
 def _urlopen_with_retry(
-    request: urllib.request.Request, timeout: int
+    request: urllib.request.Request, timeout: int, max_bytes: int | None = None
 ) -> tuple[bytes, Message]:
     """urlopen that backs off and retries on Google throttling. Blocking."""
     request.add_header("User-Agent", _USER_AGENT)
@@ -53,7 +81,7 @@ def _urlopen_with_retry(
     while True:
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
-                return response.read(), response.headers
+                return _read_body(response, max_bytes), response.headers
         except urllib.error.HTTPError as exc:
             body = exc.read().decode("utf-8", errors="ignore")
             if attempt < len(_RETRY_DELAYS_SECONDS) and _is_retryable(exc.code, body):
@@ -391,16 +419,21 @@ class GoogleDriveClient:
         access_token: str,
         file_id: str,
         metadata: GoogleDriveFileMetadata | None = None,
+        max_bytes: int | None = MAX_EVENT_PHOTO_SIZE,
     ) -> GoogleDriveFileDownload:
         """Download a file. Pass its ``metadata`` when the caller already has it
-        (from a folder listing) to save one Drive API call per file."""
+        (from a folder listing) to save one Drive API call per file.
+
+        A file over ``max_bytes`` raises DriveFileTooLarge without being read."""
         if metadata is None:
             metadata = await GoogleDriveClient.get_file_metadata(
                 access_token=access_token,
                 file_id=file_id,
             )
+        if max_bytes is not None and metadata.size_bytes > max_bytes:
+            raise DriveFileTooLarge()
         if access_token.startswith(API_KEY_CREDENTIAL_PREFIX):
-            content = await GoogleDriveClient._download_public_file(file_id)
+            content = await GoogleDriveClient._download_public_file(file_id, max_bytes)
             if content is not None:
                 return GoogleDriveFileDownload(metadata=metadata, content=content)
             await asyncio.sleep(_API_KEY_DOWNLOAD_PAUSE_SECONDS)
@@ -411,11 +444,14 @@ class GoogleDriveClient:
             GOOGLE_DRIVE_FILES_URL.format(file_id=urllib.parse.quote(file_id, safe="")),
             headers=headers,
             query_params=params,
+            max_bytes=max_bytes,
         )
         return GoogleDriveFileDownload(metadata=metadata, content=content)
 
     @staticmethod
-    async def _download_public_file(file_id: str) -> bytes | None:
+    async def _download_public_file(
+        file_id: str, max_bytes: int | None
+    ) -> bytes | None:
         """Download a link-shared file from drive.usercontent, or None to fall
         back to the Drive API (not public, or Google answered with an HTML page)."""
         await asyncio.sleep(_USERCONTENT_PAUSE_SECONDS)
@@ -423,7 +459,10 @@ class GoogleDriveClient:
             content, content_type, _ = await GoogleDriveClient._get_bytes(
                 GOOGLE_DRIVE_USERCONTENT_URL,
                 query_params={"id": file_id, "export": "download", "confirm": "t"},
+                max_bytes=max_bytes,
             )
+        except DriveFileTooLarge:
+            raise
         except Exception as exc:
             logger.warning(
                 "drive.usercontent download failed for %s (%s), falling back to Drive API",
@@ -695,6 +734,7 @@ class GoogleDriveClient:
         url: str,
         headers: dict[str, str] | None = None,
         query_params: dict[str, str] | None = None,
+        max_bytes: int | None = None,
     ) -> tuple[bytes, str, str]:
         def _request() -> tuple[bytes, str, str]:
             final_url = url
@@ -704,7 +744,9 @@ class GoogleDriveClient:
                 final_url, headers=headers or {}, method="GET"
             )
             try:
-                body, response_headers = _urlopen_with_retry(request, timeout=30)
+                body, response_headers = _urlopen_with_retry(
+                    request, timeout=30, max_bytes=max_bytes
+                )
                 content_type = response_headers.get_content_type()
                 file_name = response_headers.get_filename() or ""
                 return body, content_type, file_name

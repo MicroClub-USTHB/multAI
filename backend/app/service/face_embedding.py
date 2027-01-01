@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import glob
 import os
-from collections.abc import AsyncIterable, AsyncIterator, Callable
+from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import List, Literal, Optional, Sequence, Tuple, TypedDict, TypeVar
 
@@ -441,10 +441,19 @@ class FaceEmbeddingService:
 
         return detected
 
-    async def check_enrollment_photo(self, payload: FaceImagePayload) -> "PhotoCheck":
+    async def check_enrollment_photo(
+        self, load: Callable[[], Awaitable[FaceImagePayload]]
+    ) -> "PhotoCheck":
         """Issue #148: is this one photo good enough to enrol with? Nothing is
-        stored. Same model as enrolment."""
-        return await asyncio.to_thread(self._check_enrollment_photo_sync, payload)
+        stored. Same model as enrolment, and the same single inference slot.
+
+        ``load`` reads the photo once it is its turn, so that waiting checks
+        hold nothing."""
+        async with self._slot():
+            payload = await load()
+            if not self._ready:
+                await self._blocking(self.prepare)
+            return await self._blocking(self._check_enrollment_photo_sync, payload)
 
     def _check_enrollment_photo_sync(self, payload: FaceImagePayload) -> "PhotoCheck":
         image = self._decode_image(payload)

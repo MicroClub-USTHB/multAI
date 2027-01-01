@@ -15,7 +15,7 @@ from app.core.config import settings
 from app.core.logger import logger
 from app.core.constant import IMAGE_ALLOWED_TYPES
 from app.core.exceptions import AppException
-from app.infra.google_drive import GoogleDriveClient
+from app.infra.google_drive import DriveFileTooLarge, GoogleDriveClient
 from app.infra.minio import ImageBucket
 from app.infra.redis import RedisClient
 from db.generated import staff_drive_connections as drive_queries
@@ -24,7 +24,6 @@ from db.generated.models import StaffDriveConnection, StaffUser
 
 
 DRIVE_BUCKET_PREFIX = "staff-drive"
-MAX_IMPORT_FILE_SIZE_BYTES = 20 * 1024 * 1024  # 20 MB
 
 
 @dataclass
@@ -416,15 +415,15 @@ class StaffDriveService:
                 )
 
             async with semaphore:
-                download = await GoogleDriveClient.download_file(
-                    access_token=access_token,
-                    file_id=selected.id,
-                )
-
-                if len(download.content) > MAX_IMPORT_FILE_SIZE_BYTES:
+                try:
+                    download = await GoogleDriveClient.download_file(
+                        access_token=access_token,
+                        file_id=selected.id,
+                    )
+                except DriveFileTooLarge as exc:
                     raise AppException.bad_request(
                         f"File '{selected.name}' exceeds the 20 MB size limit"
-                    )
+                    ) from exc
 
                 object_name = self._generate_object_name(selected.name)
                 content_type = selected.mime_type or download.metadata.mime_type

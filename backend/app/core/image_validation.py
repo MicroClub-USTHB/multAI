@@ -1,3 +1,4 @@
+import asyncio
 import re
 import uuid
 from dataclasses import dataclass
@@ -27,6 +28,24 @@ class ImagePayload:
 
 # filetype looks at no more than this many leading bytes.
 PHOTO_SNIFF_BYTES = 8192
+
+
+# A decoded photo is width x height x 3 or 4 bytes (up to 64 MB at 4096x4096),
+# whatever the size of the file, so only a few are decoded at once.
+MAX_CONCURRENT_DECODES = 2
+_decode_slot: asyncio.Semaphore | None = None
+_decode_slot_loop: asyncio.AbstractEventLoop | None = None
+
+
+def decode_slot() -> asyncio.Semaphore:
+    """Held while a photo's bitmap is in memory."""
+    global _decode_slot, _decode_slot_loop
+    # A Semaphore binds to the loop it first waits on (tests use several).
+    loop = asyncio.get_running_loop()
+    if _decode_slot is None or _decode_slot_loop is not loop:
+        _decode_slot = asyncio.Semaphore(MAX_CONCURRENT_DECODES)
+        _decode_slot_loop = loop
+    return _decode_slot
 
 
 def sniff_photo_type(head: bytes) -> str | None:
@@ -129,15 +148,17 @@ async def build_image_payload(
     file: UploadFile, *, max_size: int = MAX_IMAGE_SIZE
 ) -> ImagePayload:
     precheck_upload_headers(file)
-    contents = await read_limited(file, max_size)
+    # The file is read inside the slot too: waiting uploads hold nothing.
+    async with decode_slot():
+        contents = await read_limited(file, max_size)
 
-    kind = filetype.guess(contents)
-    if kind is None or kind.mime not in IMAGE_ALLOWED_TYPES:
-        raise AppException.image_format_error(
-            f"Unsupported format. Allowed types: {', '.join(IMAGE_ALLOWED_TYPES)}"
-        )
+        kind = filetype.guess(contents)
+        if kind is None or kind.mime not in IMAGE_ALLOWED_TYPES:
+            raise AppException.image_format_error(
+                f"Unsupported format. Allowed types: {', '.join(IMAGE_ALLOWED_TYPES)}"
+            )
 
-    await run_in_threadpool(validate_dimensions, contents)
+        await run_in_threadpool(validate_dimensions, contents)
 
     return ImagePayload(
         filename=sanitise_filename(file.filename, kind.extension),

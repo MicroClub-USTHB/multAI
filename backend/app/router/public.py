@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 
 from app.container import Container, get_container
+from app.core.stored_photo_response import ObjectResponse
 
 router = APIRouter(tags=["public"])
 
@@ -17,13 +18,13 @@ async def get_event_logo(
 ) -> Response:
     """An event logo (issue #143). Public so an <img> can load it. The URL
     carries a version that changes with each new logo, so it caches for a year."""
-    data, filename, content_type = await container.event_service.get_logo(event_id)
-    return Response(
-        content=data,
-        media_type=content_type,
+    logo = await container.event_service.open_logo(event_id)
+    return ObjectResponse(
+        logo,
+        media_type=logo.content_type,
         headers={
             "Cache-Control": "public, max-age=31536000, immutable",
-            "Content-Disposition": f'inline; filename="{filename}"',
+            "Content-Disposition": f'inline; filename="{logo.filename}"',
             "X-Content-Type-Options": "nosniff",
         },
     )
