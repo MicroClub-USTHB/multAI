@@ -16,6 +16,7 @@ from app.core.constant import MAX_EVENT_PHOTO_SIZE, AuditEventType
 from app.core.exceptions import AppException
 from app.core.logger import logger
 from app.infra.google_drive import (
+    DriveFileTooLarge,
     GoogleDriveClient,
     GoogleDriveFileDownload,
     GoogleDriveFileMetadata,
@@ -341,7 +342,11 @@ class UploadRequestsService:
                 metadata=metadata,
             )
         except HTTPException as exc:
-            reason = _unavailable_drive_file_reason(exc)
+            reason = (
+                str(exc.detail)
+                if isinstance(exc, DriveFileTooLarge)
+                else _unavailable_drive_file_reason(exc)
+            )
             if reason is None:
                 raise
             raise _DriveFileUnavailable(exc, reason=reason) from exc

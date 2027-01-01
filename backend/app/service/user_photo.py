@@ -143,9 +143,11 @@ class UserPhotoService:
         # Get an access token from any active staff Drive connection
         access_token = await self._get_any_drive_token()
 
+        # Our own copy of the photo: nothing to refuse here.
         download = await GoogleDriveClient.download_file(
             access_token=access_token,
             file_id=drive_file_id,
+            max_bytes=None,
         )
         return download.content, download.metadata.name, download.metadata.mime_type
 
