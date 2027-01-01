@@ -1,6 +1,11 @@
 import { env } from '@/env';
+import { CSRF_HEADER } from '@/shared/utils/api-client';
 
 const BASE_URL = env.VITE_API_BASE_URL;
+
+function writeHeaders(body?: unknown): HeadersInit {
+  return body != null ? { ...CSRF_HEADER, 'Content-Type': 'application/json' } : CSRF_HEADER;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -68,7 +73,7 @@ export const api = {
     return fetch(buildUrl(path), {
       method: 'POST',
       credentials: 'include',
-      headers: body != null ? { 'Content-Type': 'application/json' } : undefined,
+      headers: writeHeaders(body),
       body: body != null ? JSON.stringify(body) : undefined,
     }).then(handleResponse<T>);
   },
@@ -77,7 +82,7 @@ export const api = {
     return fetch(buildUrl(path), {
       method: 'PATCH',
       credentials: 'include',
-      headers: body != null ? { 'Content-Type': 'application/json' } : undefined,
+      headers: writeHeaders(body),
       body: body != null ? JSON.stringify(body) : undefined,
     }).then(handleResponse<T>);
   },
@@ -86,7 +91,7 @@ export const api = {
     return fetch(buildUrl(path), {
       method: 'PUT',
       credentials: 'include',
-      headers: body != null ? { 'Content-Type': 'application/json' } : undefined,
+      headers: writeHeaders(body),
       body: body != null ? JSON.stringify(body) : undefined,
     }).then(handleResponse<T>);
   },
@@ -95,6 +100,7 @@ export const api = {
     return fetch(buildUrl(path), {
       method: 'DELETE',
       credentials: 'include',
+      headers: writeHeaders(),
     }).then(handleResponse<T>);
   },
 

@@ -5,6 +5,9 @@ export const API_BASE_URL =
 	(import.meta.env.VITE_SERVER_URL as string | undefined) ??
 	'/api'
 
+/** The API refuses a write made with the staff cookie without it (CSRF). */
+export const CSRF_HEADER = { 'X-Requested-With': 'multai-web' } as const
+
 export type ApiRequestOptions = {
 	fallbackErrorMessage?: string
 	credentials?: RequestCredentials
@@ -63,6 +66,7 @@ const buildHeaders = (
 	{ setJsonContentType }: { setJsonContentType: boolean },
 ) => {
 	const headers = new Headers(initHeaders)
+	headers.set('X-Requested-With', CSRF_HEADER['X-Requested-With'])
 
 	if (setJsonContentType && !headers.has('Content-Type')) {
 		headers.set('Content-Type', 'application/json')

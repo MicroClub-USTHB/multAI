@@ -2,13 +2,13 @@ from typing import Annotated
 import logging
 import secrets
 
-from fastapi import APIRouter, Cookie, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import RedirectResponse
 
 from app.container import Container, get_container
 from app.core.config import settings
 from app.core.exceptions import AppException
-from app.deps.cookie_auth import get_current_staff_user
+from app.deps.cookie_auth import get_current_staff_user, get_staff_token
 from app.schema.response.web.staff_user import StaffUserSchema
 from app.service.mcdi_roles import resolve_staff_identity, resolve_staff_role
 from db.generated.models import StaffUser
@@ -117,7 +117,7 @@ async def get_me_admin(
 @router.post("/logout", status_code=204)
 async def admin_logout(
     r: Response,
-    token: str | None = Cookie(default=None, alias="access_token"),
+    token: str | None = Depends(get_staff_token),
     container: Container = Depends(get_container),
 ) -> None:
     if token:
