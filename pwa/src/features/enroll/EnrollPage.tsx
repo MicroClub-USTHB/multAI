@@ -34,8 +34,8 @@ const AUTO_ADVANCE_MS = 600
 const ANGLES = PHOTO_TYPES.filter((t) => t.required)
 const HINTS: Record<string, string> = {
   frontal: 'Face the camera, good light, no sunglasses.',
-  leftProfile: 'Face your left side to the camera.',
-  rightProfile: 'Face your right side to the camera.',
+  leftProfile: 'Turn your head a little to the left.',
+  rightProfile: 'Turn your head a little to the right.',
 }
 const TAB_LABELS: Record<string, string> = {
   frontal: 'Front profile',
