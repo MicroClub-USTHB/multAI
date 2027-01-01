@@ -16,6 +16,7 @@ from insightface.utils import ensure_available  # type: ignore[import-untyped]
 from app.core.config import settings
 from app.core.cpu import available_cpus
 from app.core.exceptions import AppException
+from app.core.logger import logger
 from fastapi import HTTPException
 from app.service.face_second_look import second_look
 
@@ -77,6 +78,23 @@ class UndecodableImage(HTTPException):
 def _area(bbox: Tuple[float, float, float, float]) -> float:
     left, top, right, bottom = bbox
     return float((right - left) * (bottom - top))
+
+
+NOT_ONE_PERSON = (
+    "Your photos don't all look like the same person. Retake them with only you "
+    "in the picture, in good light, without sunglasses, turning your head only "
+    "a little."
+)
+
+
+def _require_one_person(embeddings: np.ndarray) -> None:
+    """Every enrollment face must be close to every other one: averaged,
+    different people make a template that finds each of them in event photos."""
+    unit = embeddings / np.linalg.norm(embeddings, axis=1, keepdims=True)
+    farthest = float(1 - (unit @ unit.T).min())
+    if farthest > settings.ENROLLMENT_SAME_PERSON_MAX_DISTANCE:
+        logger.info("Enrollment refused: two photos are %.2f apart", farthest)
+        raise AppException.bad_request(NOT_ONE_PERSON)
 
 
 def decode_image(payload: FaceImagePayload) -> np.ndarray:
@@ -355,6 +373,7 @@ class FaceEmbeddingService:
             )
 
         stacked = np.stack(embeddings, axis=0)
+        _require_one_person(stacked)
         averaged = np.mean(stacked, axis=0)
 
         return averaged.astype(float).tolist()
