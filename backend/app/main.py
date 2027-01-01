@@ -107,6 +107,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await NatsClient.close()
 
 
+def add_cors(api: FastAPI, origins: list[str]) -> None:
+    # Never credentials with "*": Starlette would then answer any origin by name,
+    # which lets it send X-Requested-With along with the staff cookie.
+    api.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials="*" not in origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+
 app = FastAPI(
     title="multAI API",
     description="Mobile and Web API for multAI",
@@ -132,13 +144,7 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
 
 app.add_middleware(RequestLoggingMiddleware)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+add_cors(app, settings.CORS_ORIGINS)
 
 
 @app.get("/")
