@@ -41,6 +41,7 @@ WITH stale_photos AS (
 SELECT id FROM photos
 WHERE status = 'pending'
 AND created_at < now() - make_interval(days => :p1\\:\\:int)
+AND EXISTS (SELECT 1 FROM photo_faces f WHERE f.photo_id = photos.id)
 AND NOT EXISTS (
   SELECT 1 FROM photo_reviews r WHERE r.photo_id = photos.id AND r.status = 'pending'
 )
