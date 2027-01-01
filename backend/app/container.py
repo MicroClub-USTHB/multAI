@@ -126,7 +126,6 @@ class Container:
             user_querier=self.user_querier,
             session_querier=self.session_querier,
             redis=self.redis,
-            fixed_code=AuthService._fixed_register_otp(),
         )
 
         self.staff_drive_service = StaffDriveService(

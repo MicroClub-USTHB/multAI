@@ -3,10 +3,14 @@
 import uuid
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import HTTPException
 
+from app.container import Container
+from app.core.config import settings
+from app.infra.redis import RedisClient
 from app.service import password_reset as module
 from app.service.password_reset import PasswordResetService
 
@@ -89,6 +93,31 @@ async def test_full_flow_changes_password_and_signs_out(setup) -> None:  # type:
     assert sessions.cleared
     with pytest.raises(HTTPException):  # a token works once
         await service.reset(token, "Again1!x")
+
+
+@pytest.mark.parametrize(
+    ("environment", "fixed_code"),
+    [("production", "000000"), ("dev", "")],
+    ids=["OTP_FIXED_CODE", "dev-bypass"],
+)
+async def test_registration_fixed_codes_do_not_reset_passwords(
+    setup, monkeypatch: pytest.MonkeyPatch, environment: str, fixed_code: str  # type: ignore[no-untyped-def]
+) -> None:
+    _, users, sessions, redis, sent = setup
+    monkeypatch.setattr(settings, "environment", environment)
+    monkeypatch.setattr(settings, "OTP_FIXED_CODE", fixed_code)
+    monkeypatch.setattr(module.secrets, "choice", lambda _: "7")
+    monkeypatch.setattr(RedisClient, "get_instance", lambda: redis)
+    # Built by the container, as the API does it: that is what handed the code over.
+    service = Container(MagicMock(), face_embedding_service=MagicMock()).password_reset_service
+    service.user_querier, service.session_querier = users, sessions
+
+    await service.request_code("a@b.co")
+
+    assert len(sent) == 1 and b'"otp": "777777"' in sent[0]
+    with pytest.raises(HTTPException):
+        await service.verify_code("a@b.co", "000000")
+    assert await service.verify_code("a@b.co", "777777")
 
 
 async def test_unknown_address_sends_nothing(setup) -> None:  # type: ignore[no-untyped-def]
